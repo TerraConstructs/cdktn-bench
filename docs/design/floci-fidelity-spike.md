@@ -125,9 +125,13 @@ Each was confirmed by a direct CLI probe against the emulator, not inferred.
    DNS` then `describe-certificate` reports `Status: ISSUED`,
    `ValidationStatus: SUCCESS` immediately, with no CNAME published anywhere.
    `aws_acm_certificate_validation` therefore never blocks.
-5. **Lambda accepts an alias to `$LATEST`.** `create-alias --function-version
-   '$LATEST'` succeeds and `get-alias` reports it. AWS raises a
-   `ValidationException`.
+5. **Lambda accepts an alias to `$LATEST`. This matches AWS and is not a
+   divergence.** `create-alias --function-version '$LATEST'` succeeds and
+   `get-alias` reports it. A live probe on AWS (nodejs22.x, us-east-1) returns
+   the same: the alias is created with `FunctionVersion: $LATEST`. An earlier
+   version of this memo claimed AWS raises a `ValidationException`; it does
+   not. The false green on `lambda-alias-tracks-unpublished-latest` in the
+   table above therefore has a cause this probe does not explain.
 6. **STS returns the wrong identity shape.** `get-caller-identity` answers
    `arn:aws:iam::000000000000:root` on account `000000000000` — a root ARN, not
    the assumed-role session ARN every live trial holds.
@@ -189,8 +193,7 @@ reproduces Amendment 32's objection rather than retiring it: five of twenty
 specs are false-green on the emulator, and the failures land on precisely the
 value-rejection behaviours the corpus was built to study — EC2's
 `DependencyViolation`, S3's notification-destination validation, S3's
-`AccessControlListNotSupported`, ACM's refusal to issue, Lambda's refusal to
-alias `$LATEST`. One broken fixture, `named-resource-replacement`'s
+`AccessControlListNotSupported`, ACM's refusal to issue. One broken fixture, `named-resource-replacement`'s
 `rename-replaces-an-in-use-security-group`, scores a full **1.0** with a
 passing gating live check and a converged idempotence tier — the exact
 "mocks return false greens" outcome, now with a number on it. Two more specs
