@@ -575,7 +575,7 @@ that makes `env init` reuse them.
 | shard | account | holds |
 |---|---|---|
 | anchor | 886312446417 | read-only specs + smoke |
-| anchor-1 | 182715287880 | mutating, one arm per spec |
+| anchor-1 | 699353519275 | mutating, one arm per spec (account name `anchor-5-PRIMARY`; replaced 182715287880, which hosts another project and carries no bench tag or SCP) |
 | anchor-2 | 218484443800 | mutating, one arm per spec |
 | anchor-3 | 015454941261 | mutating, one arm per spec |
 
