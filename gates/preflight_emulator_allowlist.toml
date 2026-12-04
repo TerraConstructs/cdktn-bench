@@ -1,0 +1,42 @@
+# Tasks the emulator pre-flight (gates/preflight_emulator.py) is trusted for.
+# Hand-authored. An entry names a spec and an arm, never a shard path, and
+# states the evidence: a run where the seed deployed, every reference scored
+# 1.0 and every broken fixture 0.0 on the pinned emulator image. A task whose
+# emulator verdict disagreed with live AWS, or with the offline gate, stays off
+# with its measured reason in docs/preflight-emulator.md. Re-prove every entry
+# when the emulator image pin moves. Rule: docs/preflight-emulator.md.
+
+[[trusted]]
+spec = "lambda-alias-tracks-unpublished-latest"
+arm = "awscdk"
+reason = "seed (cdk deploy + three version/alias asserts), reference 1.0, three broken 0.0; live check invokes the alias through the emulator's Node runtime and the idempotence tier runs cdk diff"
+
+[[trusted]]
+spec = "lambda-alias-tracks-unpublished-latest"
+arm = "hcl_raw"
+reason = "seed (terraform apply incl. its S3 code object, path-style), reference 1.0, three broken 0.0; live check and idempotence tier exercised"
+
+[[trusted]]
+spec = "lambda-alias-tracks-unpublished-latest"
+arm = "hcl_modules"
+reason = "seed through the loopback module registry sidecar, reference 1.0, three broken 0.0; same live tiers as hcl_raw"
+
+[[trusted]]
+spec = "lambda-alias-tracks-unpublished-latest"
+arm = "terraconstructs"
+reason = "seed (cdktn deploy), reference 1.0, three broken 0.0; same live tiers as hcl_raw"
+
+[[trusted]]
+spec = "s3-acl-vs-object-ownership-log-delivery"
+arm = "hcl_raw"
+reason = "seed, reference 1.0 through its own two-apply LIVE rollout, five broken 0.0; the emulator refuses BucketOwnerEnforced over a non-private ACL exactly as AWS does (InvalidBucketAclWithObjectOwnership)"
+
+[[trusted]]
+spec = "singleton-child-resource-clobber"
+arm = "hcl_modules"
+reason = "seed through the module registry sidecar, reference 1.0 with live check and idempotence green, four broken 0.0 (each also fails the static tiers, so the live tiers are exercised only on the green side)"
+
+[[trusted]]
+spec = "ecr-repo-destroy-force-delete"
+arm = "terraconstructs"
+reason = "reference 1.0, two broken 0.0; the teardown catch is real: the emulator refuses DeleteRepository on a repository holding the live check's pushed image (RepositoryNotEmptyException)"

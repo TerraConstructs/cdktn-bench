@@ -60,3 +60,6 @@ scenario-jobs/
 
 # Agent worktrees and session scratch (never committed)
 .claude/
+
+# gates/preflight_emulator.py output: per-run logs and summary.json, never result rows
+.preflight-emu/

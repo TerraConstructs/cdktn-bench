@@ -1,0 +1,588 @@
+"""Emulator pre-flight: grade a task's seed, reference and broken fixtures
+against a local AWS emulator before any live battery is spent.
+
+Per fixture: a fresh emulator, a fresh arm container, the seed
+(pre_invoke/pre_invoke.sh), the fixture's solve.sh, the arm's own deploy
+command, then the real tests/test.sh. Expected: every non-broken solution
+scores 1.0 and every solution/broken/* scores 0.0 -- the offline
+falsifiability gate's contract, here with the live tiers running too.
+
+This is not a trial mode. Live AWS stays the only source of result rows
+(DECISIONS.md Amendment 32); this writes no `*.row.json` and refuses to finish
+if one appears. Tasks run only when the allowlist names their spec and arm.
+
+Usage:
+    uv run python gates/preflight_emulator.py tasks/anchor-4/<task> [...]
+    uv run python gates/preflight_emulator.py --all
+    make preflight-emu TASK=tasks/anchor-4/<task>   |   make preflight-emu-all
+
+Design, emulator divergences and the allowlist rule: docs/preflight-emulator.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Self
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "generator"))
+from gen import (
+    ARM_DIRNAME,
+    ARM_WORKSPACE_SUBDIR,
+    SOLVE_STUB_MARKER,
+    task_dir,
+)
+from spec_model import Arm, load_spec
+
+# The only place the emulator image is pinned. Bumping it invalidates every
+# allowlist entry's evidence: re-prove before trusting the list again.
+EMULATOR_IMAGE = (
+    "ghcr.io/terraconstructs/aws-emulator:1.0.1029.1"
+    "@sha256:4e9bdc45a39519547a0894c9dfd5479e2effc615eb5e759bd9a1d8b56cea8cce"
+)
+EMU_PORT = 9297
+EMU_ACCOUNT = "000000000000"
+REGION = "us-east-1"
+# Names the emulator answers on inside the per-fixture network. `*.localhost`
+# cannot be used: glibc in the arm images resolves every `*.localhost` name to
+# 127.0.0.1, i.e. the arm container itself.
+EMU_DOMAIN = "emu.test"
+EMU_ALIASES = (
+    EMU_DOMAIN,
+    f"{EMU_ACCOUNT}.{EMU_DOMAIN}",  # S3 Control prefixes the account id
+    f"sfn.{EMU_DOMAIN}",
+    f"sync-sfn.{EMU_DOMAIN}",  # StartSyncExecution's `sync-` host prefix
+)
+EMU_TLS_NAMES = f"{EMU_DOMAIN},*.{EMU_DOMAIN},*.sfn.{EMU_DOMAIN}"
+EMU_RUN_DIR = f"/home/emulator/.aws/emulator/{EMU_PORT}"
+
+ALLOWLIST = REPO_ROOT / "gates" / "preflight_emulator_allowlist.toml"
+OUTPUT_ROOT = REPO_ROOT / ".preflight-emu"
+NAME_PREFIX = "preflight-emu"
+# aws-bench assumes this role for any phase whose task.toml names none.
+DEFAULT_ROLE = "OrganizationAccountAccessRole"
+PHASE_TIMEOUT = 1800
+STAGE = "/preflight-stage"
+# Per arm, the directories the toolchain fills (mounted as tmpfs). Not
+# /app/project itself on the Node arms: node_modules comes from the image.
+SCRATCH_MOUNTS: dict[str, tuple[str, ...]] = {
+    "awscdk": ("/app/project/cdk.out", "/root/.npm"),
+    "terraconstructs": ("/app/project/cdktf.out", "/root/.npm"),
+    "hcl_raw": ("/app/project",),
+    "hcl_modules": ("/app/project",),
+}
+
+ARM_BY_DIRNAME = {v: k for k, v in ARM_DIRNAME.items()}
+TASK_NAME_RE = re.compile(r"^(?P<spec>.+)-(?P<arm>" + "|".join(ARM_BY_DIRNAME) + r")$")
+
+
+class PreflightError(Exception):
+    """The task cannot be run on the emulator at all (not a grading verdict)."""
+
+
+@dataclass
+class Fixture:
+    label: str
+    rel_solve: str
+    expect: float
+
+
+@dataclass
+class FixtureResult:
+    fixture: Fixture
+    seed: str = "-"
+    static: str = "-"
+    deploy_rc: str = "-"
+    reward: str = "-"
+    secs: float = 0.0
+    note: str = ""
+
+    @property
+    def ok(self) -> bool:
+        try:
+            return float(self.reward) == self.fixture.expect
+        except ValueError:
+            return False
+
+
+@dataclass
+class TaskRun:
+    task: Path
+    spec_id: str
+    arm: Arm
+    results: list[FixtureResult] = field(default_factory=list)
+    error: str = ""
+    secs: float = 0.0
+
+    @property
+    def ok(self) -> bool:
+        return not self.error and bool(self.results) and all(r.ok for r in self.results)
+
+
+def sh(argv: list[str], *, check: bool = True, timeout: int | None = 120, **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, capture_output=True, text=True, check=check, timeout=timeout, **kw)
+
+
+def docker_rm(*names: str) -> None:
+    for n in names:
+        sh(["docker", "rm", "-f", n], check=False)
+
+
+def image_id(ref: str) -> str:
+    p = sh(["docker", "image", "inspect", "-f", "{{.Id}}", ref], check=False)
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def ensure_emulator_image() -> str:
+    if not image_id(EMULATOR_IMAGE):
+        sh(["docker", "pull", EMULATOR_IMAGE], timeout=900)
+    return EMULATOR_IMAGE.split("@", 1)[1]
+
+
+def load_allowlist() -> dict[tuple[str, str], str]:
+    data = tomllib.loads(ALLOWLIST.read_text())
+    return {(e["spec"], e["arm"]): e["reason"] for e in data.get("trusted", [])}
+
+
+def identify(task: Path) -> tuple[str, Arm]:
+    """(spec id, arm) for a bare task dir, cross-checked against the generator's
+    own placement so a renamed or tuned dir is never mistaken for another."""
+    m = TASK_NAME_RE.match(task.name)
+    if not m:
+        raise PreflightError(f"{task.name}: not a bare <spec>-<arm> task dir (tuned and other forms are unsupported)")
+    spec_id, arm = m["spec"], ARM_BY_DIRNAME[m["arm"]]
+    spec_path = REPO_ROOT / "specs" / f"{spec_id}.yaml"
+    if not spec_path.is_file():
+        raise PreflightError(f"{task.name}: no specs/{spec_id}.yaml")
+    return spec_id, arm
+
+
+def check_environment_matches_arm(task: Path, arm: Arm) -> None:
+    """The arm image stands in for the task image, which is sound only when
+    every byte the task's Dockerfile builds from equals the arm's, except the
+    workspace sources copied in per fixture (lockfiles included in the check)."""
+    task_env = task / "environment"
+    arm_env = REPO_ROOT / "arms" / ARM_DIRNAME[arm] / "environment"
+    ws = ARM_WORKSPACE_SUBDIR[arm]
+    exempt_top = {ws, "preflight.sh"}
+    lockfiles = {"package.json", "package-lock.json"}
+    diffs: list[str] = []
+    for root, other in ((task_env, arm_env), (arm_env, task_env)):
+        for p in sorted(root.rglob("*")):
+            if p.is_dir() or {"node_modules", "__pycache__", ".terraform"} & set(p.parts):
+                continue
+            rel = p.relative_to(root)
+            if rel.parts[0] in exempt_top and not (len(rel.parts) == 2 and rel.parts[0] == ws and rel.name in lockfiles):
+                continue
+            q = other / rel
+            if not q.is_file() or q.read_bytes() != p.read_bytes():
+                diffs.append(str(rel))
+    if diffs:
+        shown = ", ".join(sorted(set(diffs))[:5])
+        raise PreflightError(
+            f"task environment/ differs from arms/{ARM_DIRNAME[arm]}/environment beyond the workspace "
+            f"sources ({shown}); the arm image would not be this task's image"
+        )
+
+
+def enumerate_fixtures(task: Path) -> list[Fixture]:
+    """Same enumeration as gates/oracle_falsifiability.py: the reference, every
+    alternative solution beside it, every broken/ fixture."""
+    sol = task / "solution"
+    ref = sol / "solve.sh"
+    if not ref.is_file() or SOLVE_STUB_MARKER in ref.read_text():
+        raise PreflightError("solution/solve.sh is missing or still a generator stub")
+    fixtures = [Fixture("reference", "solution/solve.sh", 1.0)]
+    for d in sorted(p for p in sol.iterdir() if p.is_dir() and p.name != "broken"):
+        if (d / "solve.sh").is_file():
+            fixtures.append(Fixture(f"alt/{d.name}", f"solution/{d.name}/solve.sh", 1.0))
+    broken = sol / "broken"
+    if broken.is_dir():
+        for d in sorted(p for p in broken.iterdir() if p.is_dir()):
+            fixtures.append(Fixture(f"broken/{d.name}", f"solution/broken/{d.name}/solve.sh", 0.0))
+    return fixtures
+
+
+def make_ca(out: Path) -> Path:
+    """One CA per invocation, handed to every emulator, so the arm containers
+    trust a single bundle. RSA because the entrypoint rejects LibreSSL's EC keys."""
+    ca_dir = out / "ca"
+    ca_dir.mkdir(parents=True)
+    sh([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+        "-subj", "/CN=cdktn-bench preflight-emu CA",
+        "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+        "-keyout", str(ca_dir / "ca-key.pem"), "-out", str(ca_dir / "ca.pem"),
+    ])
+    (ca_dir / "ca-key.pem").chmod(0o644)  # read by the emulator's uid 1000
+    return ca_dir
+
+
+class Sandbox:
+    """One fixture's network, emulator, optional module registry and arm
+    container. Everything is named `preflight-emu-*` and removed on exit."""
+
+    def __init__(self, name: str, arm: Arm, ca_dir: Path, log_dir: Path):
+        self.name, self.arm, self.ca_dir, self.log_dir = name, arm, ca_dir, log_dir
+        self.net, self.emu, self.reg, self.box = name, f"{name}-aws", f"{name}-reg", f"{name}-arm"
+        self.image = f"cdktn-bench/{ARM_DIRNAME[arm]}:dev"
+        self.base_env: dict[str, str] = {}
+        self.creds: dict[str, dict[str, str]] = {}
+
+    def __enter__(self) -> Self:
+        try:
+            self._start()
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *exc) -> None:
+        docker_rm(self.box, self.reg, self.emu)
+        sh(["docker", "network", "rm", self.net], check=False)
+
+    def _start(self) -> None:
+        sh(["docker", "network", "create", self.net])
+        alias_args = [a for n in EMU_ALIASES for a in ("--network-alias", n)]
+        sh([
+            "docker", "create", "--name", self.emu, "--network", self.net, *alias_args, "--memory", "3g",
+            "-e", "EMULATOR_TELEMETRY=off", "-e", f"EMULATOR_TLS_NAMES={EMU_TLS_NAMES}",
+            "-e", "EMULATOR_TLS_CA_CERT=/ca/ca.pem", "-e", "EMULATOR_TLS_CA_KEY=/ca/ca-key.pem",
+            EMULATOR_IMAGE, "-p", str(EMU_PORT),
+        ])
+        sh(["docker", "cp", f"{self.ca_dir}/.", f"{self.emu}:/ca"])
+        sh(["docker", "start", self.emu])
+        for _ in range(90):
+            if sh(["docker", "exec", self.emu, "test", "-s", f"{EMU_RUN_DIR}/tls-ca.pem"], check=False).returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise PreflightError("emulator TLS front end never became ready: " + self._emu_log_tail())
+        ip = sh(["docker", "inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{self.net}").IPAddress}}}}', self.emu]).stdout.strip()
+        if self.arm == "hcl_modules":
+            # The compose sidecar's own command (arms/hcl-modules/environment/docker-compose.yaml).
+            sh([
+                "docker", "run", "-d", "--name", self.reg, "--network", self.net, "--network-alias", "tf-registry",
+                self.image, "python3", "/opt/tf-registry/responder.py", "--root", "/opt/terraform-modules",
+                "--port", "8081", "--bind", "0.0.0.0",
+            ])
+        # Everything a fixture writes lands in RAM, not the Docker disk: a
+        # terraform init alone unpacks a ~700 MB provider per fixture.
+        tmpfs = [a for m in ("/tmp", STAGE, *SCRATCH_MOUNTS[self.arm]) for a in ("--tmpfs", f"{m}:rw,exec,size=6g")]
+        sh(["docker", "run", "-d", "--name", self.box, "--network", self.net, *tmpfs,
+            "--entrypoint", "sleep", self.image, "infinity"])
+        sh(["docker", "exec", self.box, "mkdir", "-p", "/preflight-emu"])
+        sh(["docker", "cp", f"{self.ca_dir}/ca.pem", f"{self.box}:/preflight-emu/ca.pem"])
+        # The IP-literal endpoint makes every SDK address S3 path-style (no
+        # wildcard DNS needed for bucket hosts); services whose SDKs prepend a
+        # host label get a resolvable name instead.
+        self.base_env = {
+            "AWS_ENDPOINT_URL": f"https://{ip}:{EMU_PORT}",
+            "AWS_ENDPOINT_URL_S3_CONTROL": f"https://{EMU_DOMAIN}:{EMU_PORT}",
+            "AWS_ENDPOINT_URL_SFN": f"https://sfn.{EMU_DOMAIN}:{EMU_PORT}",
+            "AWS_CA_BUNDLE": "/preflight-emu/ca.pem",
+            "NODE_EXTRA_CA_CERTS": "/preflight-emu/ca.pem",
+            "AWS_REGION": REGION,
+            "AWS_DEFAULT_REGION": REGION,
+            "AWS_EC2_METADATA_DISABLED": "true",
+            "CDK_DISABLE_VERSION_CHECK": "true",
+        }
+        if self.arm == "hcl_modules":
+            self._wait_registry()
+
+    def _wait_registry(self) -> None:
+        for _ in range(30):
+            if self.exec("curl -fsS http://tf-registry:8081/.well-known/terraform.json >/dev/null", log=None) == 0:
+                return
+            time.sleep(1)
+        raise PreflightError("module registry sidecar never answered")
+
+    def _emu_log_tail(self) -> str:
+        return sh(["docker", "logs", "--tail", "5", self.emu], check=False).stderr[-600:]
+
+    def emulator_root_creds(self) -> dict[str, str]:
+        text = sh(["docker", "exec", self.emu, "cat", f"{EMU_RUN_DIR}/emulator_credentials"]).stdout
+        kv = dict(re.findall(r"^\s*(aws_\w+)\s*=\s*(\S+)", text, re.MULTILINE))
+        return {"AWS_ACCESS_KEY_ID": kv["aws_access_key_id"], "AWS_SECRET_ACCESS_KEY": kv["aws_secret_access_key"]}
+
+    def provision_roles(self, roles: set[str]) -> None:
+        """Create each phase role in the emulator and hold one assumed-role
+        session per role: verifiers see the identity shape a live trial has."""
+        root = self.emulator_root_creds()
+        trust = json.dumps({
+            "Version": "2012-10-17",
+            "Statement": [{"Effect": "Allow", "Principal": {"AWS": f"arn:aws:iam::{EMU_ACCOUNT}:root"}, "Action": "sts:AssumeRole"}],
+        })
+        for role in sorted(roles):
+            script = (
+                f"aws iam create-role --role-name {role} --assume-role-policy-document '{trust}' >/dev/null && "
+                f"aws iam attach-role-policy --role-name {role} --policy-arn arn:aws:iam::aws:policy/AdministratorAccess && "
+                f"aws sts assume-role --role-arn arn:aws:iam::{EMU_ACCOUNT}:role/{role} "
+                f"--role-session-name preflight-emu --output json"
+            )
+            p = self._exec_capture(script, root)
+            if p.returncode != 0:
+                raise PreflightError(f"could not create/assume emulator role {role}: {p.stderr[-400:]}")
+            c = json.loads(p.stdout)["Credentials"]
+            self.creds[role] = {
+                "AWS_ACCESS_KEY_ID": c["AccessKeyId"],
+                "AWS_SECRET_ACCESS_KEY": c["SecretAccessKey"],
+                "AWS_SESSION_TOKEN": c["SessionToken"],
+            }
+
+    def _env_args(self, extra: dict[str, str]) -> list[str]:
+        env = {**self.base_env, **extra}
+        return [a for k, v in env.items() for a in ("-e", f"{k}={v}")]
+
+    def _exec_capture(self, script: str, creds: dict[str, str]) -> subprocess.CompletedProcess:
+        return sh(["docker", "exec", *self._env_args(creds), self.box, "bash", "-c", script], check=False, timeout=PHASE_TIMEOUT)
+
+    def exec(self, script: str, *, role: str | None = None, env: dict[str, str] | None = None, log: str | None) -> int:
+        extra = {**(self.creds[role] if role else {}), **(env or {})}
+        argv = ["docker", "exec", "-w", "/app/project", *self._env_args(extra), self.box, "bash", "-c", script]
+        try:
+            if log is None:
+                return subprocess.run(argv, capture_output=True, timeout=PHASE_TIMEOUT, check=False).returncode
+            with open(self.log_dir / log, "wb") as fh:
+                return subprocess.run(argv, stdout=fh, stderr=subprocess.STDOUT, timeout=PHASE_TIMEOUT, check=False).returncode
+        except subprocess.TimeoutExpired:
+            return 124
+
+    def read(self, path: str) -> str:
+        p = sh(["docker", "exec", self.box, "cat", path], check=False)
+        return p.stdout.strip() if p.returncode == 0 else ""
+
+    def copy_in(self, src: Path, dest: str) -> None:
+        # Streamed through tar: `docker cp` writes beneath a tmpfs mount, not into it.
+        tar = subprocess.Popen(["tar", "-C", str(src), "-cf", "-", "."], stdout=subprocess.PIPE,
+                               env={**os.environ, "COPYFILE_DISABLE": "1"})  # no macOS ._ files
+        p = subprocess.run(["docker", "exec", "-i", self.box, "tar", "-C", dest, "-xf", "-"],
+                           stdin=tar.stdout, capture_output=True, timeout=600, check=False)
+        tar.wait()
+        if p.returncode != 0 or tar.returncode != 0:
+            raise PreflightError(f"could not copy {src.name} into the arm container: {p.stderr[-300:]!r}")
+
+    def copy_out(self, src: str, dest: Path) -> None:
+        sh(["docker", "cp", f"{self.box}:{src}", str(dest)], check=False, timeout=600)
+
+
+def deploy_command(spec_id: str, arm: Arm) -> str:
+    spec = load_spec(REPO_ROOT / "specs" / f"{spec_id}.yaml")
+    declared = getattr(spec.instruction.per_arm, arm).output_contract.deploy_command
+    if declared:
+        return declared
+    return {
+        "awscdk": "npx cdk deploy --require-approval never --all",
+        "hcl_raw": "terraform init -input=false && terraform apply -input=false -auto-approve",
+        "hcl_modules": "terraform init -input=false && terraform apply -input=false -auto-approve",
+        "terraconstructs": "npx cdktn deploy --auto-approve '*'",
+    }[arm]
+
+
+def stage_task(task: Path, stage: Path) -> None:
+    stage.mkdir(parents=True)
+    for sub in ("environment", "pre_invoke", "tests", "solution"):
+        if (task / sub).is_dir():
+            shutil.copytree(task / sub, stage / sub, ignore=shutil.ignore_patterns("node_modules", ".terraform"))
+
+
+def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict) -> FixtureResult:
+    res = FixtureResult(fixture)
+    started = time.monotonic()
+    fdir: Path = ctx["out"] / task.name / fixture.label.replace("/", "__")
+    fdir.mkdir(parents=True)
+    name = f"{NAME_PREFIX}-{ctx['run_id']}-{ctx['seq']}"
+    ctx["seq"] += 1
+    toml = ctx["toml"]
+    scen = toml.get("scenario", {})
+    roles = {
+        "pre_invoke": scen.get("pre_invoke_role_name") or DEFAULT_ROLE,
+        "agent": scen.get("agent_role_name") or DEFAULT_ROLE,
+        "verifier": scen.get("verifier_role_name") or DEFAULT_ROLE,
+    }
+    verifier_env = {k: str(v) for k, v in toml.get("verifier", {}).get("env", {}).items()}
+    ws = ARM_WORKSPACE_SUBDIR[arm]
+    try:
+        with Sandbox(name, arm, ctx["ca_dir"], fdir) as box:
+            box.provision_roles(set(roles.values()) | {DEFAULT_ROLE})
+            box.copy_in(ctx["stage"], STAGE)
+            layout = (
+                "set -e; find /app/project -mindepth 1 -maxdepth 1 ! -name node_modules ! -name cdk.out ! -name cdktf.out "
+                "-exec rm -rf {} +; "
+                f"cp -a {STAGE}/environment/{ws}/. /app/project/; mkdir -p /logs/verifier; "
+                f"cp -a {STAGE}/tests /tests; "
+                f"if [ -d {STAGE}/pre_invoke ]; then cp -a {STAGE}/pre_invoke /pre_invoke; fi"
+            )
+            if box.exec(layout, log="layout.log") != 0:
+                raise PreflightError("could not lay the task out in the arm container (layout.log)")
+            if arm == "awscdk":
+                # Every live shard account is bootstrapped by env setup; the emulator starts empty.
+                rc = box.exec(f"cd /tmp && cdk bootstrap aws://{EMU_ACCOUNT}/{REGION}",
+                              role=DEFAULT_ROLE, log="bootstrap.log")
+                if rc != 0:
+                    raise PreflightError(f"cdk bootstrap failed on the emulator (rc {rc}, bootstrap.log)")
+            if (task / "pre_invoke" / "pre_invoke.sh").is_file():
+                rc = box.exec("bash /pre_invoke/pre_invoke.sh", role=roles["pre_invoke"], log="seed.log")
+                box.copy_out("/logs/pre_invoke", fdir / "pre_invoke")
+                receipt = box.read("/logs/seed-deploy-receipt.json")
+                outcome = json.loads(receipt).get("outcome", "") if receipt else ""
+                res.seed = outcome or f"rc{rc}"
+                if outcome != "seed_deployed":
+                    res.note = "seed did not deploy (seed.log)"
+                    return res
+                # aws-bench's ScriptRunner removes exactly these before the agent phase.
+                box.exec("rm -rf /pre_invoke /logs/pre_invoke", log=None)
+            # LIVE=1 selects the fixture's own live rollout where its author wrote
+            # one (a multi-apply migration the answer needs on real AWS); a
+            # fixture without that branch ignores it.
+            rc = box.exec(
+                f"cp -a {STAGE}/tests ./tests && cp -a {STAGE}/solution ./solution && bash {fixture.rel_solve}",
+                role=roles["agent"], env={"LIVE": "1"}, log="solve.log",
+            )
+            res.static = box.read("/logs/verifier/reward.txt") or f"rc{rc}"
+            box.exec("rm -rf ./tests ./solution /logs/verifier && mkdir -p /logs/verifier", log=None)
+            res.deploy_rc = str(box.exec(ctx["deploy"], role=roles["agent"], log="deploy.log"))
+            box.exec("bash /tests/test.sh", role=roles["verifier"], env=verifier_env, log="verifier.log")
+            res.reward = box.read("/logs/verifier/reward.txt") or "VOID"
+            box.copy_out("/logs/verifier", fdir / "verifier")
+    except PreflightError as exc:
+        res.note = str(exc)
+    except subprocess.CalledProcessError as exc:
+        res.note = f"docker: {' '.join(exc.cmd[:3])} failed: {(exc.stderr or '')[-300:]}"
+    finally:
+        res.secs = time.monotonic() - started
+    return res
+
+
+def run_task(task: Path, ctx: dict) -> TaskRun:
+    started = time.monotonic()
+    spec_id, arm = identify(task)
+    run = TaskRun(task, spec_id, arm)
+    try:
+        if (task / "steps").is_dir():
+            raise PreflightError("multi-step task: per-step seeding is not implemented")
+        if task.resolve() != task_dir(load_spec(REPO_ROOT / "specs" / f"{spec_id}.yaml"), arm).resolve():
+            raise PreflightError("not where the generator places this spec/arm (stale shard copy?)")
+        check_environment_matches_arm(task, arm)
+        image = f"cdktn-bench/{ARM_DIRNAME[arm]}:dev"
+        ctx["images"][image] = image_id(image)
+        if not ctx["images"][image]:
+            raise PreflightError(f"{image} is not built -- run `make build-arms`")
+        ctx["toml"] = tomllib.loads((task / "task.toml").read_text())
+        ctx["deploy"] = deploy_command(spec_id, arm)
+        ctx["stage"] = ctx["out"] / task.name / "stage"
+        stage_task(task, ctx["stage"])
+        for fx in enumerate_fixtures(task):
+            r = run_fixture(task, spec_id, arm, fx, ctx)
+            run.results.append(r)
+            print(f"  {fx.label:<48} expect {fx.expect:.1f}  reward {r.reward:<4}  "
+                  f"{'ok' if r.ok else 'MISMATCH'}  {r.secs:5.0f}s  {r.note}", flush=True)
+        shutil.rmtree(ctx["stage"], ignore_errors=True)
+    except PreflightError as exc:
+        run.error = str(exc)
+    run.secs = time.monotonic() - started
+    return run
+
+
+def all_task_dirs() -> list[Path]:
+    return sorted(p for p in (REPO_ROOT / "tasks").glob("*/*") if (p / "task.toml").is_file())
+
+
+def print_table(runs: list[TaskRun]) -> None:
+    print("\n| task | arm | fixture | expect | seed | static | deploy rc | reward | verdict | secs |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for run in runs:
+        if run.error:
+            print(f"| {run.task.name} | {run.arm} | - | - | - | - | - | - | ERROR: {run.error} | {run.secs:.0f} |")
+        for r in run.results:
+            verdict = "ok" if r.ok else ("MISMATCH" + (f": {r.note}" if r.note else ""))
+            print(f"| {run.task.name} | {run.arm} | {r.fixture.label} | {r.fixture.expect:.1f} | {r.seed} | "
+                  f"{r.static} | {r.deploy_rc} | {r.reward} | {verdict} | {r.secs:.0f} |")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("tasks", nargs="*", type=Path)
+    ap.add_argument("--all", action="store_true", help="every task dir the allowlist opts in")
+    ap.add_argument("--ignore-allowlist", action="store_true",
+                    help="run tasks the allowlist does not name (to gather evidence for an entry)")
+    args = ap.parse_args(argv)
+    if bool(args.tasks) == args.all:
+        ap.error("give task dirs or --all, not both")
+
+    allow = load_allowlist()
+    selected: list[Path] = []
+    for t in (all_task_dirs() if args.all else [p.resolve() for p in args.tasks]):
+        if not (t / "task.toml").is_file():
+            ap.error(f"{t}: not a task dir")
+        m = TASK_NAME_RE.match(t.name)
+        key = (m["spec"], ARM_BY_DIRNAME[m["arm"]]) if m else None
+        if key in allow or args.ignore_allowlist:
+            selected.append(t)
+        else:
+            print(f"skip {t.relative_to(REPO_ROOT)}: not opted in")
+    if not selected:
+        print("nothing to run")
+        return 0
+
+    run_id = time.strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:6]
+    out = OUTPUT_ROOT / run_id
+    out.mkdir(parents=True)
+    digest = ensure_emulator_image()
+    ctx = {"run_id": run_id[-6:], "seq": 0, "out": out, "ca_dir": make_ca(out), "images": {}}
+    print(f"emulator {EMULATOR_IMAGE}\noutput   {out.relative_to(REPO_ROOT)}\n"
+          "PRE-FLIGHT ONLY: no result rows are written; live AWS is the only trial mode (Amendment 32).")
+
+    runs: list[TaskRun] = []
+    for t in selected:
+        print(f"\n== {t.relative_to(REPO_ROOT)}", flush=True)
+        try:
+            runs.append(run_task(t, ctx))
+        except PreflightError as exc:
+            print(f"  ERROR: {exc}")
+            runs.append(TaskRun(t, t.name, "awscdk", error=str(exc)))
+        if runs[-1].error:
+            print(f"  ERROR: {runs[-1].error}")
+
+    print_table(runs)
+    rows = list(out.rglob("*.row.json"))
+    summary = {
+        "kind": "preflight-emulator",
+        "result_rows": "none -- pre-flight evidence only; live AWS is the only source of result rows (DECISIONS.md Amendment 32)",
+        "emulator_image": EMULATOR_IMAGE,
+        "emulator_digest": digest,
+        "arm_images": ctx["images"],
+        "tasks": [
+            {
+                "task": str(r.task.relative_to(REPO_ROOT)), "spec": r.spec_id, "arm": r.arm,
+                "opted_in": (r.spec_id, r.arm) in allow, "error": r.error, "ok": r.ok, "secs": round(r.secs),
+                "fixtures": [
+                    {"fixture": x.fixture.label, "expect": x.fixture.expect, "seed": x.seed, "static": x.static,
+                     "deploy_rc": x.deploy_rc, "reward": x.reward, "ok": x.ok, "note": x.note, "secs": round(x.secs)}
+                    for x in r.results
+                ],
+            }
+            for r in runs
+        ],
+    }
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    if rows:
+        print(f"REFUSING: result-row files appeared under {out}: {rows}", file=sys.stderr)
+        return 3
+    return 0 if all(r.ok for r in runs) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
