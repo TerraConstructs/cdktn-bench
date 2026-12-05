@@ -9773,13 +9773,17 @@ over every spec, before and after: every reference 1.0, every broken fixture
 0.0. The gate now also prints, per broken fixture, whether the first check that
 fired sits at the tier its catch declares; that line is reported, not gating.
 
-**Live checks adopted so far.** `named-resource-replacement` and
-`lambda-alias-tracks-unpublished-latest` (all arms). The other hand-authored
-live checks still report only their outcome entry until each adopts `Checks`.
+**Live checks.** Every hand-authored live check, in every arm and step,
+records each assertion it evaluates through `Checks` and attaches the list to
+its result; the recording leaves `outcome`, `reason` and `failures` as they
+would be without it, and a new live check does the same.
+`generator/tests/test_live_check_assertions.py` drives the branches offline
+and pins both the verdict and the assertion names. `apigw-redeploy` keeps its
+per-route poll samples under `probes`, since `checks` is the assertion list.
 
 **What promotes this.** It changes generated verifier bytes, so it is DRAFT
-until one live trial on a spec with both a tier-1 policy and an adopted live
-check produces a row whose `tier_evidence.checks` carries per-rule tier-1
+until one live trial on a spec with both a tier-1 policy and a live check
+produces a row whose `tier_evidence.checks` carries per-rule tier-1
 entries and per-assertion live-check entries, with the row's reward and
 live-check outcome equal to what the transcript and `live_check-result.json`
 say.

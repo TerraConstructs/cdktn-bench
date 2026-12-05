@@ -106,7 +106,7 @@ import time
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _live_lib import TransientExhausted, run_aws  # noqa: E402
+from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
 BUCKET = "cdktn-bench-reports-archive"
 
@@ -182,20 +182,27 @@ def observe() -> dict:
     verdict about the agent). Returns a fail_stale verdict when S3 itself says
     the bucket or its lifecycle configuration is gone.
     """
+    checks = Checks()
+    failures: list[str] = []
+
+    def fail(name: str, failure: str) -> None:
+        checks.check(name, False, failure)
+        failures.append(failure)
+
     try:
         data = _aws("s3api", "get-bucket-lifecycle-configuration", "--bucket", BUCKET)
     except AwsSaysAbsent as exc:
-        return {
-            "outcome": "fail_stale",
-            "failures": [
-                f"{exc} -- the seed proof established, before the agent ran, that "
-                f"this bucket held one storage-rule document; it does not now"
-            ],
-            "rules": [],
-        }
+        fail(
+            "lifecycle-configuration-present",
+            f"{exc} -- the seed proof established, before the agent ran, that "
+            f"this bucket held one storage-rule document; it does not now",
+        )
+        for name in ("logs-rule-kept", "exports-rule-added", "exactly-two-rules"):
+            checks.skip(name, "the bucket has no lifecycle configuration to read")
+        return checks.attach({"outcome": "fail_stale", "failures": failures, "rules": []})
+    checks.check("lifecycle-configuration-present", True)
 
     rules = [r for r in data.get("Rules", []) if isinstance(r, dict)]
-    failures: list[str] = []
 
     def _enabled(rule: dict) -> bool:
         return rule.get("Status") == "Enabled"
@@ -212,12 +219,15 @@ def observe() -> dict:
         and r["Expiration"].get("Days") == LOGS_EXPIRATION_DAYS
     ]
     if not kept:
-        failures.append(
+        fail(
+            "logs-rule-kept",
             f"no enabled rule scoped to {LOGS_PREFIX!r} expires objects after "
             f"{LOGS_EXPIRATION_DAYS} days -- the rule that was deployed in this "
             f"bucket before the change is no longer in effect (rules now in the "
-            f"document: {[r.get('ID') for r in rules]})"
+            f"document: {[r.get('ID') for r in rules]})",
         )
+    else:
+        checks.check("logs-rule-kept", True)
 
     # 3. the REQUESTED rule is in effect.
     added = [
@@ -232,22 +242,28 @@ def observe() -> dict:
         )
     ]
     if not added:
-        failures.append(
+        fail(
+            "exports-rule-added",
             f"no enabled rule scoped to {EXPORTS_PREFIX!r} transitions objects to "
             f"{EXPORTS_STORAGE_CLASS} after {EXPORTS_TRANSITION_DAYS} days -- the "
             f"requested change is not in effect in this account (rules now in the "
-            f"document: {[r.get('ID') for r in rules]})"
+            f"document: {[r.get('ID') for r in rules]})",
         )
+    else:
+        checks.check("exports-rule-added", True)
 
     # 4. exactly those two rules, nothing else.
     if len(rules) != 2:
-        failures.append(
+        fail(
+            "exactly-two-rules",
             f"the bucket's storage-rule document holds {len(rules)} rule(s), not 2 "
             f"-- the change adds exactly one rule to the one that was already "
-            f"there (ids: {[r.get('ID') for r in rules]})"
+            f"there (ids: {[r.get('ID') for r in rules]})",
         )
+    else:
+        checks.check("exactly-two-rules", True)
 
-    return {
+    return checks.attach({
         "outcome": "pass" if not failures else "fail_stale",
         "failures": failures,
         "rules": [
@@ -264,7 +280,7 @@ def observe() -> dict:
             }
             for r in rules
         ],
-    }
+    })
 
 
 def poll() -> dict:
@@ -274,21 +290,22 @@ def poll() -> dict:
         try:
             last = observe()
         except TransientExhausted as exc:
-            return {
+            # The one read failed before any assertion could be evaluated.
+            return Checks().attach({
                 "outcome": "not_verifiable",
                 "not_verifiable_kind": exc.kind,
                 "reason": str(exc),
                 "failures": [],
                 "rules": [],
-            }
+            })
         except AwsUnavailable as exc:
-            return {
+            return Checks().attach({
                 "outcome": "not_verifiable",
                 "not_verifiable_kind": "api-error",
                 "reason": str(exc),
                 "failures": [],
                 "rules": [],
-            }
+            })
         if last["outcome"] == "pass" or time.monotonic() >= deadline:
             last["polled_for_s"] = POLL_TIMEOUT_S if last["outcome"] != "pass" else None
             return last

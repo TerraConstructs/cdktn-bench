@@ -32,7 +32,7 @@ import tempfile
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _live_lib import TransientExhausted, run_aws  # noqa: E402
+from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
 IMAGE_TAG = "verifier-probe"
 EXPECTED_COUNT_TYPE = "imageCountMoreThan"
@@ -51,6 +51,15 @@ VERDICT_ERRORS = ("RepositoryNotFoundException", "LifecyclePolicyNotFoundExcepti
 # Both are re-runs of a call this check already made: the same deterministic
 # blobs, the same manifest. Success and "already there" are the same fact.
 IDEMPOTENT_ERRORS = ("LayerAlreadyExistsException", "ImageAlreadyExistsException")
+
+# The `checks` names, in evaluation order. Each step needs the one before it,
+# so the first that does not hold leaves the rest skipped.
+ASSERTIONS = (
+    "one-repository-scans-on-push",
+    "lifecycle-keeps-ten-of-any-tag",
+    "probe-image-pushed",
+    "probe-image-listed",
+)
 
 
 class AwsUnavailable(RuntimeError):
@@ -299,15 +308,20 @@ def check_image_listed(repository: str) -> list[str]:
     return tags
 
 
-def observe() -> dict:
+def observe(checks: Checks | None = None) -> dict:
     """One pass over the three assertions. Every step fails closed: a resolved
     ECR error that answers the question is Stale, anything else is
     AwsUnavailable, and neither is ever silently continued past."""
+    checks = Checks() if checks is None else checks
     repository, all_repositories = find_repository()
+    checks.check("one-repository-scans-on-push", True)
     rules = check_lifecycle_policy(repository)
+    checks.check("lifecycle-keeps-ten-of-any-tag", True)
     manifest_digest = push_probe_image(repository)
+    checks.check("probe-image-pushed", True)
     tags = check_image_listed(repository)
-    return {
+    checks.check("probe-image-listed", True)
+    return checks.attach({
         "outcome": "pass",
         "failures": [],
         "repository": repository,
@@ -315,28 +329,42 @@ def observe() -> dict:
         "lifecycle_rules": rules,
         "pushed_manifest_digest": manifest_digest,
         "image_tags": tags,
-    }
+    })
+
+
+def _stopped_at(checks: Checks, held: bool | None, detail: str) -> Checks:
+    """Record the assertion that raised as `held` and skip every later one."""
+    reached = {c["name"] for c in checks.items}
+    pending = [name for name in ASSERTIONS if name not in reached]
+    if pending:
+        checks.check(pending[0], held, detail)
+        for name in pending[1:]:
+            checks.skip(name, f"{pending[0]} was not established")
+    return checks
 
 
 def run() -> dict:
+    checks = Checks()
     try:
-        return observe()
+        return observe(checks)
     except Stale as exc:
-        return {"outcome": "fail_stale", "failures": [str(exc)]}
+        return _stopped_at(checks, False, str(exc)).attach(
+            {"outcome": "fail_stale", "failures": [str(exc)]}
+        )
     except TransientExhausted as exc:
-        return {
+        return _stopped_at(checks, None, str(exc)).attach({
             "outcome": "not_verifiable",
             "not_verifiable_kind": exc.kind,
             "reason": str(exc),
             "failures": [],
-        }
+        })
     except AwsUnavailable as exc:
-        return {
+        return _stopped_at(checks, None, str(exc)).attach({
             "outcome": "not_verifiable",
             "not_verifiable_kind": "api-error",
             "reason": str(exc),
             "failures": [],
-        }
+        })
 
 
 def main() -> int:

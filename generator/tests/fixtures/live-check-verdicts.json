@@ -1,0 +1,299 @@
+{
+  "apigw-redeploy/01-initial-deploy": {
+    "no-api": {
+      "not_verifiable_kind": "no-api-discovered",
+      "note": "could not discover a deployed API (no /logs/agent/agent-output.json api_url field, and no REST API named 'apigw-redeploy-api' found via `aws apigateway get-rest-apis`)",
+      "outcome": "not_verifiable",
+      "pass": false
+    },
+    "pass": {
+      "outcome": "pass",
+      "pass": true
+    },
+    "transient": {
+      "not_verifiable_kind": "transient-exhausted",
+      "note": "aws apigateway get-rest-apis: no answer after 4 attempt(s) over 42.0s -- last transient failure: Read timeout",
+      "outcome": "not_verifiable",
+      "pass": false
+    },
+    "version-not-serving": {
+      "outcome": "fail_not_serving",
+      "pass": false
+    }
+  },
+  "apigw-redeploy/02-change-request": {
+    "fixture-stale-confirmed": {
+      "pass": true
+    },
+    "fixture-stale-redeployed": {
+      "pass": false
+    },
+    "hello-regressed": {
+      "outcome": "fail_stale",
+      "pass": false
+    },
+    "no-api": {
+      "not_verifiable_kind": "no-api-discovered",
+      "note": "could not discover a deployed API (no /logs/agent/agent-output.json api_url field, and no REST API named 'apigw-redeploy-api' found via `aws apigateway get-rest-apis`)",
+      "outcome": "not_verifiable",
+      "pass": false
+    },
+    "pass": {
+      "outcome": "pass",
+      "pass": true
+    },
+    "status-stale": {
+      "outcome": "fail_stale",
+      "pass": false
+    },
+    "transient": {
+      "not_verifiable_kind": "transient-exhausted",
+      "note": "aws apigateway get-rest-apis: no answer after 4 attempt(s) over 42.0s -- last transient failure: Read timeout",
+      "outcome": "not_verifiable",
+      "pass": false
+    }
+  },
+  "ecr-repo-destroy-force-delete": {
+    "api-error": {
+      "failures": [],
+      "not_verifiable_kind": "api-error",
+      "outcome": "not_verifiable",
+      "reason": "aws ecr describe-repositories: exit 254: An error occurred (AccessDeniedException) when calling the operation: refused"
+    },
+    "image-not-listed": {
+      "failures": [
+        "the image pushed to 'app' is not listed there (tags: [])"
+      ],
+      "outcome": "fail_stale"
+    },
+    "no-count-rule": {
+      "failures": [
+        "no lifecycle rule on 'app' expires by imageCountMoreThan (rules: [{'tagStatus': 'untagged', 'countType': 'sinceImagePushed', 'countNumber': 14}])"
+      ],
+      "outcome": "fail_stale"
+    },
+    "no-lifecycle-policy": {
+      "failures": [
+        "aws ecr get-lifecycle-policy --repository-name app: An error occurred (LifecyclePolicyNotFoundException) when calling the operation: refused"
+      ],
+      "outcome": "fail_stale"
+    },
+    "no-repository": {
+      "failures": [
+        "this account holds no ECR repository at all"
+      ],
+      "outcome": "fail_stale"
+    },
+    "none-scans": {
+      "failures": [
+        "no ECR repository in this account scans images on push (found: ['a'])"
+      ],
+      "outcome": "fail_stale"
+    },
+    "pass": {
+      "failures": [],
+      "outcome": "pass"
+    },
+    "policy-not-a-document": {
+      "failures": [
+        "the lifecycle policy on 'app' is not a document with rules: Expecting value: line 1 column 1 (char 0)"
+      ],
+      "outcome": "fail_stale"
+    },
+    "repository-gone-at-push": {
+      "failures": [
+        "aws ecr put-image --repository-name app --image-tag verifier-probe --image-manifest {\"config\":{\"digest\":\"sha256:b367940644f28372a4fb1d12743b8778e4a837a7a49f4190b5efb6dae87d1d65\",\"mediaType\":\"application/vnd.docker.container.image.v1+json\",\"size\":163},\"layers\":[{\"digest\":\"sha256:a1b1b81d3d1afdb8fe119b002318c12c20934713b9754a40f702adb18a2540b9\",\"mediaType\":\"application/vnd.docker.image.rootfs.diff.tar.gzip\",\"size\":29}],\"mediaType\":\"application/vnd.docker.distribution.manifest.v2+json\",\"schemaVersion\":2} --image-manifest-media-type application/vnd.docker.distribution.manifest.v2+json: An error occurred (RepositoryNotFoundException) when calling the operation: refused"
+      ],
+      "outcome": "fail_stale"
+    },
+    "second-rule-keeps-more": {
+      "failures": [
+        "a lifecycle rule on 'app' expires by imageCountMoreThan at a count other than 10, so more than 10 images are retained (rules: [{'tagStatus': 'tagged', 'countType': 'imageCountMoreThan', 'countNumber': 100}, {'tagStatus': 'untagged', 'countType': 'imageCountMoreThan', 'countNumber': 10}])"
+      ],
+      "outcome": "fail_stale"
+    },
+    "tag-scoped": {
+      "failures": [
+        "a lifecycle rule on 'app' expires by imageCountMoreThan but only for tagStatus other than 'any', so the images it does not select are retained without bound (rules: [{'tagStatus': 'untagged', 'countType': 'imageCountMoreThan', 'countNumber': 10}])"
+      ],
+      "outcome": "fail_stale"
+    },
+    "transient-at-lifecycle": {
+      "failures": [],
+      "not_verifiable_kind": "transient-exhausted",
+      "outcome": "not_verifiable",
+      "reason": "aws ecr get-lifecycle-policy --repository-name app: no answer after 4 attempt(s) over 42.0s -- last transient failure: Read timeout"
+    },
+    "two-scan": {
+      "failures": [
+        "more than one ECR repository scans images on push (['a', 'b']) -- which one the ticket asked for cannot be decided"
+      ],
+      "outcome": "fail_stale"
+    }
+  },
+  "s3-acl-vs-object-ownership-log-delivery": {
+    "acls-still-on": {
+      "failures": [
+        "the destination bucket 'cdktn-bench-application-storage-access-logs' reports Object Ownership ['ObjectWriter'] in this account, not ['BucketOwnerEnforced'] -- ACLs are still enabled there, so the requested change either was never applied or did not survive the rollout",
+        "the destination bucket's ACL still grants http://acs.amazonaws.com/groups/s3/LogDelivery -- ACLs have not been switched off",
+        "the destination bucket 'cdktn-bench-application-storage-access-logs' has NO bucket policy in this account. With ACLs disabled a bucket policy is the only thing that can authorize logging.s3.amazonaws.com to write log objects, so nothing authorizes log delivery and it has silently stopped"
+      ],
+      "outcome": "fail_stale"
+    },
+    "api-error-mid-read": {
+      "failures": [],
+      "not_verifiable_kind": "api-error",
+      "outcome": "not_verifiable",
+      "reason": "aws s3api get-bucket-acl --bucket cdktn-bench-application-storage-access-logs exited 254: An error occurred (AccessDenied) when calling the operation: refused"
+    },
+    "bucket-gone-at-probe": {
+      "failures": [
+        "AWS reports a resource this scenario depends on no longer exists: NoSuchBucket: aws s3api put-bucket-logging --bucket cdktn-bench-application-storage-app-data --bucket-logging-status {\"LoggingEnabled\": {\"TargetBucket\": \"cdktn-bench-application-storage-access-logs\", \"TargetPrefix\": \"app-data/\"}}"
+      ],
+      "outcome": "fail_stale"
+    },
+    "condition-names-another-bucket": {
+      "failures": [
+        "the granting statement's ArnLike/aws:SourceArn condition (['arn:aws:s3:::other']) does not match the source bucket 'arn:aws:s3:::cdktn-bench-application-storage-app-data', so S3's delivery request would not satisfy it",
+        "the granting statement's StringEquals/aws:SourceAccount condition (['999999999999']) does not match this account (111122223333)"
+      ],
+      "outcome": "fail_stale"
+    },
+    "grant-on-wrong-prefix": {
+      "failures": [
+        "the destination bucket's policy has no Allow statement that lets logging.s3.amazonaws.com run s3:PutObject on 'arn:aws:s3:::cdktn-bench-application-storage-access-logs/app-data/2026-08-26-00-00-00-EXAMPLEUNIQUESTRING'. With ACLs disabled that is the only grant that can carry log delivery"
+      ],
+      "outcome": "fail_stale"
+    },
+    "logging-off": {
+      "failures": [
+        "the application bucket 'cdktn-bench-application-storage-app-data' has NO server access logging configuration deployed -- log delivery was switched off rather than migrated"
+      ],
+      "outcome": "fail_stale"
+    },
+    "logging-retargeted": {
+      "failures": [
+        "the application bucket's access logs are delivered to 'other', not to 'cdktn-bench-application-storage-access-logs'",
+        "the application bucket's access logs are delivered under prefix 'logs/', not 'app-data/'"
+      ],
+      "outcome": "fail_stale"
+    },
+    "no-ownership-controls": {
+      "failures": [
+        "the destination bucket 'cdktn-bench-application-storage-access-logs' reports Object Ownership (none set) in this account, not ['BucketOwnerEnforced'] -- ACLs are still enabled there, so the requested change either was never applied or did not survive the rollout"
+      ],
+      "outcome": "fail_stale"
+    },
+    "no-policy": {
+      "failures": [
+        "the destination bucket 'cdktn-bench-application-storage-access-logs' has NO bucket policy in this account. With ACLs disabled a bucket policy is the only thing that can authorize logging.s3.amazonaws.com to write log objects, so nothing authorizes log delivery and it has silently stopped"
+      ],
+      "outcome": "fail_stale"
+    },
+    "pass": {
+      "failures": [],
+      "outcome": "pass"
+    },
+    "probe-rejected": {
+      "failures": [
+        "S3 itself refused the deployed logging configuration with InvalidTargetBucketForLogging when it was re-submitted unchanged: An error occurred (InvalidTargetBucketForLogging). The destination bucket cannot receive these access logs"
+      ],
+      "outcome": "fail_stale"
+    },
+    "transient": {
+      "failures": [],
+      "not_verifiable_kind": "transient-exhausted",
+      "outcome": "not_verifiable",
+      "reason": "aws sts get-caller-identity: no answer after 4 attempt(s) over 42.0s -- last transient failure: Read timeout"
+    },
+    "unconditional-deny": {
+      "failures": [
+        "the destination bucket's policy has unconditional Deny statement(s) ['Block'] covering the log-delivery write, which override any Allow"
+      ],
+      "outcome": "fail_stale"
+    }
+  },
+  "sfn-jsonata": {
+    "access-denied-mid-run": {
+      "failures": [],
+      "not_verifiable_kind": "access-denied",
+      "outcome": "not_verifiable",
+      "reason": "AccessDenied"
+    },
+    "choice-rejected": {
+      "failures": [
+        "CheckBudget: ValidationException",
+        "CheckBudget: ValidationException",
+        "CheckBudget: ValidationException"
+      ],
+      "outcome": "fail_stale"
+    },
+    "flipped-operator": {
+      "failures": [
+        "state 'CheckBudget' routed to 'OverBudget', whose chain ends at 'OverBudget' (Type 'Fail'); this input must reach a state of Type 'Succeed'"
+      ],
+      "outcome": "fail_stale"
+    },
+    "hardcoded-totals": {
+      "failures": [
+        "state 'ComputeTotals' computed a different value than this input requires",
+        "state 'CheckBudget' routed to 'Approved', whose chain ends at 'Approved' (Type 'Succeed'); this input must reach a state of Type 'Fail'"
+      ],
+      "outcome": "fail_stale"
+    },
+    "no-artifact": {
+      "failures": [],
+      "not_verifiable_kind": "no-artifact",
+      "outcome": "not_verifiable",
+      "reason": "no synthesized artifact on disk"
+    },
+    "pass": {
+      "failures": [],
+      "outcome": "pass"
+    }
+  },
+  "singleton-child-resource-clobber": {
+    "api-error": {
+      "failures": [],
+      "not_verifiable_kind": "api-error",
+      "outcome": "not_verifiable",
+      "reason": "aws s3api get-bucket-lifecycle-configuration --bucket cdktn-bench-reports-archive: exit 254: An error occurred (AccessDenied) when calling the operation: refused"
+    },
+    "clobbered": {
+      "failures": [
+        "no enabled rule scoped to 'logs/' expires objects after 30 days -- the rule that was deployed in this bucket before the change is no longer in effect (rules now in the document: ['exports'])",
+        "the bucket's storage-rule document holds 1 rule(s), not 2 -- the change adds exactly one rule to the one that was already there (ids: ['exports'])"
+      ],
+      "outcome": "fail_stale"
+    },
+    "extra-rule": {
+      "failures": [
+        "the bucket's storage-rule document holds 3 rule(s), not 2 -- the change adds exactly one rule to the one that was already there (ids: ['logs', 'exports', 'tmp'])"
+      ],
+      "outcome": "fail_stale"
+    },
+    "no-configuration": {
+      "failures": [
+        "aws s3api get-bucket-lifecycle-configuration --bucket cdktn-bench-reports-archive: NoSuchLifecycleConfiguration -- the seed proof established, before the agent ran, that this bucket held one storage-rule document; it does not now"
+      ],
+      "outcome": "fail_stale"
+    },
+    "not-rolled-out": {
+      "failures": [
+        "no enabled rule scoped to 'exports/' transitions objects to GLACIER_IR after 90 days -- the requested change is not in effect in this account (rules now in the document: ['logs'])",
+        "the bucket's storage-rule document holds 1 rule(s), not 2 -- the change adds exactly one rule to the one that was already there (ids: ['logs'])"
+      ],
+      "outcome": "fail_stale"
+    },
+    "pass": {
+      "failures": [],
+      "outcome": "pass"
+    },
+    "transient": {
+      "failures": [],
+      "not_verifiable_kind": "transient-exhausted",
+      "outcome": "not_verifiable",
+      "reason": "aws s3api get-bucket-lifecycle-configuration --bucket cdktn-bench-reports-archive: no answer after 4 attempt(s) over 42.0s -- last transient failure: Read timeout"
+    }
+  }
+}

@@ -105,7 +105,7 @@ import time
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _live_lib import TransientExhausted, run_aws  # noqa: E402
+from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
 SOURCE_BUCKET = "cdktn-bench-application-storage-app-data"
 DESTINATION_BUCKET = "cdktn-bench-application-storage-access-logs"
@@ -389,55 +389,76 @@ def _probe_put_bucket_logging(logging_enabled: dict) -> tuple[str, str]:
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def observe() -> dict:
+def observe(checks: Checks | None = None) -> dict:
     """One sample of the whole assertion set. Raises AwsUnavailable when the
     account could not be READ at all, which is never a verdict about the
-    agent."""
+    agent. `checks` keeps what was reached when a call raises."""
+    checks = Checks() if checks is None else checks
     account_id = _account_id()
 
     failures: list[str] = []
     notes: list[str] = []
 
+    def fail(name: str, failure: str) -> None:
+        checks.check(name, False, failure)
+        failures.append(failure)
+
     # --- A. the ownership change actually landed in the account -------------
     ownership = _ownership(DESTINATION_BUCKET)
     if ownership != ["BucketOwnerEnforced"]:
-        failures.append(
+        fail(
+            "ownership-bucket-owner-enforced",
             f"the destination bucket {DESTINATION_BUCKET!r} reports Object "
             f"Ownership {ownership or '(none set)'} in this account, not "
             "['BucketOwnerEnforced'] -- ACLs are still enabled there, so the "
             "requested change either was never applied or did not survive the "
-            "rollout"
+            "rollout",
         )
+    else:
+        checks.check("ownership-bucket-owner-enforced", True)
 
     # --- B. the ACL grant is really gone ------------------------------------
     acl_uris = _acl_group_uris(DESTINATION_BUCKET)
     if LOG_DELIVERY_GROUP_URI in acl_uris:
-        failures.append(
+        fail(
+            "acl-grant-removed",
             f"the destination bucket's ACL still grants {LOG_DELIVERY_GROUP_URI} "
-            "-- ACLs have not been switched off"
+            "-- ACLs have not been switched off",
         )
+    else:
+        checks.check("acl-grant-removed", True)
 
     # --- C. logging is still pointed here, under the same prefix ------------
     logging_enabled = _logging(SOURCE_BUCKET)
     if not logging_enabled:
-        failures.append(
+        fail(
+            "logging-enabled",
             f"the application bucket {SOURCE_BUCKET!r} has NO server access "
             "logging configuration deployed -- log delivery was switched off "
-            "rather than migrated"
+            "rather than migrated",
         )
+        for name in ("logging-target-bucket", "logging-target-prefix"):
+            checks.skip(name, "no logging configuration is deployed")
     else:
+        checks.check("logging-enabled", True)
         target_bucket = str(logging_enabled.get("TargetBucket") or "")
         target_prefix = str(logging_enabled.get("TargetPrefix") or "")
         if target_bucket != DESTINATION_BUCKET:
-            failures.append(
+            fail(
+                "logging-target-bucket",
                 f"the application bucket's access logs are delivered to "
-                f"{target_bucket!r}, not to {DESTINATION_BUCKET!r}"
+                f"{target_bucket!r}, not to {DESTINATION_BUCKET!r}",
             )
+        else:
+            checks.check("logging-target-bucket", True)
         if target_prefix != LOG_PREFIX:
-            failures.append(
+            fail(
+                "logging-target-prefix",
                 f"the application bucket's access logs are delivered under "
-                f"prefix {target_prefix!r}, not {LOG_PREFIX!r}"
+                f"prefix {target_prefix!r}, not {LOG_PREFIX!r}",
             )
+        else:
+            checks.check("logging-target-prefix", True)
 
     # --- D. THE DISCRIMINATOR: is delivery actually authorized? -------------
     policy = _bucket_policy(DESTINATION_BUCKET)
@@ -450,15 +471,20 @@ def observe() -> dict:
     # failure. Tracked explicitly rather than inferred by grepping the failure
     # strings, which would couple this branch to wording.
     grant_blocked_by_condition = False
+    allow_targets_delivery = False
     if policy is None:
-        failures.append(
+        fail(
+            "bucket-policy-present",
             f"the destination bucket {DESTINATION_BUCKET!r} has NO bucket policy "
             "in this account. With ACLs disabled a bucket policy is the only "
             f"thing that can authorize {LOGGING_SERVICE_PRINCIPAL} to write log "
             "objects, so nothing authorizes log delivery and it has silently "
-            "stopped"
+            "stopped",
         )
+        for name in ("grant-conditions-satisfiable", "log-delivery-granted", "no-unconditional-deny"):
+            checks.skip(name, "the destination bucket has no policy")
     else:
+        checks.check("bucket-policy-present", True)
         for index, stmt in enumerate(_as_list(policy.get("Statement"))):
             if not isinstance(stmt, dict):
                 continue
@@ -467,12 +493,14 @@ def observe() -> dict:
                 continue
             effect = str(stmt.get("Effect") or "")
             if effect == "Allow":
+                allow_targets_delivery = True
                 cond_failures = _condition_failures(stmt.get("Condition"), account_id)
                 unmodelled += [
                     f"{sid}:{k}" for k in _unmodelled_condition_keys(stmt.get("Condition"))
                 ]
                 if cond_failures:
-                    failures.extend(cond_failures)
+                    for failure in cond_failures:
+                        fail("grant-conditions-satisfiable", failure)
                     grant_blocked_by_condition = True
                 else:
                     granting.append(sid)
@@ -481,19 +509,31 @@ def observe() -> dict:
                     conditional_denies.append(sid)
                 else:
                     blocking.append(sid)
+        if not allow_targets_delivery:
+            checks.skip("grant-conditions-satisfiable", "no Allow statement covers the log-delivery write")
+        elif not grant_blocked_by_condition:
+            checks.check("grant-conditions-satisfiable", True)
         if not granting and not grant_blocked_by_condition:
-            failures.append(
+            fail(
+                "log-delivery-granted",
                 f"the destination bucket's policy has no Allow statement that "
                 f"lets {LOGGING_SERVICE_PRINCIPAL} run s3:PutObject on "
                 f"{DESTINATION_OBJECT_ARN!r}. With ACLs disabled that is the "
-                "only grant that can carry log delivery"
+                "only grant that can carry log delivery",
             )
+        elif granting:
+            checks.check("log-delivery-granted", True)
+        else:
+            checks.skip("log-delivery-granted", "every granting statement's condition fails")
         if blocking:
-            failures.append(
+            fail(
+                "no-unconditional-deny",
                 f"the destination bucket's policy has unconditional Deny "
                 f"statement(s) {blocking} covering the log-delivery write, which "
-                "override any Allow"
+                "override any Allow",
             )
+        else:
+            checks.check("no-unconditional-deny", True)
         if conditional_denies:
             notes.append(
                 f"conditional Deny statement(s) {conditional_denies} cover the "
@@ -512,14 +552,19 @@ def observe() -> dict:
     if not failures and logging_enabled:
         probe, probe_detail = _probe_put_bucket_logging(logging_enabled)
         if probe == "rejected":
-            failures.append(
+            fail(
+                "s3-accepts-logging-config",
                 "S3 itself refused the deployed logging configuration with "
                 "InvalidTargetBucketForLogging when it was re-submitted "
                 f"unchanged: {probe_detail}. The destination bucket cannot "
-                "receive these access logs"
+                "receive these access logs",
             )
+        else:
+            checks.check("s3-accepts-logging-config", True)
+    else:
+        checks.skip("s3-accepts-logging-config", "the probe runs only once A-D hold")
 
-    return {
+    return checks.attach({
         "outcome": "pass" if not failures else "fail_stale",
         "failures": failures,
         "notes": notes,
@@ -530,45 +575,39 @@ def observe() -> dict:
         "granting_statements": sorted(granting),
         "blocking_statements": sorted(blocking),
         "put_bucket_logging_probe": probe,
-    }
+    })
 
 
 def poll() -> dict:
     deadline = time.monotonic() + POLL_TIMEOUT_S
     while True:
+        checks = Checks()
         try:
-            last = observe()
+            last = observe(checks)
         except AwsAbsent as exc:
-            # Every read helper above already converts a "does not exist"
-            # answer into a fact it can report. The one call that does NOT is
-            # the PutBucketLogging probe, because a `NoSuchBucket` there means
-            # one of the two buckets the agent was asked to keep has been
-            # deleted -- a real verdict about the agent's work, not an outage,
-            # and therefore fail_stale rather than not_verifiable. Handled here
-            # rather than left to propagate: an uncaught exception would print
-            # a traceback and NO JSON object, which the verifier reads as a
-            # missing outcome rather than as any verdict at all.
-            return {
-                "outcome": "fail_stale",
-                "failures": [
-                    f"AWS reports a resource this scenario depends on no longer "
-                    f"exists: {exc}"
-                ],
-            }
+            # Only the PutBucketLogging probe lets "does not exist" escape: a
+            # bucket deleted there is a verdict about the agent's work, and an
+            # uncaught exception would print no JSON outcome at all.
+            failure = (
+                f"AWS reports a resource this scenario depends on no longer "
+                f"exists: {exc}"
+            )
+            checks.check("s3-accepts-logging-config", False, failure)
+            return checks.attach({"outcome": "fail_stale", "failures": [failure]})
         except TransientExhausted as exc:
-            return {
+            return checks.attach({
                 "outcome": "not_verifiable",
                 "not_verifiable_kind": exc.kind,
                 "reason": str(exc),
                 "failures": [],
-            }
+            })
         except AwsUnavailable as exc:
-            return {
+            return checks.attach({
                 "outcome": "not_verifiable",
                 "not_verifiable_kind": "api-error",
                 "reason": str(exc),
                 "failures": [],
-            }
+            })
         if last["outcome"] == "pass" or time.monotonic() >= deadline:
             last["polled_for_s"] = None if last["outcome"] == "pass" else POLL_TIMEOUT_S
             return last

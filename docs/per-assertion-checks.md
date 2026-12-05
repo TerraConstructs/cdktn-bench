@@ -53,8 +53,13 @@ rewritten.
 records each assertion with `checks.check(name, held, detail)` (`True`, `False`
 or `None` for not_verifiable), keeps evaluating the assertions that do not
 depend on a failed one, records `checks.skip(name, why)` for those that do, and
-attaches the list to its result with `checks.attach(result)`. The result's
-`outcome` stays the only thing the gate reads.
+attaches the list to its result with `checks.attach(result)`. Every
+hand-authored live check does this, and its `outcome`, `reason` and `failures`
+are the same with or without the recording;
+`generator/tests/test_live_check_assertions.py` pins both per branch, against
+`generator/tests/fixtures/live-check-verdicts.json`. The result's `outcome`
+stays the only thing the gate reads. `apigw-redeploy` keeps each route's poll
+samples under `probes`, because `checks` is reserved for the assertion list.
 
 ## Downstream
 

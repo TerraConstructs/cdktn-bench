@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _live_lib import TransientExhausted, run_aws  # noqa: E402
+from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
 SCENARIO = "sfn-jsonata"
 
@@ -608,7 +608,11 @@ def run(
     definition: dict,
     call: Callable[..., dict],
     deadline: float | None = None,
+    checks: Checks | None = None,
 ) -> dict:
+    """Every case in order; each one's verdict is also recorded in `checks`
+    under the case name, so a run cut short still shows what it reached."""
+    checks = Checks() if checks is None else checks
     details: list[dict] = []
     for case in cases:
         if deadline is not None and time.monotonic() >= deadline:
@@ -617,7 +621,9 @@ def run(
                 f"ran out of time before case {case['name']!r} "
                 f"({TOTAL_DEADLINE_S}s budget)",
             )
-        details.append(evaluate_case(case, definition, call))
+        detail = evaluate_case(case, definition, call)
+        details.append(detail)
+        checks.check(case["name"], bool(detail.get("matched")), detail.get("reason", ""))
     return {
         "outcome": outcome_from(details),
         "cases": details,
@@ -625,7 +631,16 @@ def run(
     }
 
 
+def _skip_unreached(checks: Checks, why: str) -> Checks:
+    reached = {c["name"] for c in checks.items}
+    for case in CASES:
+        if case["name"] not in reached:
+            checks.skip(case["name"], why)
+    return checks
+
+
 def observe() -> dict:
+    checks = Checks()
     try:
         artifact, family = detect_artifact()
         document = json.loads(artifact.read_text())
@@ -635,26 +650,28 @@ def observe() -> dict:
             definition,
             call_test_state,
             deadline=time.monotonic() + TOTAL_DEADLINE_S,
+            checks=checks,
         )
         result["artifact"] = str(artifact)
         result["artifact_family"] = family
-        return result
+        return checks.attach(result)
     except NotVerifiable as exc:
-        return {
+        return _skip_unreached(checks, str(exc)).attach({
             "outcome": "not_verifiable",
             "not_verifiable_kind": exc.kind,
             "reason": str(exc),
             "cases": [],
             "failures": [],
-        }
+        })
     except (OSError, json.JSONDecodeError) as exc:
-        return {
+        reason = f"could not read the synthesized artifact: {exc}"
+        return _skip_unreached(checks, reason).attach({
             "outcome": "not_verifiable",
             "not_verifiable_kind": "no-artifact",
-            "reason": f"could not read the synthesized artifact: {exc}",
+            "reason": reason,
             "cases": [],
             "failures": [],
-        }
+        })
 
 
 def main() -> int:

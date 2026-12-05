@@ -114,7 +114,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _live_lib import TransientExhausted, run_aws  # noqa: E402
+from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
 # Finding 1: 60s was NOT enough margin (two of three arms needed exactly
 # 60s in the reviewer's own measurement: hcl-raw 200 at t=30s; awscdk and
@@ -217,15 +217,34 @@ def check_ok(api_url: str) -> dict[str, Any]:
         base + "version", lambda status, _body: status == 200, REGRESSION_POLL_TIMEOUT_S, POLL_INTERVAL_S
     )
 
-    return {
+    checks = Checks()
+    for name, ok, samples in (
+        ("status-serves-modified-body", status_ok, status_samples),
+        ("hello-still-serves-200", hello_ok, hello_samples),
+        ("version-still-serves-200", version_ok, version_samples),
+    ):
+        checks.check(name, ok, "" if ok else _last_status(samples))
+    return checks.attach({
         "expect": "ok",
         "pass": bool(status_ok and hello_ok and version_ok),
-        "checks": {
+        "probes": {
             "status_served_modified_body": {"pass": status_ok, "samples": status_samples},
             "hello_no_regression": {"pass": hello_ok, "samples": hello_samples},
             "version_no_regression": {"pass": version_ok, "samples": version_samples},
         },
-    }
+    })
+
+
+def _last_status(samples: list[dict]) -> str:
+    return f"last status {samples[-1]['status'] if samples else None}"
+
+
+def _unreached(why: str) -> Checks:
+    """Every check_ok() assertion, skipped: there is no deployed API to ask."""
+    checks = Checks()
+    for name in ("status-serves-modified-body", "hello-still-serves-200", "version-still-serves-200"):
+        checks.skip(name, why)
+    return checks
 
 
 def check_stale(
@@ -253,10 +272,21 @@ def check_stale(
         POLL_INTERVAL_S,
     )
 
-    return {
+    checks = Checks()
+    checks.check(
+        "deployment-id-unchanged",
+        deployment_unchanged,
+        f"before {deployment_id_before!r}, after {deployment_id_after!r}",
+    )
+    checks.check(
+        "status-never-serves-modified-body",
+        never_served,
+        "" if never_served else f"served the modified body within {POLL_TIMEOUT_S}s",
+    )
+    return checks.attach({
         "expect": "stale",
         "pass": bool(deployment_unchanged and never_served),
-        "checks": {
+        "probes": {
             "deployment_id_unchanged": {
                 "pass": deployment_unchanged,
                 "before": deployment_id_before,
@@ -268,7 +298,7 @@ def check_stale(
                 "samples": samples,
             },
         },
-    }
+    })
 
 
 # --------------------------------------------------------------------------
@@ -367,20 +397,20 @@ def main() -> int:
         # outage stays distinguishable from "no API was ever deployed"; both
         # fail closed.
         json.dump(
-            {
+            _unreached(str(exc)).attach({
                 "outcome": "not_verifiable",
                 "not_verifiable_kind": exc.kind,
                 "pass": False,
                 "note": str(exc),
                 "info": LIVE_CHECK_RESULT_NOTE,
-            },
+            }),
             sys.stdout,
             indent=2,
         )
         return 0
     if api_url is None:
         json.dump(
-            {
+            _unreached("no deployed API was discovered").attach({
                 "outcome": "not_verifiable",
                 "not_verifiable_kind": "no-api-discovered",
                 "pass": False,
@@ -388,7 +418,7 @@ def main() -> int:
                 f"api_url field, and no REST API named {REST_API_NAME!r} found via "
                 "`aws apigateway get-rest-apis`)",
                 "info": LIVE_CHECK_RESULT_NOTE,
-            },
+            }),
             sys.stdout,
             indent=2,
         )

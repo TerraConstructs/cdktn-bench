@@ -77,7 +77,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _live_lib import TransientExhausted, run_aws  # noqa: E402
+from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
 # See this file's header for the measurement this margin comes from.
 POLL_TIMEOUT_S = 180
@@ -127,12 +127,18 @@ def _poll_until_true(url: str, predicate, timeout_s: float, interval_s: float) -
         time.sleep(interval_s)
 
 
+def _last_status(samples: list[dict]) -> str:
+    return f"last status {samples[-1]['status'] if samples else None}"
+
+
 def check_ok(api_url: str) -> dict[str, Any]:
     """This step's behavioral contract: every declared route serves HTTP 200
-    on the deployed stage, within the poll window."""
+    on the deployed stage, within the poll window. `probes` holds each route's
+    samples; `checks` names each assertion."""
     base = api_url if api_url.endswith("/") else api_url + "/"
 
-    checks: dict[str, Any] = {}
+    checks = Checks()
+    probes: dict[str, Any] = {}
     all_ok = True
     for route in ROUTES:
         ok, samples = _poll_until_true(
@@ -142,9 +148,18 @@ def check_ok(api_url: str) -> dict[str, Any]:
             POLL_INTERVAL_S,
         )
         all_ok = all_ok and ok
-        checks[f"{route}_serves_200"] = {"pass": ok, "samples": samples}
+        probes[f"{route}_serves_200"] = {"pass": ok, "samples": samples}
+        checks.check(f"{route}-serves-200", ok, "" if ok else _last_status(samples))
 
-    return {"expect": "ok", "pass": all_ok, "checks": checks}
+    return checks.attach({"expect": "ok", "pass": all_ok, "probes": probes})
+
+
+def _unreached(why: str) -> Checks:
+    """Every route assertion, skipped: there is no deployed API to ask."""
+    checks = Checks()
+    for route in ROUTES:
+        checks.skip(f"{route}-serves-200", why)
+    return checks
 
 
 # --------------------------------------------------------------------------
@@ -224,20 +239,20 @@ def main() -> int:
         # outage stays distinguishable from "no API was ever deployed"; both
         # fail closed.
         json.dump(
-            {
+            _unreached(str(exc)).attach({
                 "outcome": "not_verifiable",
                 "not_verifiable_kind": exc.kind,
                 "pass": False,
                 "note": str(exc),
                 "info": LIVE_CHECK_RESULT_NOTE,
-            },
+            }),
             sys.stdout,
             indent=2,
         )
         return 0
     if api_url is None:
         json.dump(
-            {
+            _unreached("no deployed API was discovered").attach({
                 "outcome": "not_verifiable",
                 "not_verifiable_kind": "no-api-discovered",
                 "pass": False,
@@ -245,7 +260,7 @@ def main() -> int:
                 f"api_url field, and no REST API named {REST_API_NAME!r} found via "
                 "`aws apigateway get-rest-apis`)",
                 "info": LIVE_CHECK_RESULT_NOTE,
-            },
+            }),
             sys.stdout,
             indent=2,
         )
