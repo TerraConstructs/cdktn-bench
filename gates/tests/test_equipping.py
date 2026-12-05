@@ -389,3 +389,27 @@ class TestCliEquippingDigests:
         entries = cli_equipping_digests([f"--skill={tmp_path / 'nope'}"])
 
         assert entries == [{"flag": "--skill", "sha256": None}]
+
+
+class TestNeighboursDigest:
+    """`[metadata].neighbours_sha256` (specs/SCHEMA.md §5.3) is folded in like
+    the workspace seed digest: rows under different account premises never pool."""
+
+    @staticmethod
+    def _with_toml(tmp_path, body: str):
+        tmp_path.mkdir(parents=True)
+        task_dir = _make_task_dir(tmp_path)
+        (task_dir / "task.toml").write_text('[task]\nname = "t"\n\n[metadata]\n' + body, encoding="utf-8")
+        return task_dir
+
+    def test_the_declaration_digest_moves_the_hash(self, tmp_path):
+        a = self._with_toml(tmp_path / "a", 'neighbours_sha256 = "' + "0" * 64 + '"\n')
+        b = self._with_toml(tmp_path / "b", 'neighbours_sha256 = "' + "1" * 64 + '"\n')
+        c = self._with_toml(tmp_path / "c", "")
+        hashes = {compute_equipping_hash(d, IMAGE_REF, EXTRA_CFG) for d in (a, b, c)}
+        assert len(hashes) == 3
+
+    def test_a_contradicting_extra_cfg_is_refused(self, tmp_path):
+        d = self._with_toml(tmp_path / "a", 'neighbours_sha256 = "' + "0" * 64 + '"\n')
+        with pytest.raises(ValueError, match="neighbours_sha256"):
+            compute_equipping_hash(d, IMAGE_REF, {**EXTRA_CFG, "neighbours_sha256": "1" * 64})

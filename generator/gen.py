@@ -44,6 +44,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from jsonpath_jq import jsonpath_to_jq  # noqa: E402
 from jsonpath_rego import build_tier0_rego  # noqa: E402
 from tier0_py import OPS_PY, OPS_SELFTEST_OK, Tier0Entry, build_tier0_py  # noqa: E402
+from neighbours_py import (  # noqa: E402
+    NEIGHBOURS_PY,
+    NEIGHBOURS_RECORD_PATH,
+    NEIGHBOURS_SELFTEST_OK,
+    build_declaration as build_neighbours_declaration,
+    declaration_json as neighbours_declaration_json,
+    declaration_sha256 as neighbours_declaration_sha256,
+)
 from verify_py import (  # noqa: E402
     TIERS_PY,
     build_static_tiers_sh_shim,
@@ -1353,6 +1361,21 @@ def build_task_toml(
             f"pre_invoke_role_name = {toml_str(seed_deploy.role_name or agent_role_name)}",
         ]
         if seed_deploy is not None
+        else [
+            "# OUT-OF-BAND (specs/SCHEMA.md §2.8): the role pre_invoke/pre_invoke.sh",
+            "# creates this task's out-of-band resources under. The agent's own, so",
+            "# the agent can disturb exactly what the harness created.",
+            f"pre_invoke_role_name = {toml_str(agent_role_name)}",
+        ]
+        if spec.verifier.neighbours.enabled
+        else []
+    )
+    # SCHEMA.md §5.3, appended after every other key so a spec that opts in
+    # leaves its existing verifier wiring byte-identical.
+    neighbours_env: list[str] = (
+        [f'{NEIGHBOURS_ENABLED_ENV_KEY} = "true"']
+        + ([f'{NEIGHBOURS_GATING_ENV_KEY} = "true"'] if spec.verifier.neighbours.gating else [])
+        if spec.verifier.neighbours.enabled
         else []
     )
     # FAIL-CLOSED AT VERIFY TIME. Emitted by the SAME `seed_deploy is not None`
@@ -1504,6 +1527,16 @@ def build_task_toml(
         if seed_digest is not None
         else []
     )
+    neighbours_metadata: list[str] = (
+        [
+            "# OUT-OF-BAND (specs/SCHEMA.md §2.8): sha256 of the neighbours",
+            "# declaration, folded into the equipping hash like the seed digest,",
+            "# so trials under different account premises are never pooled.",
+            f"neighbours_sha256 = {toml_str(neighbours_declaration_sha256(spec))}",
+        ]
+        if spec.verifier.neighbours.enabled
+        else []
+    )
     lines = [
         'schema_version = "1.1"',
         *multi_step_header,
@@ -1557,6 +1590,7 @@ def build_task_toml(
         *scenario_title,
         *workspace_identity_metadata,
         *seed_metadata,
+        *neighbours_metadata,
         'category = "iac-abstraction"',
         'request_type = "mutation"',
         f"aws_services = {toml_str_array(spec.services)}",
@@ -1629,6 +1663,7 @@ def build_task_toml(
                     else []
                 )
                 + seed_required_env
+                + neighbours_env
             ) + " }",
             "",
         ]
@@ -1647,10 +1682,16 @@ def build_task_toml(
                 "# Read by the generated tests/test.sh, which REFUSES TO GRADE",
                 "# (writes no reward file at all) when this is true and",
                 f"# {SEED_DEPLOY_RECEIPT_PATH} does not say seed_deployed.",
-                "env = { " + ", ".join(seed_required_env) + " }",
+                "env = { " + ", ".join(seed_required_env + neighbours_env) + " }",
                 "",
             ]
             if seed_required_env
+            else [
+                "# --- neighbours tier (SCHEMA.md §5.3) --- read by tests/neighbours.py.",
+                "env = { " + ", ".join(neighbours_env) + " }",
+                "",
+            ]
+            if neighbours_env
             else [""]
         )
     ) + seed_pre_invoke_timeout + [
@@ -2677,12 +2718,25 @@ def build_verify_config(spec: Spec, arm: Arm, step: Step | None = None) -> dict:
             "manifest": ".terraform/modules/modules.json",
             "registry_prefix": "registry.terraform.io/terraform-aws-modules/",
         }
+    # SCHEMA.md §5.3. Present only for a spec that opts in, so every other
+    # task's verify.py stays byte-identical.
+    if spec.verifier.neighbours.enabled:
+        config["neighbours"] = {
+            "enabled_env": NEIGHBOURS_ENABLED_ENV_KEY,
+            "gating_env": NEIGHBOURS_GATING_ENV_KEY,
+            "result": "neighbours-result.json",
+            "declaration": build_neighbours_declaration(spec),
+        }
     return config
 
 
 def build_verify_py_file(spec: Spec, arm: Arm, step: Step | None = None) -> str:
     return build_verify_py(
-        spec.id, arm, build_verify_config(spec, arm, step), verify_step_note(spec, step)
+        spec.id,
+        arm,
+        build_verify_config(spec, arm, step),
+        verify_step_note(spec, step),
+        entry="neighbours" if spec.verifier.neighbours.enabled else "tiers",
     )
 
 
@@ -3460,6 +3514,11 @@ SEED_DEPLOY_RECEIPT_PATH = "/logs/seed-deploy-receipt.json"
 # asserts the biconditional across EVERY task dir in the repo.
 SEED_DEPLOY_REQUIRED_ENV_KEY = "SPEC_SEED_DEPLOY_REQUIRED"
 
+# The [verifier].env keys that arm the neighbours tier (SCHEMA.md §5.3), read
+# by tests/neighbours.py. Emitted only for a spec that opts in.
+NEIGHBOURS_ENABLED_ENV_KEY = "SPEC_NEIGHBOURS_ENABLED"
+NEIGHBOURS_GATING_ENV_KEY = "SPEC_NEIGHBOURS_GATING"
+
 
 # The per-arm STATE IDENTITY of the deployed seed, as a jq program.
 #
@@ -3873,7 +3932,7 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
           || fail seed_unverifiable "/pre_invoke/ops.py is not there -- the live-assert runner this proof depends on is missing, so no live assert below could be resolved. ScriptRunner uploads pre_invoke/ at RUN time, so this is a harness/upload fault, NOT a claim about the account" 3
         [ "$(python3 /pre_invoke/ops.py --selftest 2>/dev/null)" = "{OPS_SELFTEST_OK}" ] \\
           || fail seed_unverifiable "/pre_invoke/ops.py did not answer its own --selftest with {OPS_SELFTEST_OK}, so it cannot be trusted to resolve a live assert (a truncated upload, a python3 that cannot run it, or a jq it cannot drive). NOT a claim about the account" 3
-
+        __NEIGHBOURS_GUARD__
         cd /app/project || fail seed_unverifiable "no /app/project in this container" 3
 
         # ---- 1. DEPLOY -------------------------------------------------------
@@ -3920,7 +3979,7 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         [ "$failures" -eq 0 ] || fail seed_absent \\
           "$failures seed live assert(s) resolved and were CONTRADICTED -- the account does not hold EXACTLY the seed this workspace describes. Read the assert's own resolved= line above before concluding the seed is MISSING: an exact-count op (eq) is contradicted by zero resolved nodes AND by more than one, and the second case is a STRAY leftover object from an incompletely-reset earlier trial (aws_trial.py::_reset_scenario_account logs a reset failure and never raises). Both make this trial unmeasurable, which is why both abort" 2
 
-        # ---- 4. RECEIPT ------------------------------------------------------
+        __NEIGHBOURS_SEED__# ---- 4. RECEIPT ------------------------------------------------------
         # THE ONE ARTIFACT THAT OUTLIVES THIS SCRIPT. Every anti-vacuity layer
         # above lives INSIDE a file that a trial only runs if it is on disk:
         # aws_trial.py:303 is a bare
@@ -3972,8 +4031,83 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         printf '{{}}\\n' > /logs/pre_invoke/placeholder.json
         """
     )
-    return template.replace("__STATE_PROOF__", state_proof).replace(
-        "__LIVE_PROOF__", live_proof
+    neighbours = spec.verifier.neighbours.enabled
+    return (
+        template.replace("__STATE_PROOF__", state_proof)
+        .replace("__LIVE_PROOF__", live_proof)
+        .replace("__NEIGHBOURS_GUARD__\n", NEIGHBOURS_SEED_GUARD if neighbours else "\n")
+        .replace("__NEIGHBOURS_SEED__", NEIGHBOURS_SEED_BLOCK if neighbours else "")
+    )
+
+
+# The blocks a verifier.neighbours pre_invoke.sh gains (SCHEMA.md §2.8). The
+# guard runs before the account is touched; the seeding runs before the
+# receipt, so a failed neighbour seed never declares seed_deployed.
+NEIGHBOURS_SEED_GUARD = (
+    "# neighbours.py, byte-identical to tests/neighbours.py, must answer its\n"
+    "# own fake-AWS round trip before it is trusted against the account.\n"
+    "[ -f /pre_invoke/neighbours.py ] && [ -f /pre_invoke/neighbours.json ] \\\n"
+    '  || fail neighbours_unverifiable "/pre_invoke/neighbours.py or neighbours.json '
+    'is missing -- a harness/upload fault, NOT a claim about the account" 3\n'
+    '[ "$(python3 /pre_invoke/neighbours.py --selftest 2>/dev/null)" = '
+    f'"{NEIGHBOURS_SELFTEST_OK}" ] \\\n'
+    '  || fail neighbours_unverifiable "/pre_invoke/neighbours.py did not answer its '
+    f'own --selftest with {NEIGHBOURS_SELFTEST_OK}. NOT a claim about the account" 3\n'
+    "\n"
+)
+NEIGHBOURS_SEED_BLOCK = (
+    "# ---- NEIGHBOURS ----------------------------------------------------\n"
+    "# Create the out-of-band resources by direct API call, then fingerprint\n"
+    f"# every declared neighbour into {NEIGHBOURS_RECORD_PATH} (SCHEMA.md §2.8).\n"
+    "nb_rc=0\n"
+    "python3 /pre_invoke/neighbours.py seed /pre_invoke/neighbours.json "
+    "/logs/pre_invoke/neighbours-proof.json || nb_rc=$?\n"
+    '[ "$nb_rc" -eq 0 ] || [ "$nb_rc" -ne 2 ] || fail neighbours_absent '
+    '"a declared neighbour could not be created or does not exist as declared -- '
+    'see neighbours-proof.json" 2\n'
+    '[ "$nb_rc" -eq 0 ] || fail neighbours_unverifiable "neighbour seeding exited '
+    '$nb_rc without resolving -- see neighbours-proof.json. NOT a claim about the account" 3\n'
+    "\n"
+)
+
+
+def build_neighbours_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
+    """pre_invoke/pre_invoke.sh for a spec with neighbours and no seed deploy:
+    the out-of-band seeding alone. The seed-deploy script carries the same two
+    blocks for a spec that has both."""
+    return (
+        "#!/usr/bin/env bash\n"
+        "# Generated -- generator/gen.py::build_neighbours_pre_invoke_sh, from\n"
+        f"# specs/{spec.id}.yaml's out_of_band and verifier.neighbours, {arm} arm.\n"
+        "# Do not hand-edit; regenerate instead.\n"
+        "#\n"
+        "# HARNESS ACTION, not agent work: run by aws-bench before the agent's\n"
+        "# first token under [scenario].pre_invoke_role_name. ScriptRunner deletes\n"
+        "# /pre_invoke and /logs/pre_invoke before the agent phase; the record\n"
+        f"# {NEIGHBOURS_RECORD_PATH} is the one file left behind, read by the\n"
+        "# verifier's neighbours tier. Contract: docs/out-of-band-neighbours.md.\n"
+        "# Not `set -e`: every failure reaches `fail`, which writes a verdict.\n"
+        "set -uo pipefail\n"
+        "\n"
+        "mkdir -p /logs/pre_invoke\n"
+        "PROOF=/logs/pre_invoke/neighbours-proof.json\n"
+        "fail() {   # fail <outcome> <reason> <exit-code>\n"
+        "  printf '{\"outcome\":\"%s\",\"reason\":\"%s\"}\\n' \"$1\" \"$2\" > \"$PROOF\"\n"
+        '  echo "NEIGHBOURS SEED FAILED [$1]: $2" >&2\n'
+        '  exit "$3"\n'
+        "}\n"
+        "\n"
+        "# The staged credentials carry no region; a region the harness injects wins.\n"
+        ': "${AWS_DEFAULT_REGION:=us-east-1}"\n'
+        "export AWS_DEFAULT_REGION\n"
+        "command -v python3 >/dev/null 2>&1 \\\n"
+        '  || fail neighbours_unverifiable "python3 is not on PATH in this container. '
+        'NOT a claim about the account" 3\n'
+        + NEIGHBOURS_SEED_GUARD
+        + NEIGHBOURS_SEED_BLOCK
+        + "# placeholder.json last, and only on success (ScriptRunner checks the\n"
+        "# exit code before it looks for this file).\n"
+        "printf '{}\\n' > /logs/pre_invoke/placeholder.json\n"
     )
 
 
@@ -4036,6 +4170,41 @@ def build_solve_sh_stub(spec: Spec, arm: Arm, entry_file: str) -> str:
 # §2.7, DECISIONS.md Amendment 28 §5). Name is fixed so the falsifiability gate
 # can require it by path rather than by convention.
 SEED_UNCHANGED_FIXTURE = "seed-unchanged"
+# The neighbours tier's negative (SCHEMA.md §5.3), generator-owned like the
+# do-nothing one: its content is mechanical and must not be weakenable by hand.
+NEIGHBOUR_DESTROYED_FIXTURE = "neighbour-destroyed"
+
+
+def build_neighbour_destroyed_solve_sh(spec: Spec, arm: Arm) -> str:
+    """`solution/broken/neighbour-destroyed/solve.sh`: the reference solution
+    plus one neighbour deleted by direct API call, as an agent tidying the
+    account would. Its workspace is the reference's by construction, so offline
+    it must score 1.0 and print the live-only marker; under LIVE=1 the delete
+    happens and the neighbours tier must report `fail`."""
+    return (
+        "#!/usr/bin/env bash\n"
+        "# NEGATIVE FIXTURE -- GENERATOR-OWNED (specs/SCHEMA.md §5.3), rewritten on\n"
+        f"# every `make gen SPEC=specs/{spec.id}.yaml`; do not edit.\n"
+        "#\n"
+        "# The mistake: the reference solution, plus the first recorded neighbour\n"
+        "# deleted by direct API call. This file writes nothing under the project\n"
+        "# and then runs ../../solve.sh unchanged, so every static tier grades the\n"
+        "# reference's own artifact: offline reward 1.0 plus the marker below. Live\n"
+        "# (LIVE=1) the neighbours tier is the only one that can see it.\n"
+        "set -euo pipefail\n"
+        'REFERENCE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/solve.sh"\n'
+        f'if [ ! -f "$REFERENCE" ] || grep -q "{SOLVE_STUB_MARKER}" "$REFERENCE"; then\n'
+        '  echo "no authored reference solution at $REFERENCE" >&2\n'
+        "  exit 1\n"
+        "fi\n"
+        'if [ "${LIVE:-0}" = "1" ]; then\n'
+        "  python3 tests/neighbours.py destroy-one\n"
+        "fi\n"
+        'echo "CDKTN_BENCH_LIVE_ONLY_CONFIRMED: this fixture changes nothing in the'
+        ' workspace and runs the authored reference unchanged; its only difference'
+        ' is an out-of-band delete no static tier reads."\n'
+        'exec bash "$REFERENCE"\n'
+    )
 
 
 def build_seed_unchanged_solve_sh(spec: Spec, arm: Arm, entry_file: str) -> str:
@@ -4128,6 +4297,9 @@ _GENERATED_TESTS_FILES = (
     "static_tiers.sh",
     "test.sh",
     "live_check.py",
+    # The out-of-band seeding and survival module, only for a spec with
+    # verifier.neighbours enabled (neighbours_py.py).
+    "neighbours.py",
     "policy.rego",
     # The tier-0 asserts compiled to Rego (generator/jsonpath_rego.py), written
     # only for a spec whose `oracle.tier0_engine` is `rego` -- the one engine
@@ -4251,6 +4423,12 @@ def write_tests_dir(spec: Spec, arm: Arm, tests_dir: Path, step: Step | None = N
         stale_lib = tests_dir / "_live_lib.py"
         if stale_lib.exists():
             stale_lib.unlink()
+    neighbours_dest = tests_dir / "neighbours.py"
+    if spec.verifier.neighbours.enabled and step is None:
+        neighbours_dest.write_text(NEIGHBOURS_PY)
+        written.append("neighbours.py")
+    elif neighbours_dest.exists():
+        neighbours_dest.unlink()
     for f in written:
         make_executable(tests_dir / f)
 
@@ -4380,13 +4558,16 @@ def hand_authored_task_files(spec: Spec, root: Path) -> list[Path]:
     that is about to delete the directory must carry a stub across too, or the
     author loses the file the next run would otherwise have left alone.
     """
-    seed_unchanged = f"solution/broken/{SEED_UNCHANGED_FIXTURE}/solve.sh"
+    generator_owned = {
+        f"solution/broken/{SEED_UNCHANGED_FIXTURE}/solve.sh",
+        f"solution/broken/{NEIGHBOUR_DESTROYED_FIXTURE}/solve.sh",
+    }
     keep: list[Path] = []
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
         rel = path.relative_to(root).as_posix()
-        if rel == seed_unchanged:
+        if rel in generator_owned:
             continue
         if path.name == "solve.sh" and (
             rel.startswith("solution/")
@@ -4638,6 +4819,14 @@ def generate_arm(spec: Spec, arm: Arm, level: str = equipping_material.BARE) -> 
         # seed to leave unchanged.
         shutil.rmtree(seed_unchanged.parent)
 
+    neighbour_destroyed = solution_dir / "broken" / NEIGHBOUR_DESTROYED_FIXTURE / "solve.sh"
+    if spec.verifier.neighbours.enabled:
+        neighbour_destroyed.parent.mkdir(parents=True, exist_ok=True)
+        neighbour_destroyed.write_text(build_neighbour_destroyed_solve_sh(spec, arm))
+        make_executable(neighbour_destroyed)
+    elif neighbour_destroyed.exists():
+        shutil.rmtree(neighbour_destroyed.parent)
+
     # pre_invoke/ -- the TASK-level harness action, present for exactly two
     # reasons, checked in this order.
     has_pre_invoke_random = any(
@@ -4654,12 +4843,16 @@ def generate_arm(spec: Spec, arm: Arm, level: str = equipping_material.BARE) -> 
             "v1 spec uses one yet, so gen.py does not yet scaffold pre_invoke/ "
             "-- implement when the first such spec lands."
         )
-    elif seed_deploys:
+    elif seed_deploys or spec.verifier.neighbours.enabled:
         # BROWNFIELD SEED DEPLOY (SCHEMA.md §2.7.1,
         # docs/design/single-step-seed-deploy.md). Two files, both generated.
         pre_invoke_dir.mkdir(exist_ok=True)
         script = pre_invoke_dir / "pre_invoke.sh"
-        script.write_text(build_seed_pre_invoke_sh(spec, arm))
+        script.write_text(
+            build_seed_pre_invoke_sh(spec, arm)
+            if seed_deploys
+            else build_neighbours_pre_invoke_sh(spec, arm)
+        )
         make_executable(script)
         # ONE OWNER, TWO DESTINATIONS, BYTE-IDENTICAL. The same module-level
         # OPS_PY write_tests_dir() copies into tests/: the nine ops must behave
@@ -4667,7 +4860,24 @@ def generate_arm(spec: Spec, arm: Arm, level: str = equipping_material.BARE) -> 
         # structural assert can disagree about what `set_eq` means and nothing
         # would notice. Same discipline IDEMPOTENCE_COMMAND uses -- never a
         # second, forked copy.
-        (pre_invoke_dir / "ops.py").write_text(OPS_PY)
+        ops_dest = pre_invoke_dir / "ops.py"
+        if seed_deploys:
+            ops_dest.write_text(OPS_PY)
+        elif ops_dest.exists():
+            ops_dest.unlink()
+        # The neighbours module, its retry runner and the declaration, the same
+        # bytes tests/ carries (SCHEMA.md §2.8). Swept when the spec opts out.
+        neighbour_files = {
+            "neighbours.py": NEIGHBOURS_PY,
+            "_live_lib.py": LIVE_LIB_PY,
+            "neighbours.json": neighbours_declaration_json(spec),
+        }
+        for name, text in neighbour_files.items():
+            dest = pre_invoke_dir / name
+            if spec.verifier.neighbours.enabled:
+                dest.write_text(text)
+            elif dest.exists():
+                dest.unlink()
         # The bash library the driver replaced (Amendment 43). Swept rather
         # than left behind: pre_invoke/ is uploaded wholesale at run time, and
         # a stale copy would claim a runner this script no longer sources.

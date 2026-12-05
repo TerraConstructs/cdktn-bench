@@ -46,6 +46,12 @@ the module registry sidecar on `hcl_modules`, then `cdk bootstrap` (awscdk) →
 `pre_invoke/pre_invoke.sh` → the fixture's `solve.sh` with `LIVE=1` (its
 author's live rollout, where it has one) → the spec's
 `output_contract.deploy_command` → `tests/test.sh` with `[verifier].env`.
+On a task with the neighbours tier (`docs/out-of-band-neighbours.md`) the seed
+step must leave `/logs/neighbours-record.json` saying `neighbours_recorded`
+(or, with a §2.7.1 seed deploy, the seed receipt saying `seed_deployed`), every
+fixture must leave `neighbours-result.json` saying `pass`, and
+`broken/neighbour-destroyed` must leave it saying `fail`, with reward 0.0 when
+the tier gates and 1.0 when it does not.
 Toolchain scratch dirs are tmpfs, so a fixture leaves nothing on the Docker
 disk. Containers and networks are `preflight-emu-*` and removed afterwards.
 

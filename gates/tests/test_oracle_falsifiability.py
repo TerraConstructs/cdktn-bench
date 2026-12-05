@@ -80,7 +80,8 @@ def test_hcl_raw_broken_fixtures_score_reward_0() -> None:
     the artifact fails here even when that test still passes."""
     spec = _load_toy_spec()
     results = check_arm(spec, "hcl_raw")
-    broken = [r for r in results if "/broken/" in r.label]
+    # neighbour-destroyed is graded by the live-family rule, not by 0.0.
+    broken = [r for r in results if "/broken/" in r.label and "/neighbour-destroyed/" not in r.label]
     assert broken, "expected at least one solution/broken/<catch>/ result"
     for r in broken:
         assert r.reward == 0.0, f"{r.label}: expected reward 0.0, got {r.reward!r} -- detail:\n{r.detail}"

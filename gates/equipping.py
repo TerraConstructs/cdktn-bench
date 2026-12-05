@@ -336,7 +336,7 @@ def cli_equipping_digests(flags: list[str]) -> list[dict[str, Any]]:
 WORKSPACE_SEED_KEY = "workspace_seed_sha256"
 
 
-def _workspace_seed_sha256(task_dir: Path) -> str | None:
+def _workspace_seed_sha256(task_dir: Path, key: str = WORKSPACE_SEED_KEY) -> str | None:
     """``task.toml [metadata] workspace_seed_sha256``, or None.
 
     A BROWNFIELD task (``specs/SCHEMA.md`` §2.7) does not start from the empty
@@ -368,8 +368,14 @@ def _workspace_seed_sha256(task_dir: Path) -> str | None:
         data = tomllib.loads(task_toml.read_text())
     except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError):
         return None
-    value = (data.get("metadata") or {}).get(WORKSPACE_SEED_KEY)
+    value = (data.get("metadata") or {}).get(key)
     return value if isinstance(value, str) and value else None
+
+
+# The out-of-band neighbours declaration's digest (specs/SCHEMA.md §2.8): two
+# trials whose account premise differs are not comparable, for the reason the
+# seed digest gives. Folded into the same extra_cfg slot the same way.
+NEIGHBOURS_KEY = "neighbours_sha256"
 
 
 def _resolve_image_digest(image_ref: str) -> tuple[str, bool]:
@@ -479,6 +485,15 @@ def compute_equipping_hash(
                 "against"
             )
         extra_cfg = {**extra_cfg, WORKSPACE_SEED_KEY: seed_sha}
+    neighbours_sha = _workspace_seed_sha256(task_dir, NEIGHBOURS_KEY)
+    if neighbours_sha is not None:
+        declared = extra_cfg.get(NEIGHBOURS_KEY)
+        if declared is not None and declared != neighbours_sha:
+            raise ValueError(
+                f"compute_equipping_hash: extra_cfg[{NEIGHBOURS_KEY!r}] is "
+                f"{declared!r} but {task_dir / 'task.toml'} declares {neighbours_sha!r}"
+            )
+        extra_cfg = {**extra_cfg, NEIGHBOURS_KEY: neighbours_sha}
 
     try:
         # Round-trip through json to (a) prove extra_cfg is JSON-serializable

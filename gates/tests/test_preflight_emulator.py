@@ -57,3 +57,27 @@ def test_allowlist_parses_and_names_real_specs():
 
 def test_emulator_image_is_pinned_by_digest():
     assert "@sha256:" in pe.EMULATOR_IMAGE
+
+
+TOY_TASK = next(REPO.glob("tasks/*/toy-ssm-parameter-hcl-raw"))
+
+
+def test_identify_finds_the_toy_spec():
+    assert pe.identify(TOY_TASK) == ("toy-ssm-parameter", "hcl_raw")
+    assert pe.spec_path("toy-ssm-parameter") == REPO / "specs" / "_toy" / "toy-ssm-parameter.yaml"
+
+
+@pytest.mark.parametrize("gating,expect", [(True, 0.0), (False, 1.0)])
+def test_neighbour_destroyed_expects_a_fail_and_a_reward_by_gating(gating, expect):
+    fixtures = {f.label: f for f in pe.enumerate_fixtures(AWSCDK_TASK, {"gating": gating})}
+    destroyed = fixtures[pe.NEIGHBOUR_DESTROYED]
+    assert (destroyed.expect, destroyed.expect_neighbours) == (expect, "fail")
+    assert fixtures["reference"].expect_neighbours == "pass"
+    assert fixtures["broken/seed-unchanged"].expect_neighbours == "pass"
+
+
+def test_a_fixture_is_ok_only_with_its_neighbours_outcome():
+    fx = pe.Fixture("reference", "solution/solve.sh", 1.0, expect_neighbours="pass")
+    assert pe.FixtureResult(fx, reward="1.0", neighbours="pass").ok
+    assert not pe.FixtureResult(fx, reward="1.0", neighbours="fail").ok
+    assert not pe.FixtureResult(fx, reward="1.0").ok

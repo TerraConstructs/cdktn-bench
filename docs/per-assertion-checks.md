@@ -28,7 +28,8 @@ DECISIONS.md Amendment 55 records the decision.
 | `1` | `not_verifiable` | one per fact the policy's optional `not_verifiable` rule reports |
 | `1` | `tier1` | one `error`/`skipped` entry carrying the bundled status when OPA did not grade (`TOOL_MISSING`, `SKIPPED_STUB`, `ENGINE_ERROR`, `SKIPPED_NO_ASSERTS`) |
 | `live_check` | the live check's own assertion names | whatever `tests/live_check.py` lists under `checks` in its result document |
-| `live_check`, `idempotence`, `teardown` | `outcome` | one entry per tier that ran, carrying its unchanged `outcome` string and `gating` |
+| `neighbours` | the neighbour's `id` | one per declared neighbour: `pass`, `fail` (destroyed or changed) or `not_verifiable` (`docs/out-of-band-neighbours.md`) |
+| `live_check`, `idempotence`, `neighbours`, `teardown` | `outcome` | one entry per tier that ran, carrying its unchanged `outcome` string and `gating` |
 
 Statuses for an `outcome` entry: the tier's positive outcome is `pass`,
 `not_verifiable` stays `not_verifiable`, `run_invalid` is `error`, and anything

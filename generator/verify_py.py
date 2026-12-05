@@ -1735,8 +1735,15 @@ def build_static_tiers_sh_shim(spec_id: str, arm: str, hcl_merged: str | None) -
     )
 
 
-def build_verify_py(spec_id: str, arm: str, config: dict, step_note: str = "") -> str:
-    """tests/verify.py: this task's configuration, and one call into tiers.py."""
+def build_verify_py(
+    spec_id: str, arm: str, config: dict, step_note: str = "", entry: str = "tiers"
+) -> str:
+    """tests/verify.py: this task's configuration, and one call into tiers.py.
+
+    `entry="neighbours"` calls tests/neighbours.py's `main` instead, which runs
+    tiers.py's own main and inserts the survival tier before teardown (SCHEMA.md
+    §5.3); every task that does not opt in keeps the tiers.py call byte for byte.
+    """
     import pprint
 
     body = pprint.pformat(config, width=84, sort_dicts=False)
@@ -1762,9 +1769,9 @@ def build_verify_py(spec_id: str, arm: str, config: dict, step_note: str = "") -
         "\n"
         "sys.path.insert(0, str(Path(__file__).resolve().parent))\n"
         "\n"
-        "import tiers\n"
+        f"import {entry}\n"
         "\n"
         f"CONFIG = {body}\n"
         "\n"
-        "raise SystemExit(tiers.main(CONFIG, sys.argv[1:]))\n"
+        f"raise SystemExit({entry}.main(CONFIG, sys.argv[1:]))\n"
     )

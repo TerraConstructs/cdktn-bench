@@ -9787,3 +9787,66 @@ produces a row whose `tier_evidence.checks` carries per-rule tier-1
 entries and per-assertion live-check entries, with the row's reward and
 live-check outcome equal to what the transcript and `live_check-result.json`
 say.
+
+## Amendment 56 — out-of-band seeding and the neighbours survival tier, opt-in per spec — DRAFT
+
+**Decision.** A spec may declare `out_of_band` resources (`specs/SCHEMA.md`
+§2.8). These come from a closed set of four kinds (S3 bucket, SSM parameter,
+IAM role, log group), are named `<prefix>-<8 random hex>` per trial, and are
+created by `pre_invoke/pre_invoke.sh` before the agent's first token. A spec may
+also declare `verifier.neighbours` (§5.3), the resources the agent must leave
+standing: out-of-band resources by id, or seed-stack resources by physical name,
+never by logical id. Seeding writes a fingerprint of every neighbour to
+`/logs/neighbours-record.json`, where the seed receipt lives. After idempotence
+and before teardown, a new live tier, `neighbours`, re-reads each one. Its
+outcomes are `pass`, `fail`, `not_verifiable` and `run_invalid`. It writes one
+`checks.json` entry per neighbour plus one `outcome` entry, and it gates only
+when `gating: true`. The negative is generator-owned,
+`solution/broken/neighbour-destroyed`, and the falsifiability gate grades it by
+the live-family rule. Contract: `docs/out-of-band-neighbours.md`. The idea comes
+from CloudOpsBench.
+
+**Why.** No existing tier sees collateral damage. An agent that "cleans up" the
+account, overwrites a parameter it was not asked about, or deletes a bucket
+with a familiar-looking name passes every static tier and every live check
+that reads only its own resources. A separate tier is chosen over extending the
+live check, so that the verdict and its gating stay out of hand-authored code
+and read the same on every arm.
+
+**What does not change.** `tests/tiers.py` is byte-identical in every task: the
+tier lives in a separate `tests/neighbours.py`, whose `main` wraps
+`tiers.main`. A spec that does not opt in generates byte-identically. The
+falsifiability gate gave the same per-fixture verdict for every spec before and
+after; the opted-in specs gain only the new fixture. No `schema_version` bump:
+the row carries the tier through the existing optional
+`tier_evidence.checks`. Recording is guarded, the verdict comes from the live
+re-read alone, and the record is used only after it agrees with the declaration
+embedded in `tests/verify.py`. Teardown is not added: the mutating reset deletes
+everything outside the baseline, and §2.8 requires `concurrency_mode: mutating`.
+
+**Opt-ins.** The toy spec carries all four kinds, gating. One real spec,
+`lambda-alias-tracks-unpublished-latest`, carries three (parameter, bucket,
+log group), **not gating**, so its rewards stay comparable with rows graded
+before this amendment. Its instruction is unchanged, and so is every task file
+that existed before, except `pre_invoke.sh` (the seeding block),
+`tests/verify.py` (the entry module and declaration), and `task.toml` (one env
+key and `neighbours_sha256`). That digest is folded into the equipping hash, so
+the spec's new rows do not pool with its old ones. Removing the two YAML blocks
+restores the old bytes.
+
+**Known limits.**
+
+- The record is protected by placement and non-disclosure, not by
+  permissions, as the seed receipt is. An agent that recreates a deleted
+  neighbour and rewrites its fingerprint is not caught.
+- A deleted record voids a gating trial instead of scoring it, following the
+  receipt's precedent.
+- The reset's deletion of S3 buckets and SSM parameters is established from its
+  code, not a live run.
+- A neighbours-only task runs `pre_invoke.sh` under the agent's own role.
+
+**What promotes this.** One live trial of the real spec. Its row must carry
+three `neighbours` entries plus an `outcome` entry equal to
+`neighbours-result.json`. The reset must leave the shard uncontaminated after
+deleting the three out-of-band resources. Until then the tier has been
+exercised against a fake AWS layer and the emulator pre-flight only.

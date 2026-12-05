@@ -240,11 +240,11 @@
             "properties": {
               "tier": {
                 "type": "string",
-                "description": "\"preflight\", \"0\", \"1\", \"live_check\", \"idempotence\" or \"teardown\"."
+                "description": "\"preflight\", \"0\", \"1\", \"live_check\", \"idempotence\", \"neighbours\" or \"teardown\"."
               },
               "name": {
                 "type": "string",
-                "description": "Tier 0: the structural_assert name, or toolchain:<label> / module-sources / artifact. Tier 1: <policy file>:<line of the deny rule head>, or not_verifiable. Live tiers: the live check's own assertion name, or outcome for the tier's overall verdict."
+                "description": "Tier 0: the structural_assert name, or toolchain:<label> / module-sources / artifact. Tier 1: <policy file>:<line of the deny rule head>, or not_verifiable. Live tiers: the live check's own assertion name, the neighbour's id on the neighbours tier, or outcome for the tier's overall verdict."
               },
               "status": {
                 "type": "string",

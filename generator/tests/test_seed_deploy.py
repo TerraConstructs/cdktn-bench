@@ -951,9 +951,11 @@ def test_declaring_a_seed_deploy_and_shipping_one_are_the_same_thing() -> None:
         cfg = tomllib.loads(task.read_text())
         declares_role = "pre_invoke_role_name" in cfg.get("scenario", {})
         script = task.parent / "pre_invoke" / "pre_invoke.sh"
-        is_seed_script = (
-            script.is_file()
-            and "build_seed_pre_invoke_sh" in script.read_text()
+        # A neighbours-only script (SCHEMA.md §2.8) is the same mechanism
+        # under the same role key, with out-of-band resources in place of a seed.
+        is_seed_script = script.is_file() and any(
+            header in script.read_text()
+            for header in ("build_seed_pre_invoke_sh", "build_neighbours_pre_invoke_sh")
         )
         assert declares_role == is_seed_script, (
             f"{task.parent}: [scenario].pre_invoke_role_name={declares_role} but "
@@ -964,7 +966,7 @@ def test_declaring_a_seed_deploy_and_shipping_one_are_the_same_thing() -> None:
             "deploys under the wrong role or skips the seed deploy entirely "
             "and grades an empty account (SCHEMA.md §2.7.1)"
         )
-        if declares_role:
+        if declares_role and "build_seed_pre_invoke_sh" in script.read_text():
             assert (
                 cfg["verifier"]["env"].get(SEED_DEPLOY_REQUIRED_ENV_KEY) == "true"
             ), (

@@ -146,3 +146,37 @@ def test_full_reward_still_fails_with_the_rewards_doing_nothing_message(
     result = _run_with_stub(monkeypatch, 1.0, GRADED_DETAIL)
     assert result.ok is False
     assert "rewards doing nothing" in result.detail
+
+
+# The neighbours tier's generator-owned negative gets the same treatment.
+TOY_SPEC = REPO_ROOT / "specs" / "_toy" / "toy-ssm-parameter.yaml"
+
+
+def test_a_missing_neighbour_destroyed_fixture_is_a_hard_fail(tmp_path: Path) -> None:
+    from gates.oracle_falsifiability import _check_neighbour_destroyed
+    from gen import NEIGHBOUR_DESTROYED_FIXTURE
+
+    spec = load_spec(TOY_SPEC)
+    real = task_dir(spec, "hcl_raw")
+    fake = tmp_path / real.name
+    shutil.copytree(real, fake)
+    shutil.rmtree(fake / "solution" / "broken" / NEIGHBOUR_DESTROYED_FIXTURE)
+    results = _check_neighbour_destroyed(spec, "hcl_raw", fake, None)
+    assert len(results) == 1 and results[0].ok is False
+    assert "MISSING" in results[0].detail
+
+
+def test_a_spec_without_the_tier_produces_no_neighbour_row() -> None:
+    from gates.oracle_falsifiability import _check_neighbour_destroyed
+
+    spec = load_spec(PILOT_SPEC)
+    assert _check_neighbour_destroyed(spec, "hcl_raw", task_dir(spec, "hcl_raw"), None) == []
+
+
+def test_the_neighbour_catch_attributes_to_a_live_family_tier() -> None:
+    from gates.oracle_falsifiability import NEIGHBOURS_TIER, apply_live_family_verdict, RunResult
+
+    bad = RunResult("x", 1.0, True, "== summary ==")
+    assert apply_live_family_verdict(bad, NEIGHBOURS_TIER).ok is False
+    good = RunResult("x", 1.0, True, "CDKTN_BENCH_LIVE_ONLY_CONFIRMED: deleted a neighbour")
+    assert apply_live_family_verdict(good, NEIGHBOURS_TIER).ok is True

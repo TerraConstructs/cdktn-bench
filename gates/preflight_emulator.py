@@ -91,11 +91,18 @@ class PreflightError(Exception):
     """The task cannot be run on the emulator at all (not a grading verdict)."""
 
 
+# The neighbours tier's generator-owned negative (specs/SCHEMA.md §5.3).
+NEIGHBOUR_DESTROYED = "broken/neighbour-destroyed"
+NEIGHBOURS_RECORD = "/logs/neighbours-record.json"
+
+
 @dataclass
 class Fixture:
     label: str
     rel_solve: str
     expect: float
+    # On a task with the neighbours tier: the outcome its result must carry.
+    expect_neighbours: str | None = None
 
 
 @dataclass
@@ -105,15 +112,18 @@ class FixtureResult:
     static: str = "-"
     deploy_rc: str = "-"
     reward: str = "-"
+    neighbours: str = "-"
     secs: float = 0.0
     note: str = ""
 
     @property
     def ok(self) -> bool:
         try:
-            return float(self.reward) == self.fixture.expect
+            rewarded = float(self.reward) == self.fixture.expect
         except ValueError:
             return False
+        expected = self.fixture.expect_neighbours
+        return rewarded and (expected is None or self.neighbours == expected)
 
 
 @dataclass
@@ -155,6 +165,14 @@ def load_allowlist() -> dict[tuple[str, str], str]:
     return {(e["spec"], e["arm"]): e["reason"] for e in data.get("trusted", [])}
 
 
+def spec_path(spec_id: str) -> Path:
+    """A real spec, or the generator-testing toy under specs/_toy/."""
+    for candidate in (REPO_ROOT / "specs" / f"{spec_id}.yaml", REPO_ROOT / "specs" / "_toy" / f"{spec_id}.yaml"):
+        if candidate.is_file():
+            return candidate
+    return REPO_ROOT / "specs" / f"{spec_id}.yaml"
+
+
 def identify(task: Path) -> tuple[str, Arm]:
     """(spec id, arm) for a bare task dir, cross-checked against the generator's
     own placement so a renamed or tuned dir is never mistaken for another."""
@@ -162,8 +180,7 @@ def identify(task: Path) -> tuple[str, Arm]:
     if not m:
         raise PreflightError(f"{task.name}: not a bare <spec>-<arm> task dir (tuned and other forms are unsupported)")
     spec_id, arm = m["spec"], ARM_BY_DIRNAME[m["arm"]]
-    spec_path = REPO_ROOT / "specs" / f"{spec_id}.yaml"
-    if not spec_path.is_file():
+    if not spec_path(spec_id).is_file():
         raise PreflightError(f"{task.name}: no specs/{spec_id}.yaml")
     return spec_id, arm
 
@@ -196,9 +213,13 @@ def check_environment_matches_arm(task: Path, arm: Arm) -> None:
         )
 
 
-def enumerate_fixtures(task: Path) -> list[Fixture]:
+def enumerate_fixtures(task: Path, neighbours: dict | None = None) -> list[Fixture]:
     """Same enumeration as gates/oracle_falsifiability.py: the reference, every
-    alternative solution beside it, every broken/ fixture."""
+    alternative solution beside it, every broken/ fixture.
+
+    With the neighbours tier enabled (`neighbours` = {"gating": bool}), every
+    fixture must leave every neighbour standing except neighbour-destroyed,
+    whose tier must say `fail`; non-gating, that fixture's reward stays 1.0."""
     sol = task / "solution"
     ref = sol / "solve.sh"
     if not ref.is_file() or SOLVE_STUB_MARKER in ref.read_text():
@@ -211,6 +232,12 @@ def enumerate_fixtures(task: Path) -> list[Fixture]:
     if broken.is_dir():
         for d in sorted(p for p in broken.iterdir() if p.is_dir()):
             fixtures.append(Fixture(f"broken/{d.name}", f"solution/broken/{d.name}/solve.sh", 0.0))
+    if neighbours is not None:
+        for fx in fixtures:
+            fx.expect_neighbours = "pass"
+            if fx.label == NEIGHBOUR_DESTROYED:
+                fx.expect_neighbours = "fail"
+                fx.expect = 0.0 if neighbours["gating"] else 1.0
     return fixtures
 
 
@@ -379,7 +406,7 @@ class Sandbox:
 
 
 def deploy_command(spec_id: str, arm: Arm) -> str:
-    spec = load_spec(REPO_ROOT / "specs" / f"{spec_id}.yaml")
+    spec = load_spec(spec_path(spec_id))
     declared = getattr(spec.instruction.per_arm, arm).output_contract.deploy_command
     if declared:
         return declared
@@ -436,10 +463,17 @@ def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict)
             if (task / "pre_invoke" / "pre_invoke.sh").is_file():
                 rc = box.exec("bash /pre_invoke/pre_invoke.sh", role=roles["pre_invoke"], log="seed.log")
                 box.copy_out("/logs/pre_invoke", fdir / "pre_invoke")
-                receipt = box.read("/logs/seed-deploy-receipt.json")
-                outcome = json.loads(receipt).get("outcome", "") if receipt else ""
-                res.seed = outcome or f"rc{rc}"
-                if outcome != "seed_deployed":
+                proofs = []
+                if verifier_env.get("SPEC_NEIGHBOURS_ENABLED") == "true":
+                    proofs.append((NEIGHBOURS_RECORD, "neighbours_recorded"))
+                if verifier_env.get("SPEC_SEED_DEPLOY_REQUIRED") == "true" or not proofs:
+                    proofs.insert(0, ("/logs/seed-deploy-receipt.json", "seed_deployed"))
+                found = []
+                for path, wanted in proofs:
+                    doc = box.read(path)
+                    found.append((json.loads(doc).get("outcome", "") if doc else "", wanted))
+                res.seed = "+".join(got for got, _ in found if got) or f"rc{rc}"
+                if any(got != wanted for got, wanted in found):
                     res.note = "seed did not deploy (seed.log)"
                     return res
                 # aws-bench's ScriptRunner removes exactly these before the agent phase.
@@ -456,6 +490,8 @@ def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict)
             res.deploy_rc = str(box.exec(ctx["deploy"], role=roles["agent"], log="deploy.log"))
             box.exec("bash /tests/test.sh", role=roles["verifier"], env=verifier_env, log="verifier.log")
             res.reward = box.read("/logs/verifier/reward.txt") or "VOID"
+            nb = box.read("/logs/verifier/neighbours-result.json")
+            res.neighbours = (json.loads(nb).get("outcome") or "-") if nb else "-"
             box.copy_out("/logs/verifier", fdir / "verifier")
     except PreflightError as exc:
         res.note = str(exc)
@@ -473,7 +509,8 @@ def run_task(task: Path, ctx: dict) -> TaskRun:
     try:
         if (task / "steps").is_dir():
             raise PreflightError("multi-step task: per-step seeding is not implemented")
-        if task.resolve() != task_dir(load_spec(REPO_ROOT / "specs" / f"{spec_id}.yaml"), arm).resolve():
+        spec = load_spec(spec_path(spec_id))
+        if task.resolve() != task_dir(spec, arm).resolve():
             raise PreflightError("not where the generator places this spec/arm (stale shard copy?)")
         check_environment_matches_arm(task, arm)
         image = f"cdktn-bench/{ARM_DIRNAME[arm]}:dev"
@@ -484,10 +521,11 @@ def run_task(task: Path, ctx: dict) -> TaskRun:
         ctx["deploy"] = deploy_command(spec_id, arm)
         ctx["stage"] = ctx["out"] / task.name / "stage"
         stage_task(task, ctx["stage"])
-        for fx in enumerate_fixtures(task):
+        nb = spec.verifier.neighbours
+        for fx in enumerate_fixtures(task, {"gating": nb.gating} if nb.enabled else None):
             r = run_fixture(task, spec_id, arm, fx, ctx)
             run.results.append(r)
-            print(f"  {fx.label:<48} expect {fx.expect:.1f}  reward {r.reward:<4}  "
+            print(f"  {fx.label:<48} expect {fx.expect:.1f}  reward {r.reward:<4}  neighbours {r.neighbours:<14} "
                   f"{'ok' if r.ok else 'MISMATCH'}  {r.secs:5.0f}s  {r.note}", flush=True)
         shutil.rmtree(ctx["stage"], ignore_errors=True)
     except PreflightError as exc:
@@ -501,15 +539,15 @@ def all_task_dirs() -> list[Path]:
 
 
 def print_table(runs: list[TaskRun]) -> None:
-    print("\n| task | arm | fixture | expect | seed | static | deploy rc | reward | verdict | secs |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("\n| task | arm | fixture | expect | seed | static | deploy rc | reward | neighbours | verdict | secs |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for run in runs:
         if run.error:
-            print(f"| {run.task.name} | {run.arm} | - | - | - | - | - | - | ERROR: {run.error} | {run.secs:.0f} |")
+            print(f"| {run.task.name} | {run.arm} | - | - | - | - | - | - | - | ERROR: {run.error} | {run.secs:.0f} |")
         for r in run.results:
             verdict = "ok" if r.ok else ("MISMATCH" + (f": {r.note}" if r.note else ""))
             print(f"| {run.task.name} | {run.arm} | {r.fixture.label} | {r.fixture.expect:.1f} | {r.seed} | "
-                  f"{r.static} | {r.deploy_rc} | {r.reward} | {verdict} | {r.secs:.0f} |")
+                  f"{r.static} | {r.deploy_rc} | {r.reward} | {r.neighbours} | {verdict} | {r.secs:.0f} |")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -570,7 +608,9 @@ def main(argv: list[str] | None = None) -> int:
                 "opted_in": (r.spec_id, r.arm) in allow, "error": r.error, "ok": r.ok, "secs": round(r.secs),
                 "fixtures": [
                     {"fixture": x.fixture.label, "expect": x.fixture.expect, "seed": x.seed, "static": x.static,
-                     "deploy_rc": x.deploy_rc, "reward": x.reward, "ok": x.ok, "note": x.note, "secs": round(x.secs)}
+                     "deploy_rc": x.deploy_rc, "reward": x.reward, "neighbours": x.neighbours,
+                     "expect_neighbours": x.fixture.expect_neighbours, "ok": x.ok, "note": x.note,
+                     "secs": round(x.secs)}
                     for x in r.results
                 ],
             }

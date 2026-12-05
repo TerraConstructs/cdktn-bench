@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "generator"))
 from gen import (  # noqa: E402
     ARM_DIRNAME,
     ARM_WORKSPACE_SUBDIR,
+    NEIGHBOUR_DESTROYED_FIXTURE,
     SEED_UNCHANGED_FIXTURE,
     SOLVE_STUB_MARKER,
     task_dir,
@@ -66,6 +67,10 @@ LIVE_ONLY_CONFIRMED_MARKER = "CDKTN_BENCH_LIVE_ONLY_CONFIRMED"
 # DECISIONS.md Amendment 41). Both expect the fixture to keep static reward 1.0
 # and to earn LIVE_ONLY_CONFIRMED_MARKER mechanically.
 LIVE_FAMILY_TIERS = ("live", "teardown")
+# The neighbours tier (specs/SCHEMA.md §5.3) is live-family too, but its one
+# negative is generator-owned rather than a catch, so it is graded by
+# _check_neighbour_destroyed instead of through `predicted_tier_caught`.
+NEIGHBOURS_TIER = "neighbours"
 
 _MIRROR_CACHE: dict[str, dict[str, set[str]] | None] = {}
 
@@ -323,7 +328,7 @@ def catch_attribution(r: RunResult) -> str | None:
     if r.checks is None:
         return "catch: no checks.json written"
     fired = fired_checks(r.checks)
-    if r.catch_tier in LIVE_FAMILY_TIERS:
+    if r.catch_tier in (*LIVE_FAMILY_TIERS, NEIGHBOURS_TIER):
         if not fired:
             return f"catch: predicted {r.catch_tier!r}; no static check fired (as declared)"
         return f"catch: predicted {r.catch_tier!r} but a static check fired: {fired[0]['tier']}/{fired[0]['name']} [MISMATCH]"
@@ -593,6 +598,35 @@ def _check_seed_unchanged(
     return [run]
 
 
+def _check_neighbour_destroyed(
+    spec: Spec, arm: Arm, task: Path, env: dict[str, str] | None = None
+) -> list[RunResult]:
+    """The neighbours tier's generator-owned negative (specs/SCHEMA.md §5.3).
+
+    Its mistake is an out-of-band delete no static tier reads, so it is graded
+    by the live-family rule: static reward 1.0 plus the marker. Missing is a
+    hard FAIL for a spec that enables the tier, for the reason the do-nothing
+    fixture's absence is one: it is generator-written.
+    """
+    if not spec.verifier.neighbours.enabled:
+        return []
+    label = f"{arm}/solution/broken/{NEIGHBOUR_DESTROYED_FIXTURE}/solve.sh"
+    solve = task / "solution" / "broken" / NEIGHBOUR_DESTROYED_FIXTURE / "solve.sh"
+    if not solve.exists():
+        return [RunResult(
+            label, None, False,
+            "MISSING -- every verifier.neighbours spec ships this generator-owned "
+            f"negative: run `make gen SPEC=specs/{spec.id}.yaml`.",
+        )]
+    artifact_rel = getattr(spec.instruction.per_arm, arm).output_contract.artifact_path
+    bad = apply_live_family_verdict(
+        _run_solve(task, arm, solve, label, artifact_rel=artifact_rel, env=env),
+        NEIGHBOURS_TIER,
+    )
+    bad.catch_tier = NEIGHBOURS_TIER
+    return [bad]
+
+
 def check_arm(spec: Spec, arm: Arm, env: dict[str, str] | None = None) -> list[RunResult]:
     """`env`: the credential-free AWS environment (gates/aws_stub.py::
     running_stub()) every `_run_solve` call below shares. Defaults to
@@ -723,6 +757,8 @@ def check_arm(spec: Spec, arm: Arm, env: dict[str, str] | None = None) -> list[R
             # in this gate and report the same fact under a vaguer label.
             if spec.workspace_seed is not None and extra_dir.name == SEED_UNCHANGED_FIXTURE:
                 continue
+            if spec.verifier.neighbours.enabled and extra_dir.name == NEIGHBOUR_DESTROYED_FIXTURE:
+                continue
             extra_solve = extra_dir / "solve.sh"
             label = f"{arm}/solution/broken/{extra_dir.name}/solve.sh"
             if not extra_solve.exists():
@@ -732,6 +768,7 @@ def check_arm(spec: Spec, arm: Arm, env: dict[str, str] | None = None) -> list[R
             bad.ok = bad.ok and bad.reward == 0.0
             results.append(bad)
 
+    results.extend(_check_neighbour_destroyed(spec, arm, task, env))
     return results
 
 

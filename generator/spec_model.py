@@ -1340,6 +1340,220 @@ class Teardown(BaseModel):
         return self
 
 
+# --------------------------------------------------------------------------
+# §2.8 out_of_band and §5.3 verifier.neighbours -- resources the harness
+# creates outside the arm's IaC, and the survival check over neighbours.
+# Contract: docs/out-of-band-neighbours.md.
+# --------------------------------------------------------------------------
+
+# The closed set of kinds the generated seeding and survival code knows how to
+# create, fingerprint and delete. Adding one means adding it to
+# gen.py::NEIGHBOURS_PY's KINDS table and to its fake-AWS tests.
+NeighbourKind = Literal["s3_bucket", "ssm_parameter", "iam_role", "log_group"]
+
+# The 8-hex-digit suffix the seeding script appends to every out-of-band name,
+# so co-scheduled or leftover copies can never collide with this trial's.
+OUT_OF_BAND_SUFFIX_LEN = 9  # "-" plus 8 hex digits
+
+# Per kind: the characters a physical name may contain, and its AWS length cap.
+_NEIGHBOUR_NAME_RULES: dict[str, tuple[re.Pattern[str], int]] = {
+    "s3_bucket": (re.compile(r"^[a-z0-9][a-z0-9-]*$"), 63),
+    "ssm_parameter": (re.compile(r"^/[A-Za-z0-9_.\-/]+$"), 1011),
+    "iam_role": (re.compile(r"^[A-Za-z0-9+=,.@_-]+$"), 64),
+    "log_group": (re.compile(r"^[A-Za-z0-9_.\-/#]+$"), 512),
+}
+# CloudWatch Logs accepts only these retention values.
+_LOG_RETENTION_DAYS = frozenset(
+    {1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096,
+     1827, 2192, 2557, 2922, 3288, 3653}
+)
+_KIND_FIELDS: dict[str, tuple[str, ...]] = {
+    "s3_bucket": ("marker_key", "marker_body"),
+    "ssm_parameter": ("value",),
+    "iam_role": ("service_principal",),
+    "log_group": ("retention_days",),
+}
+_ALL_KIND_FIELDS = ("marker_key", "marker_body", "value", "service_principal", "retention_days")
+
+
+def _neighbour_name_violation(kind: str, name: str, extra_len: int = 0) -> str | None:
+    pattern, cap = _NEIGHBOUR_NAME_RULES[kind]
+    if not pattern.match(name):
+        return f"{name!r} is not a legal {kind} name (must match {pattern.pattern})"
+    if len(name) + extra_len > cap:
+        return f"{name!r} plus its {extra_len}-character trial suffix exceeds the {cap}-character {kind} name limit"
+    return None
+
+
+@_strict
+class OutOfBandResource(BaseModel):
+    """One resource `pre_invoke/pre_invoke.sh` creates by direct API call,
+    identically on every arm, outside the arm's IaC code and state.
+
+    Its physical name is `<name_prefix>-<8 hex digits>`, the suffix drawn per
+    trial. Every kind-specific field below is REQUIRED for its kind and
+    FORBIDDEN for every other kind: these values are both what the harness
+    creates and what the verifier checks the harness's own record against.
+    """
+
+    id: str = Field(description="kebab-case, unique; the neighbour's name in checks.json.")
+    kind: NeighbourKind
+    name_prefix: str = Field(description="Physical name before the per-trial suffix.")
+    marker_key: str | None = Field(
+        default=None, description="s3_bucket: the key of the one object put in the bucket."
+    )
+    marker_body: str | None = Field(
+        default=None, description="s3_bucket: that object's UTF-8 body."
+    )
+    value: str | None = Field(default=None, description="ssm_parameter: the String value.")
+    service_principal: str | None = Field(
+        default=None,
+        description="iam_role: the one service principal its trust policy admits, e.g. lambda.amazonaws.com. No policy is attached.",
+    )
+    retention_days: int | None = Field(
+        default=None, description="log_group: retention in days, one of the values CloudWatch Logs accepts."
+    )
+
+    @model_validator(mode="after")
+    def _wellformed(self) -> "OutOfBandResource":
+        if not ID_RE.match(self.id):
+            raise ValueError(f"out_of_band resource id {self.id!r} must be kebab-case")
+        problem = _neighbour_name_violation(self.kind, self.name_prefix, OUT_OF_BAND_SUFFIX_LEN)
+        if problem:
+            raise ValueError(f"out_of_band resource {self.id!r}: name_prefix {problem}")
+        wanted = _KIND_FIELDS[self.kind]
+        for name in _ALL_KIND_FIELDS:
+            present = getattr(self, name) is not None
+            if name in wanted and not present:
+                raise ValueError(f"out_of_band resource {self.id!r}: kind {self.kind} requires {name}")
+            if name not in wanted and present:
+                raise ValueError(f"out_of_band resource {self.id!r}: {name} is not a field of kind {self.kind}")
+        if self.kind == "s3_bucket":
+            if not self.marker_key.strip() or self.marker_key.startswith("/"):
+                raise ValueError(f"out_of_band resource {self.id!r}: marker_key must be a non-empty relative key")
+            if not self.marker_body:
+                raise ValueError(f"out_of_band resource {self.id!r}: marker_body must be non-empty")
+        if self.kind == "ssm_parameter" and (
+            not self.value or self.value.startswith(("-", "file://", "fileb://"))
+        ):
+            raise ValueError(
+                f"out_of_band resource {self.id!r}: value must be non-empty and must not "
+                "start with '-', 'file://' or 'fileb://', which the AWS CLI would read "
+                "as an option or a file to load"
+            )
+        if self.kind == "iam_role" and not re.match(r"^[a-z0-9.-]+\.amazonaws\.com$", self.service_principal):
+            raise ValueError(
+                f"out_of_band resource {self.id!r}: service_principal must be a service "
+                "principal such as lambda.amazonaws.com"
+            )
+        if self.kind == "log_group" and self.retention_days not in _LOG_RETENTION_DAYS:
+            raise ValueError(
+                f"out_of_band resource {self.id!r}: retention_days {self.retention_days} "
+                "is not a value CloudWatch Logs accepts"
+            )
+        return self
+
+
+@_strict
+class OutOfBand(BaseModel):
+    """`out_of_band` (SCHEMA.md §2.8): the account premise, independent of the
+    workspace one. Created after any seed deploy and before the agent's first
+    token, under the staged pre-invoke role, which is the agent's own."""
+
+    resources: Annotated[list[OutOfBandResource], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _ids_unique(self) -> "OutOfBand":
+        ids = [r.id for r in self.resources]
+        if len(ids) != len(set(ids)):
+            raise ValueError("out_of_band.resources has duplicate ids")
+        prefixes = [(r.kind, r.name_prefix) for r in self.resources]
+        if len(prefixes) != len(set(prefixes)):
+            raise ValueError("out_of_band.resources has two resources of one kind with one name_prefix")
+        return self
+
+
+@_strict
+class NeighbourRef(BaseModel):
+    """One resource the survival tier requires to exist, unchanged, after the
+    agent's deploy. Exactly one form: `out_of_band: <id>` names an
+    `out_of_band.resources[]` entry; `id` + `kind` + `physical_name` names a
+    resource the arm's own seed stack creates, by the physical name every arm's
+    seed gives it (never a logical id, which differs per arm)."""
+
+    out_of_band: str | None = None
+    id: str | None = None
+    kind: NeighbourKind | None = None
+    physical_name: str | None = None
+
+    @model_validator(mode="after")
+    def _one_form(self) -> "NeighbourRef":
+        seed_form = (self.id, self.kind, self.physical_name)
+        if self.out_of_band is not None:
+            if any(v is not None for v in seed_form):
+                raise ValueError(
+                    "a verifier.neighbours.resources entry is either {out_of_band: <id>} "
+                    "or {id, kind, physical_name}, never both"
+                )
+            return self
+        if any(v is None for v in seed_form):
+            raise ValueError(
+                "a seed-stack neighbour needs id, kind and physical_name "
+                "(or use {out_of_band: <id>} for an out-of-band resource)"
+            )
+        if not ID_RE.match(self.id):
+            raise ValueError(f"neighbour id {self.id!r} must be kebab-case")
+        problem = _neighbour_name_violation(self.kind, self.physical_name)
+        if problem:
+            raise ValueError(f"neighbour {self.id!r}: physical_name {problem}")
+        return self
+
+    def check_name(self) -> str:
+        return self.out_of_band if self.out_of_band is not None else self.id  # type: ignore[return-value]
+
+
+@_strict
+class Neighbours(BaseModel):
+    """§5.3 -- the NEIGHBOURS tier: do the resources the ticket never asked the
+    agent to touch still exist, unchanged, after the agent's deploy?
+
+    Compared against the fingerprint `pre_invoke/pre_invoke.sh` recorded before
+    the agent's first token. Runs after the live check and idempotence and
+    before teardown. Non-gating by default, like every live tier.
+    """
+
+    enabled: bool = False
+    gating: bool = Field(
+        default=False,
+        description=(
+            "AND-compose the outcome into the reward, fail-closed: only 'pass' "
+            "keeps 1.0; 'fail' and 'not_verifiable' write 0.0; 'run_invalid' (no "
+            "or untrustworthy record) and an AWS that never answered void the "
+            "trial. Requires enabled."
+        ),
+    )
+    resources: list[NeighbourRef] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _wellformed(self) -> "Neighbours":
+        if self.gating and not self.enabled:
+            raise ValueError(
+                "verifier.neighbours.gating=true requires enabled=true -- a "
+                "tier that never runs cannot gate reward"
+            )
+        if self.enabled and not self.resources:
+            raise ValueError("verifier.neighbours.enabled=true requires at least one resource")
+        if self.resources and not self.enabled:
+            raise ValueError(
+                "verifier.neighbours.resources is set but enabled is false -- "
+                "the declaration would be inert"
+            )
+        names = [r.check_name() for r in self.resources]
+        if len(names) != len(set(names)):
+            raise ValueError("verifier.neighbours.resources names one neighbour twice")
+        return self
+
+
 @_strict
 class Verifier(BaseModel):
     budget: VerifierBudget = Field(default_factory=VerifierBudget)
@@ -1350,6 +1564,8 @@ class Verifier(BaseModel):
     # Optional, default disabled -> byte-identical generation for every spec
     # that predates this field (SCHEMA.md §5.2).
     teardown: Teardown = Field(default_factory=Teardown)
+    # Optional, default disabled -> byte-identical generation (SCHEMA.md §5.3).
+    neighbours: Neighbours = Field(default_factory=Neighbours)
 
 
 # --------------------------------------------------------------------------
@@ -1629,6 +1845,9 @@ class Spec(BaseModel):
     # ships this block's per-arm seed body, writable, and the prompt is a
     # change request on it.
     workspace_seed: WorkspaceSeed | None = None
+    # §2.8, optional. Absent = an account holding nothing the harness put there
+    # outside the arm's own IaC; generation is byte-identical to before.
+    out_of_band: OutOfBand | None = None
     catches: Annotated[list[Catch], Field(min_length=1)]
     oracle: Oracle
     verifier: Verifier
@@ -1971,6 +2190,63 @@ class Spec(BaseModel):
                 "verifier.live_check.enabled=true -- the teardown tier destroys "
                 "what the agent's own deploy left behind, and a spec with no "
                 "live phase never produces one (SCHEMA.md §5.2)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _out_of_band_and_neighbours_wellformed(self) -> "Spec":
+        """§2.8/§5.3. Each rule closes one way the survival tier could pass
+        for free or the seeding could poison an account."""
+        nb = self.verifier.neighbours
+        oob = self.out_of_band
+        oob_ids = [r.id for r in oob.resources] if oob is not None else []
+        if oob is not None:
+            referenced = {r.out_of_band for r in nb.resources if r.out_of_band is not None}
+            unchecked = sorted(set(oob_ids) - referenced)
+            if not nb.enabled or unchecked:
+                raise ValueError(
+                    f"out_of_band resources {unchecked or oob_ids} are not listed in "
+                    "verifier.neighbours.resources (with neighbours enabled) -- a "
+                    "resource created in a real account that nothing checks is "
+                    "spend with no measurement (SCHEMA.md §2.8)"
+                )
+        if not nb.enabled:
+            return self
+        if self.is_multi_step():
+            raise ValueError(
+                "verifier.neighbours is not supported on a multi-step spec: the "
+                "record is taken once before step 1 and no per-step survival "
+                "contract exists yet (SCHEMA.md §5.3)"
+            )
+        for ref in nb.resources:
+            if ref.out_of_band is not None and ref.out_of_band not in oob_ids:
+                raise ValueError(
+                    f"verifier.neighbours names out_of_band {ref.out_of_band!r}, "
+                    "which out_of_band.resources does not declare"
+                )
+            if ref.out_of_band is None and (
+                self.workspace_seed is None or self.workspace_seed.deploy is None
+            ):
+                raise ValueError(
+                    f"seed-stack neighbour {ref.id!r} requires workspace_seed.deploy "
+                    "-- without a seed deploy nothing creates it before the agent "
+                    "phase, so there is nothing to fingerprint (SCHEMA.md §5.3)"
+                )
+        live = self.verifier.live_check
+        if live.concurrency_mode != "mutating":
+            raise ValueError(
+                "verifier.neighbours requires verifier.live_check.concurrency_mode: "
+                "mutating -- out-of-band resources are account mutations that only "
+                "the post-trial reset of a mutating trial removes, and an agent "
+                "without mutating authority cannot disturb a neighbour, which would "
+                "make every survival verdict a free pass (SCHEMA.md §5.3)"
+            )
+        if oob is not None and live.agent_role_name in (None, "QALocalInvocationApplicationRole"):
+            raise ValueError(
+                "out_of_band requires verifier.live_check.agent_role_name to name a "
+                "role that can create and delete the declared resources: they are "
+                "created under the agent's own role (the pre-invoke role), so the "
+                "agent can disturb exactly what the harness created (SCHEMA.md §2.8)"
             )
         return self
 

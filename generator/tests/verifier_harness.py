@@ -140,9 +140,10 @@ class Box:
         cfg.update(overrides)
         text = (self.tests / "verify.py").read_text()
         head = text[: text.index("CONFIG = ")]
+        entry = "neighbours" if "\nimport neighbours\n" in head else "tiers"
         self.tests.joinpath("verify.py").write_text(
             head + "CONFIG = " + repr(cfg) + "\n\n"
-            "raise SystemExit(tiers.main(CONFIG, sys.argv[1:]))\n"
+            f"raise SystemExit({entry}.main(CONFIG, sys.argv[1:]))\n"
         )
 
     def static_tiers(self, verdict: str) -> None:

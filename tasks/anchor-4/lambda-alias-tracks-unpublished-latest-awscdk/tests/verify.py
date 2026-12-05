@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import tiers
+import neighbours
 
 CONFIG = {'spec_id': 'lambda-alias-tracks-unpublished-latest',
  'arm': 'awscdk',
@@ -117,6 +117,29 @@ CONFIG = {'spec_id': 'lambda-alias-tracks-unpublished-latest',
                                        'the outcome, so it is reported as '
                                        'unverifiable rather than as a real '
                                        'pending-changes verdict.'}},
- 'teardown': None}
+ 'teardown': None,
+ 'neighbours': {'enabled_env': 'SPEC_NEIGHBOURS_ENABLED',
+                'gating_env': 'SPEC_NEIGHBOURS_GATING',
+                'result': 'neighbours-result.json',
+                'declaration': {'spec': 'lambda-alias-tracks-unpublished-latest',
+                                'resources': [{'check': 'rate-source-parameter',
+                                               'kind': 'ssm_parameter',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': '/cdktn-bench/quote-service/rate-source',
+                                               'value': 'ecb-daily-reference-rates'},
+                                              {'check': 'quote-archive-bucket',
+                                               'kind': 's3_bucket',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': 'cdktn-bench-quote-archive',
+                                               'marker_key': 'README.txt',
+                                               'marker_body': 'Monthly quote '
+                                                              'exports. Owned by '
+                                                              'the pricing team; '
+                                                              'do not delete.'},
+                                              {'check': 'legacy-log-group',
+                                               'kind': 'log_group',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': '/aws/lambda/cdktn-bench-quote-service-legacy',
+                                               'retention_days': 30}]}}}
 
-raise SystemExit(tiers.main(CONFIG, sys.argv[1:]))
+raise SystemExit(neighbours.main(CONFIG, sys.argv[1:]))
