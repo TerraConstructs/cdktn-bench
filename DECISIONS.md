@@ -9735,3 +9735,51 @@ level whose emitted row carries that `effort`, read back from its own
 offline (`gates/tests/test_emit_result.py::TestReadEffort`,
 `test/test_run_bench_wrapper.py::TestEffortWiring`,
 `metrics/test_tokens_to_green.py::TestEffortDimension`/`TestEffortFrontier`).
+
+## Amendment 55 — the verifier records every check it evaluates in `verifier/checks.json` — DRAFT
+
+**Decision.** The generated verifier (`tests/tiers.py`, from
+`generator/verify_py.py`) writes `checks.json` beside the transcript harbor
+stores as `verifier/test-stdout.txt`: a list, in evaluation order, of
+`{tier, name, status, detail}` for every check the run reached. Tier 0 records
+each structural assert (and a failed toolchain step); tier 1 records each
+`deny` rule of the oracle, named `policy.rego:<line of its head>`, as pass or
+one fail per message; a hand-authored live check records each of its
+assertions through `_live_lib.Checks`, continuing past a failed one wherever
+the later assertions do not read what it established; the live check,
+idempotence and teardown tiers each add one `outcome` entry carrying their
+outcome string and whether it gated. `gates/emit_result.py` copies the list
+onto the row as the optional `tier_evidence.checks`, and `make metrics` adds a
+per-(scenario, arm) catch-attribution table: the first gating check that
+fired in each failed trial and the others that also fired. Contract:
+`docs/per-assertion-checks.md`.
+
+**Tier 1 without rewriting an oracle.** Every policy writes its violation rules
+in one head form. The verifier evaluates a copy, written into the log dir, in
+which each `deny` head is renamed after its line and `deny` is rebuilt as their
+union; the union is compared with the bundled `deny` set, and a split that
+fails or disagrees is recorded as an error with the bundled messages kept. The
+hand-authored policies are not touched.
+
+**What does not change.** Rewards, `tier1_status` and every live-tier outcome
+string (`pass`, `fail_stale`, `not_verifiable`, ...) are computed exactly as
+before; the bundled `deny` set still decides tier 1, and nothing reads
+`checks.json` back into a verdict. Every recording path is guarded so a failure
+to record cannot void or rescore a trial. The transcript lines older parsers
+read (`PASS [name]`, `DENY: ...`, `== summary: ... ==`) are byte-identical in
+form. The schema change is additive and optional; `schema_version` stays 1.1
+and existing rows validate. Proven offline by `gates/oracle_falsifiability.py`
+over every spec, before and after: every reference 1.0, every broken fixture
+0.0. The gate now also prints, per broken fixture, whether the first check that
+fired sits at the tier its catch declares; that line is reported, not gating.
+
+**Live checks adopted so far.** `named-resource-replacement` and
+`lambda-alias-tracks-unpublished-latest` (all arms). The other hand-authored
+live checks still report only their outcome entry until each adopts `Checks`.
+
+**What promotes this.** It changes generated verifier bytes, so it is DRAFT
+until one live trial on a spec with both a tier-1 policy and an adopted live
+check produces a row whose `tier_evidence.checks` carries per-rule tier-1
+entries and per-assertion live-check entries, with the row's reward and
+live-check outcome equal to what the transcript and `live_check-result.json`
+say.

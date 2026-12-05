@@ -821,6 +821,64 @@ def build_tier_attribution(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _fired(checks: list[dict[str, Any]]) -> list[str]:
+    """`tier/name` of every failed check that counted toward the reward, in
+    evaluation order. A live tier recorded as non-gating caught nothing."""
+    return [
+        f"{c.get('tier')}/{c.get('name')}"
+        for c in checks
+        if c.get("status") == "fail" and c.get("gating") is not False
+    ]
+
+
+def build_catch_attribution(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per (scenario, arm): for each failed valid trial carrying
+    ``tier_evidence.checks``, which check fired first and which others also
+    fired. Failed trials without checks, and failed trials whose checks hold
+    no gating failure (the reward came from an error status), are counted
+    rather than dropped."""
+    first: dict[tuple[str, str, str], dict[str, Any]] = {}
+    no_checks: dict[tuple[str, str], int] = {}
+    unattributed: dict[tuple[str, str], int] = {}
+    for r in rows:
+        if r["validity_class"] != "valid" or r["reward"] >= GREEN_THRESHOLD:
+            continue
+        key = (_scenario_identity(r), r["arm"])
+        checks = (r.get("tier_evidence") or {}).get("checks")
+        if checks is None:
+            no_checks[key] = no_checks.get(key, 0) + 1
+            continue
+        fired = _fired(checks)
+        if not fired:
+            unattributed[key] = unattributed.get(key, 0) + 1
+            continue
+        entry = first.setdefault((*key, fired[0]), {"count": 0, "also_fired": {}})
+        entry["count"] += 1
+        for other in dict.fromkeys(fired[1:]):
+            if other != fired[0]:
+                entry["also_fired"][other] = entry["also_fired"].get(other, 0) + 1
+    table = [
+        {
+            "scenario": scenario,
+            "arm": arm,
+            "tier": check.split("/", 1)[0],
+            "first_fired": check.split("/", 1)[1],
+            "count": entry["count"],
+            "also_fired": dict(sorted(entry["also_fired"].items())),
+        }
+        for (scenario, arm, check), entry in sorted(first.items())
+    ]
+    return {
+        "table": table,
+        "no_checks_failed_trials": [
+            {"scenario": s, "arm": a, "count": c} for (s, a), c in sorted(no_checks.items())
+        ],
+        "unattributed_failed_trials": [
+            {"scenario": s, "arm": a, "count": c} for (s, a), c in sorted(unattributed.items())
+        ],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Top-level report assembly
 # ---------------------------------------------------------------------------
@@ -1056,6 +1114,9 @@ def build_report(
             "effort_frontier": build_effort_frontier(
                 form, [r for r in rows if r["scenario_form"] == form]
             ),
+            "catch_attribution": build_catch_attribution(
+                [r for r in rows if r["scenario_form"] == form]
+            ),
         }
         for form in forms
     }
@@ -1082,6 +1143,7 @@ def build_report(
         report["train_cells"] = None
         report["split_composition"] = None
         report["tier_attribution"] = None
+        report["catch_attribution"] = None
     elif forms:
         single = by_form[forms[0]]
         report["cells"] = single["cells"]
@@ -1089,6 +1151,7 @@ def build_report(
         report["train_cells"] = single["train_cells"]
         report["split_composition"] = single["split_composition"]
         report["tier_attribution"] = single["tier_attribution"]
+        report["catch_attribution"] = single["catch_attribution"]
     else:
         report["cells"] = []
         report["headline_cells"] = []
@@ -1099,6 +1162,7 @@ def build_report(
             "n_unclassified_rows": 0,
         }
         report["tier_attribution"] = build_tier_attribution(rows)
+        report["catch_attribution"] = build_catch_attribution(rows)
     return report
 
 
@@ -1234,6 +1298,33 @@ def _render_attribution(lines: list[str], attribution: dict[str, Any], heading: 
             lines.append(f"- {e['scenario']} / {e['arm']}: {e['count']}")
 
 
+def _render_catch_attribution(lines: list[str], attribution: dict[str, Any], heading: str) -> None:
+    lines.append(heading)
+    lines.append("")
+    lines.append(
+        "Failed trials only, from each row's `tier_evidence.checks`: the check "
+        "that fired first and the others that also fired."
+    )
+    lines.append("")
+    lines.append("| Scenario | Arm | Tier | First fired | Trials | Also fired (trials) |")
+    lines.append("|---|---|---|---|---|---|")
+    for row in attribution["table"]:
+        also = ", ".join(f"{k} ({v})" for k, v in row["also_fired"].items()) or "-"
+        lines.append(
+            f"| {row['scenario']} | {row['arm']} | {row['tier']} | {row['first_fired']} | "
+            f"{row['count']} | {also} |"
+        )
+    for key, label in (
+        ("no_checks_failed_trials", "Failed trials with no `checks` on the row"),
+        ("unattributed_failed_trials", "Failed trials whose checks hold no gating failure"),
+    ):
+        if attribution[key]:
+            lines.append("")
+            lines.append(f"{label}:")
+            for e in attribution[key]:
+                lines.append(f"- {e['scenario']} / {e['arm']}: {e['count']}")
+
+
 def _render_form_section(lines: list[str], form: str, block: dict[str, Any]) -> None:
     """One scenario form's whole output: its holdout headline, its train
     cells, its pooled reference table and its tier attribution. Nothing here is
@@ -1279,6 +1370,8 @@ def _render_form_section(lines: list[str], form: str, block: dict[str, Any]) -> 
     _render_cell_table(lines, block["cells"])
     lines.append("")
     _render_attribution(lines, block["tier_attribution"], f"### Per-catch tier-attribution table ({form})")
+    lines.append("")
+    _render_catch_attribution(lines, block["catch_attribution"], f"### Catch attribution by check ({form})")
     lines.append("")
     _render_effort_frontier(lines, form, block["effort_frontier"])
     lines.append("")

@@ -322,9 +322,10 @@ over a directory of published result rows:
   successful trials. A trial with an absent/unreadable trajectory contributes
   `None` and is counted under `n_iterations_unknown`, never treated as zero.
 - **(d) per-catch tier-attribution table** from `tier_evidence` (see
-  `gates/emit_result.py::read_tier_evidence` for the tier-0-real /
-  tier-1-bundle-only caveat it inherits); the tier-1 bundle row is joined
-  against the spec's declared tier-1 `structural_assert` names when resolvable.
+  `gates/emit_result.py::read_tier_evidence`); the tier-1 bundle row is joined
+  against the spec's declared tier-1 `structural_assert` names when resolvable,
+  and a catch-attribution table names the first check that fired per failed
+  trial from `tier_evidence.checks` (`docs/per-assertion-checks.md`).
 - **(e) train/holdout stratification** (prereg §7.1), applied *within* each
   scenario form: `headline_cells` (holdout-only, the pre-registered primary
   result) and `train_cells`, never pooled. Each cell also carries `by_scenario`/`scenario_coverage` so a

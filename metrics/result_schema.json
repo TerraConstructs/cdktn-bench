@@ -196,7 +196,7 @@
     "tier_evidence": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Per-catch tier-attribution evidence (docs/iac-abstraction-aws-bench-plan.md Phase 2 item 3 / prereg \u00a74's per-tier catch attribution), read by gates/emit_result.py::read_tier_evidence() from verifier/test-stdout.txt. tier0 is REAL per-assert evidence (each tier-\"0\" structural_assert echoes its own PASS/FAIL independently); tier1_status is a single BUNDLED verdict covering every tier-\"1\" structural_assert for this arm/scenario at once (the oracle itself only ever computes one opa-eval verdict per bundle -- there is no per-tier-1-catch breakdown to read). Absent entirely when verifier/test-stdout.txt doesn't exist (verifier never ran a static_tiers.sh-shaped test.sh); present with tier0={} and tier1_status=null when the file exists but a toolchain step failed before tier-0/1 ever ran.",
+      "description": "Per-catch tier-attribution evidence (docs/iac-abstraction-aws-bench-plan.md Phase 2 item 3 / prereg \u00a74's per-tier catch attribution), read by gates/emit_result.py::read_tier_evidence() from verifier/test-stdout.txt and the verifier/checks.json beside it. tier0 is per-assert evidence parsed from the transcript; tier1_status is the bundled tier-1 verdict the reward gate reads; checks, when present, is the per-assertion record for every tier (each tier-1 deny rule, each live-check assertion, one outcome per live tier). Absent entirely when verifier/test-stdout.txt doesn't exist (verifier never ran a static_tiers.sh-shaped test.sh); present with tier0={} and tier1_status=null when the file exists but a toolchain step failed before tier-0/1 ever ran.",
       "properties": {
         "tier0": {
           "type": "object",
@@ -224,6 +224,52 @@
             null
           ],
           "description": "The single bundled tier-1 verdict the generated verifier (tests/tiers.py::tier_1) prints on its summary line, or null if the verifier never reached the tier-1 block (an earlier toolchain/tier-0 step already wrote reward.txt and exited). ENGINE_ERROR is the oracle's own failure -- an opa eval that aborted, or an oracle.hcl_traversal pre-parse that did not complete -- and gates to 0.0 on the specs that can emit it."
+        },
+        "checks": {
+          "type": "array",
+          "description": "Optional. Every check the verifier evaluated, in evaluation order, copied from verifier/checks.json (docs/per-assertion-checks.md). Evidence only: no verdict or reward is derived from it, and rows from verifiers that wrote no checks.json omit it. The first entry with status fail is the check that caught the trial.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tier",
+              "name",
+              "status",
+              "detail"
+            ],
+            "properties": {
+              "tier": {
+                "type": "string",
+                "description": "\"preflight\", \"0\", \"1\", \"live_check\", \"idempotence\" or \"teardown\"."
+              },
+              "name": {
+                "type": "string",
+                "description": "Tier 0: the structural_assert name, or toolchain:<label> / module-sources / artifact. Tier 1: <policy file>:<line of the deny rule head>, or not_verifiable. Live tiers: the live check's own assertion name, or outcome for the tier's overall verdict."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not_verifiable",
+                  "error",
+                  "skipped"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "description": "The deny message, the failing assert's reason, or the live tier's '<outcome>: <reason>'; empty for most passes."
+              },
+              "outcome": {
+                "type": "string",
+                "description": "Live tiers' outcome entries only: the tier's own outcome string, unchanged (pass, fail_stale, not_verifiable, converged, clean, ...)."
+              },
+              "gating": {
+                "type": "boolean",
+                "description": "Live tiers' outcome entries only: whether this tier's verdict was folded into the reward for this trial."
+              }
+            }
+          }
         }
       }
     },

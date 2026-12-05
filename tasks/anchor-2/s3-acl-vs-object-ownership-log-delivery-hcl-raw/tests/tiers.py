@@ -97,6 +97,36 @@ def reward(value):
     (LOGS / "reward.txt").write_text(value + "\n")
 
 
+# --- the per-assertion record -------------------------------------------------
+
+# checks.json beside test-stdout.txt: every check this run evaluated, in order,
+# as {tier, name, status, detail}. Evidence only: no verdict and no reward reads
+# it back. Contract: docs/per-assertion-checks.md.
+CHECKS = []
+CHECK_STATUSES = ("pass", "fail", "not_verifiable", "error", "skipped")
+CHECK_DETAIL_MAX = 2000
+
+
+def record(tier, name, status, detail="", **extra):
+    """Append one check and rewrite checks.json whole, so a run that voids or
+    dies midway still leaves every check it reached."""
+    if status not in CHECK_STATUSES:
+        detail = "unknown status %r: %s" % (status, detail)
+        status = "error"
+    entry = {
+        "tier": tier,
+        "name": str(name),
+        "status": status,
+        "detail": " ".join(str(detail).split())[:CHECK_DETAIL_MAX],
+    }
+    entry.update(extra)
+    CHECKS.append(entry)
+    try:
+        write_json("checks.json", CHECKS)
+    except OSError:
+        pass
+
+
 def void(*lines):
     """Refuse to grade: no reward file, a message for the operator."""
     err(*lines)
@@ -826,6 +856,7 @@ def aws_preflight():
         rc = 127
     if rc == 0:
         return True
+    record("preflight", "aws-credentials", "error", " ".join(AWS_UNAVAILABLE_LINES))
     tee("aws-unavailable", list(AWS_UNAVAILABLE_LINES))
     write_json(
         "aws-unavailable.json",
@@ -868,6 +899,7 @@ def tier_0(cfg, artifact, norm_status="OK"):
     module-shaped solution would read an empty resource set and report every
     assert unresolvable with no reason a transcript reader could act on."""
     if norm_status != "OK":
+        record("0", "plan-normaliser", "error", " ".join(NORMALISE_FAILED_LINES))
         tee(
             "tier0-engine-error",
             list(NORMALISE_FAILED_LINES) + read_lines("plan-normaliser.log"),
@@ -876,11 +908,36 @@ def tier_0(cfg, artifact, norm_status="OK"):
     if cfg["engine"] == "rego":
         return _tier0_rego(cfg, artifact)
     if not have("python3") or not have("jq"):
+        record("0", "tier0", "error", " ".join(TIER0_TOOLS_MISSING_LINES))
         tee("tier0-unavailable", list(TIER0_TOOLS_MISSING_LINES))
         return 0
     sys.stdout.flush()
-    rc = subprocess.run(["python3", str(DIR / "tier0.py"), str(artifact)]).returncode
+    records = LOGS / "tier0-records.jsonl"
+    try:
+        records.unlink()
+    except OSError:
+        pass
+    env = dict(os.environ, CDKTN_TIER0_RECORDS=str(records))
+    rc = subprocess.run(
+        ["python3", str(DIR / "tier0.py"), str(artifact)], env=env
+    ).returncode
+    _record_tier0(read_lines(records.name))
     return 0 if rc else 1
+
+
+def _record_tier0(lines):
+    """tests/ops.py's own per-assert records, one JSON object per line. An
+    unresolvable assert is a FAIL on the transcript and a fail here, its
+    detail saying why."""
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        status = "pass" if item.get("outcome") == "held" else "fail"
+        record("0", item.get("name", "?"), status, item.get("detail", ""))
 
 
 def _tier0_rego(cfg, artifact):
@@ -888,6 +945,7 @@ def _tier0_rego(cfg, artifact):
     verdict and is compared as a whole string, because the log lines after it
     quote artifact values the agent controls."""
     if not have("opa"):
+        record("0", "tier0", "error", " ".join(TIER0_OPA_MISSING_LINES))
         tee("tier0-unavailable", list(TIER0_OPA_MISSING_LINES))
         return 0
     argv = ["opa", "eval", "-f", "raw", "-I", "-d", str(DIR / "tier0.rego"), cfg["query"]]
@@ -895,6 +953,7 @@ def _tier0_rego(cfg, artifact):
     with open(artifact, "rb") as src, open(LOGS / "tier0-opa-stderr.log", "wb") as log:
         p = subprocess.run(argv, stdin=src, stdout=subprocess.PIPE, stderr=log)
     if p.returncode:
+        record("0", "tier0", "error", " ".join(TIER0_OPA_ABORT_LINES))
         tee(
             "tier0-engine-error",
             list(TIER0_OPA_ABORT_LINES) + read_lines("tier0-opa-stderr.log"),
@@ -902,7 +961,23 @@ def _tier0_rego(cfg, artifact):
         return 0
     text = p.stdout.decode(errors="replace").rstrip("\n")
     out(text)
+    _record_tier0_lines(text.split("\n")[1:])
     return 1 if text.split("\n", 1)[0] == "TIER0_PASS=1" else 0
+
+
+def _record_tier0_lines(lines):
+    """The Rego tier-0 report's `  PASS [name]` / `  FAIL [name]: why` lines,
+    the verdict line excluded. First occurrence per name wins, so a later line
+    cannot overwrite an assert's own."""
+    seen = set()
+    for line in lines:
+        for status, prefix in (("pass", "  PASS ["), ("fail", "  FAIL [")):
+            if not line.startswith(prefix) or "]" not in line:
+                continue
+            name, _, rest = line[len(prefix):].partition("]")
+            if name not in seen:
+                seen.add(name)
+                record("0", name, status, rest.lstrip(": "))
 
 
 # --- tier 1 ------------------------------------------------------------------
@@ -1002,6 +1077,7 @@ def tier_1(cfg, artifact, norm_status="OK"):
     policy = DIR / cfg["policy"]
     hcl_status, artifact = _hcl_input(cfg, artifact)
     if not cfg["has_asserts"]:
+        record("1", "tier1", "skipped", "SKIPPED_NO_ASSERTS")
         return "SKIPPED_NO_ASSERTS"
     status = None
     if not have("opa"):
@@ -1043,6 +1119,8 @@ def tier_1(cfg, artifact, norm_status="OK"):
         status = "ENGINE_ERROR"
     else:
         status = _opa_deny(cfg, policy, artifact)
+    if status not in ("PASS", "FAIL"):
+        record("1", "tier1", "error", status)
 
     if have("opa") and not is_stub_policy(policy):
         _not_verifiable_probe(cfg, policy, artifact)
@@ -1083,10 +1161,91 @@ def _opa_deny(cfg, policy, artifact):
         )
         return "ENGINE_ERROR"
     text = p.stdout.decode(errors="replace").rstrip("\n")
+    try:
+        _record_per_rule(cfg, policy, artifact, text)
+    except Exception as exc:  # noqa: BLE001 - evidence never moves a verdict
+        record("1", "per-rule-split", "error", "%s: %s" % (type(exc).__name__, exc))
     if jq_test(text, "length == 0"):
         return "PASS"
     out(*deny_lines(text))
     return "FAIL"
+
+
+# Every policy writes each violation rule in this one head form, at column 0.
+DENY_HEAD = "deny contains msg if {"
+RULE_PREFIX = "__cdktn_rule_"
+
+
+def _per_rule_policy(policy):
+    """(text, rows): the policy with each `deny` rule renamed after the line
+    its head sits on, and `deny` rebuilt as their union so a rule reading it
+    still sees every violation. Written beside the logs, never over the oracle."""
+    lines = Path(policy).read_text(errors="replace").split("\n")
+    rows = [i + 1 for i, line in enumerate(lines) if line.rstrip() == DENY_HEAD]
+    for row in rows:
+        lines[row - 1] = "%s%d contains msg if {" % (RULE_PREFIX, row)
+    lines.append("")
+    lines += ["deny contains msg if { some msg in %s%d }" % (RULE_PREFIX, row) for row in rows]
+    return "\n".join(lines) + "\n", rows
+
+
+def _canon(entry):
+    return json.dumps(entry, sort_keys=True)
+
+
+def _record_per_rule(cfg, policy, artifact, bundled_text):
+    """One check per `deny` rule: pass when it produced nothing, one fail per
+    message otherwise. Evidence only -- the verdict is the bundled `deny` set
+    above. A split that disagrees with that set is recorded as an error and
+    the bundled messages are recorded instead, so no violation goes missing."""
+    try:
+        bundled = json.loads(bundled_text or "[]")
+    except ValueError:
+        bundled = [bundled_text]
+    reason = ""
+    by_row = {}
+    text, rows = _per_rule_policy(policy)
+    if not rows:
+        reason = "no `%s` rule head found in %s" % (DENY_HEAD, Path(policy).name)
+    else:
+        split = LOGS / "tier1-per-rule.rego"
+        split.write_text(text)
+        package = cfg["query"].rsplit(".", 1)[0]
+        query = "{%s}" % ", ".join(
+            '"%d": %s.%s%d' % (row, package, RULE_PREFIX, row) for row in rows
+        )
+        with open(artifact, "rb") as src:
+            p = subprocess.run(
+                _opa_argv(cfg, split, query),
+                stdin=src, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+        try:
+            by_row = json.loads(p.stdout.decode(errors="replace") or "null") or {}
+        except ValueError:
+            by_row = {}
+        if p.returncode or not isinstance(by_row, dict):
+            reason = "opa eval of the per-rule split failed: %s" % (
+                p.stderr.decode(errors="replace").strip()[:400]
+            )
+            by_row = {}
+        else:
+            union = {_canon(m) for msgs in by_row.values() for m in msgs}
+            if union != {_canon(m) for m in bundled}:
+                reason = "the per-rule split disagrees with the bundled deny set"
+    if reason:
+        record("1", "per-rule-split", "error", reason)
+        for message in bundled:
+            record("1", "deny", "fail", message)
+        if not bundled:
+            record("1", "deny", "pass")
+        return
+    for row in rows:
+        name = "%s:%d" % (Path(policy).name, row)
+        messages = by_row.get(str(row)) or []
+        if not messages:
+            record("1", name, "pass")
+        for message in sorted(messages, key=_canon):
+            record("1", name, "fail", message)
 
 
 def _not_verifiable_probe(cfg, policy, artifact):
@@ -1111,6 +1270,12 @@ def _not_verifiable_probe(cfg, policy, artifact):
         ).stdout
     except OSError:
         details = ""
+    try:
+        facts = json.loads(text)
+    except ValueError:
+        facts = [text]
+    for fact in facts:
+        record("1", "not_verifiable", "not_verifiable", fact)
     tee("tier1-not-verifiable", list(NOT_VERIFIABLE_LINES) + details.splitlines())
 
 
@@ -1128,14 +1293,18 @@ def static_tiers(cfg):
         out("== %s: %s ==" % (label, command))
         if shell(command) != 0:
             out("%s FAILED" % label.upper())
+            record("0", "toolchain:%s" % label, "fail", "%s FAILED" % label.upper())
             reward("0.0")
             return 0
+        record("0", "toolchain:%s" % label, "pass")
     if not module_sources_ok(cfg):
+        record("0", "module-sources", "fail", " ".join(read_lines("module-source-denied")))
         reward("0.0")
         return 0
     artifact = PROJECT / cfg["artifact"]
     if not nonempty(artifact):
         out("MISSING ARTIFACT: %s" % artifact)
+        record("0", "artifact", "fail", "MISSING ARTIFACT: %s" % artifact)
         reward("0.0")
         return 0
     # Once per run, before either tier: tier 0, the tier-1 opa input and the
@@ -1180,6 +1349,7 @@ def seed_deploy_guard():
             "receipt_path": str(SEED_RECEIPT),
         },
     )
+    record("preflight", "seed-deploy-receipt", "error", "found: %s" % (found or "<absent>"))
     void(
         "SEED DEPLOY REQUIRED BUT NOT PROVEN: this task.toml sets",
         "SPEC_SEED_DEPLOY_REQUIRED=true, so pre_invoke/pre_invoke.sh must have",
@@ -1242,6 +1412,10 @@ def live_check(rc):
             "written, so this",
             "trial reports as INVALID rather than as a score.",
         )
+    try:
+        _record_live_check(result)
+    except Exception as exc:  # noqa: BLE001 - evidence never moves a verdict
+        record("live_check", "outcome", "error", "%s: %s" % (type(exc).__name__, exc))
     if os.environ.get("SPEC_LIVE_CHECK_GATING", "false") != "true":
         return rc
     outcome = jq_value('.outcome // "not_verifiable"', result) or "not_verifiable"
@@ -1263,6 +1437,45 @@ def live_check(rc):
         reward("0.0")
         return 1
     return rc
+
+
+def _outcome_status(outcome, positive):
+    if outcome == positive:
+        return "pass"
+    if outcome == "not_verifiable":
+        return "not_verifiable"
+    if outcome == "run_invalid":
+        return "error"
+    return "fail"
+
+
+def _record_live_check(result):
+    """Each assertion the live check reports under `checks`, then one entry
+    for its overall outcome, which is the only part any verdict reads."""
+    try:
+        doc = json.loads(result.read_text(errors="replace"))
+    except (OSError, ValueError):
+        doc = {}
+    if not isinstance(doc, dict):
+        doc = {}
+    items = doc.get("checks")
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict):
+            record(
+                "live_check",
+                item.get("name", "?"),
+                item.get("status", "error"),
+                item.get("detail", ""),
+            )
+    outcome = doc.get("outcome") or "not_verifiable"
+    record(
+        "live_check",
+        "outcome",
+        _outcome_status(outcome, "pass"),
+        "%s: %s" % (outcome, doc.get("reason") or doc.get("note") or ""),
+        outcome=outcome,
+        gating=os.environ.get("SPEC_LIVE_CHECK_GATING", "false") == "true",
+    )
 
 
 # --- the idempotence and teardown tiers -------------------------------------
@@ -1360,6 +1573,14 @@ def live_tier(tier, rc):
             "arm": tier["arm"],
         },
     )
+    record(
+        tier["label"],
+        "outcome",
+        _outcome_status(outcome, tier["positive"]),
+        "%s: %s" % (outcome, expand(reason, rc=rc_text)),
+        outcome=outcome,
+        gating=os.environ.get(tier["gating_env"], "false") == "true",
+    )
     if os.environ.get(tier["gating_env"], "false") == "true" and outcome != tier["positive"]:
         err(
             "GATING: %s outcome was '%s' (%s) -- downgrading reward to 0.0"
@@ -1378,6 +1599,10 @@ def main(cfg, argv):
     alone, for the hand-authored solve.sh fixtures and the gates that run
     them."""
     LOGS.mkdir(parents=True, exist_ok=True)
+    try:
+        (LOGS / "checks.json").unlink()
+    except OSError:
+        pass
     try:
         if "--static-only" in argv:
             return static_tiers(cfg)

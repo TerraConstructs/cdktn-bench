@@ -290,6 +290,50 @@ class RunResult:
     # (see _check_mirror_coverage). None means the check didn't apply/run.
     mirror_ok: bool | None = None
     mirror_detail: str = ""
+    # The verifier's own verifier/checks.json for this run, None when absent.
+    checks: list[dict] | None = None
+    # The tier the fixture's catch is declared to be caught at, for a broken/
+    # fixture named after a catch; None for every other run.
+    catch_tier: str | None = None
+
+
+def read_checks(logs: Path) -> list[dict] | None:
+    """`<logs>/checks.json`, or None when the verifier wrote none."""
+    try:
+        doc = json.loads((logs / "checks.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, list) else None
+
+
+def fired_checks(checks: list[dict] | None) -> list[dict]:
+    """The checks that failed, in evaluation order: the first is the catch."""
+    return [c for c in checks or [] if c.get("status") == "fail"]
+
+
+def catch_attribution(r: RunResult) -> str | None:
+    """One line saying whether this broken fixture's declared catch tier is
+    the tier of the first check that fired. Reported, never gating: the
+    reward and observed_tier verdicts above stay the gate's only verdicts."""
+    if r.catch_tier is None:
+        fired = fired_checks(r.checks)
+        if "/broken/" not in r.label or not fired:
+            return None
+        return f"fired first: {fired[0]['tier']}/{fired[0]['name']} ({len(fired)} failed check(s))"
+    if r.checks is None:
+        return "catch: no checks.json written"
+    fired = fired_checks(r.checks)
+    if r.catch_tier in LIVE_FAMILY_TIERS:
+        if not fired:
+            return f"catch: predicted {r.catch_tier!r}; no static check fired (as declared)"
+        return f"catch: predicted {r.catch_tier!r} but a static check fired: {fired[0]['tier']}/{fired[0]['name']} [MISMATCH]"
+    if not fired:
+        return f"catch: predicted tier {r.catch_tier!r}; no check fired [MISMATCH]"
+    first = fired[0]
+    others = sorted({f"{c['tier']}/{c['name']}" for c in fired[1:]} - {f"{first['tier']}/{first['name']}"})
+    verdict = "MATCH" if first["tier"] == r.catch_tier else "MISMATCH"
+    also = f"; also fired: {', '.join(others)}" if others else ""
+    return f"catch: predicted tier {r.catch_tier!r}; first fired {first['tier']}/{first['name']} [{verdict}]{also}"
 
 
 def _is_stub(solve_sh: Path) -> bool:
@@ -411,7 +455,10 @@ def _run_solve(
             check=False,
         )
         if not reward_file.exists():
-            return RunResult(label, None, False, f"no reward.txt written; stderr={proc.stderr[-2000:]}")
+            return RunResult(
+                label, None, False, f"no reward.txt written; stderr={proc.stderr[-2000:]}",
+                checks=read_checks(logs),
+            )
         try:
             reward = float(reward_file.read_text().strip())
         except ValueError:
@@ -440,6 +487,7 @@ def _run_solve(
         return RunResult(
             label, reward, True, proc.stdout,
             mirror_ok=mirror_ok, mirror_detail=mirror_detail,
+            checks=read_checks(logs),
         )
 
 
@@ -634,6 +682,7 @@ def check_arm(spec: Spec, arm: Arm, env: dict[str, str] | None = None) -> list[R
                     f"way -- this is a tier-attribution mismatch, not a grading miss)\n"
                     + bad.detail
                 )
+        bad.catch_tier = tier
         results.append(bad)
 
     # ALTERNATE REFERENCES: a directory under solution/ that is neither the
@@ -708,6 +757,9 @@ def main(argv: list[str]) -> int:
                     print(f"    {r.detail.splitlines()[0]}")
                 for line in toolchain_failure_context(r.detail):
                     print(f"    | {line}")
+                attribution = catch_attribution(r)
+                if attribution:
+                    print(f"    {attribution}")
                 if r.mirror_ok is False:
                     print(f"    mirror_detail: {r.mirror_detail}")
                 if not r.ok:

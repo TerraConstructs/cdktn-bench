@@ -302,53 +302,27 @@ _TIER1_SUMMARY_RE = re.compile(
 
 
 def read_tier_evidence(trial_dir: str | Path) -> dict[str, Any] | None:
-    """Read per-assert tier-0 PASS/FAIL evidence + the bundled tier-1
-    verdict from `<trial_dir>/verifier/test-stdout.txt`, for the per-catch
-    tier-attribution table (docs/prereg-iac-abstraction-benchmark.md's
-    "per-tier catch attribution ... at what cost").
+    """Per-assert tier-0 PASS/FAIL and the bundled tier-1 verdict from
+    `<trial_dir>/verifier/test-stdout.txt`, plus `checks`, the verifier's own
+    `checks.json` beside it, for the per-catch tier-attribution table.
 
-    Two different granularities, and this function is honest about which is
-    which -- there is no third option available from the current oracle design
-    (specs/SCHEMA.md §4.2 structural_asserts; `tests/tiers.py::tier_1`):
-
-    - **tier-0 is per-catch-real**: each tier-"0" `structural_assert` is
-      independently invoked and independently echoes its own PASS/FAIL
-      (tests/ops.py::report, see `_TIER0_ASSERT_LINE_RE` above) -- this
-      function returns the real per-assert-name verdict, keyed by
-      `structural_assert.name` (specs/SCHEMA.md §4.2), under `"tier0"`.
-    - **tier-1 is bundle-only**: every tier-"1" `structural_assert` for a
-      given arm/scenario is graded by ONE `opa eval` call over the whole
-      policy file (`tests/tiers.py::tier_1`),
-      producing exactly one `tier1_status` for the WHOLE bundle -- there
-      is no per-tier-1-assert breakdown to read, because the oracle itself
-      never computes one -- the tier-1 assert *names* are recorded in the
-      task's own `tests/verify.py` CONFIG (`tier1.asserts`) for a reader and
-      never echoed to stdout at runtime. A
-      tier-attribution table
-      built from this data can therefore report "which tier-0 catch" a
-      trial died on, or "the tier-1 bundle as a whole", but never "which
-      individual tier-1 catch" -- callers (metrics/tokens_to_green.py)
-      must treat all of a scenario/arm's tier-"1" catches as one unit.
+    `tier0` (assert name -> PASS/FAIL) and `tier1_status` are parsed from the
+    transcript, so rows from verifiers older than checks.json keep both.
+    `checks` is every check the verifier evaluated, in order, as
+    `{tier, name, status, detail}` (docs/per-assertion-checks.md): each tier-1
+    `deny` rule with its messages, each live-check assertion, and one outcome
+    entry per live tier. It is absent when the verifier wrote no checks.json.
 
     Returns ``None`` if `verifier/test-stdout.txt` doesn't exist (verifier
     never ran, or ran a test.sh that is not this generator's) -- never an
-    empty dict,
-    so a caller can distinguish "no evidence file at all" from "the file
-    exists but a toolchain step failed before tier-0/1 ever ran" (the
-    latter yields ``{"tier0": {}, "tier1_status": None}``, not ``None``).
+    empty dict, so a caller can distinguish "no evidence file at all" from
+    "the file exists but a toolchain step failed before tier-0/1 ever ran"
+    (the latter yields ``{"tier0": {}, "tier1_status": None}``).
 
-    Multi-step: `verifier/` is relocated to
-    `steps/<name>/verifier/`. Same reverse-order, first-hit-wins rule as
-    `read_tier1_not_verifiable` and for the same reason -- the tier
-    attribution must describe the verification that produced the published
-    reward (the last step, under `multi_step_reward_strategy = "final"`), not
-    an earlier step's. Per-step tier evidence for every step is a separate
-    (not yet needed) metric; nothing is merged across steps here, because
-    merging would silently claim an earlier step's tier-0 PASS as evidence
-    about the step that was actually scored. For the same reason, a scoring
-    step that aborted before verifying does not fall back to an earlier step
-    (`_verifier_evidence_dirs`): this returns ``None``, exactly as it does for
-    a trial whose verifier never ran at all -- which is what happened.
+    Multi-step: the search order is `_verifier_evidence_dirs`', first hit
+    wins, so the evidence describes the verification that produced the
+    published reward and nothing is merged across steps. `checks` is read
+    from the same directory as the transcript, never from another step's.
     """
     path = None
     for verifier_dir in _verifier_evidence_dirs(trial_dir):
@@ -375,7 +349,42 @@ def read_tier_evidence(trial_dir: str | Path) -> dict[str, Any] | None:
     if summary_match:
         tier1_status = summary_match.group(1)
 
-    return {"tier0": tier0, "tier1_status": tier1_status}
+    evidence: dict[str, Any] = {"tier0": tier0, "tier1_status": tier1_status}
+    checks = read_checks(path.parent)
+    if checks is not None:
+        evidence["checks"] = checks
+    return evidence
+
+
+# The keys and statuses metrics/result_schema.json admits for one check; an
+# entry outside them is dropped rather than failing the whole row's validation.
+CHECK_STATUSES = ("pass", "fail", "not_verifiable", "error", "skipped")
+_CHECK_KEYS = ("tier", "name", "status", "detail", "outcome", "gating")
+
+
+def read_checks(verifier_dir: Path) -> list[dict[str, Any]] | None:
+    """`<verifier_dir>/checks.json` as a list of well-formed check entries, or
+    None when the file is absent or is not a JSON list."""
+    try:
+        doc = json.loads((verifier_dir / "checks.json").read_text(errors="replace"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, list):
+        return None
+    checks = []
+    for item in doc:
+        if not isinstance(item, dict) or item.get("status") not in CHECK_STATUSES:
+            continue
+        entry = {k: item[k] for k in _CHECK_KEYS if k in item}
+        entry["tier"] = str(entry.get("tier", ""))
+        entry["name"] = str(entry.get("name", ""))
+        entry["detail"] = str(entry.get("detail", ""))
+        if "outcome" in entry:
+            entry["outcome"] = str(entry["outcome"])
+        if "gating" in entry:
+            entry["gating"] = bool(entry["gating"])
+        checks.append(entry)
+    return checks
 
 
 def extract_n_llm_calls(trial_dir: str | Path) -> int | None:
@@ -1278,8 +1287,8 @@ def build_result_record(
         # audited as genuine.
         "tier1_not_verifiable": tier1_not_verifiable,
         "tier1_not_verifiable_detail": tier1_not_verifiable_detail,
-        # Per-catch tier-attribution evidence (read_tier_evidence's docstring
-        # has the tier-0-real / tier-1-bundle-only caveat). Attached regardless
+        # Per-catch tier-attribution evidence, per-assertion `checks` included
+        # when the verifier wrote them (read_tier_evidence). Attached regardless
         # of validity_class: a bypassed/infra-invalid trial's verifier may still
         # have left evidence from a prior static-tier run in the same
         # container, and its presence is itself diagnostic.

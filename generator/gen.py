@@ -2070,6 +2070,34 @@ def run_aws(
             file=sys.stderr,
         )
         sleep(delay)
+
+
+class Checks:
+    """Every assertion one live check evaluates, for the result document's
+    `checks` list (docs/per-assertion-checks.md). Evidence only: the verdict
+    stays the result's own `outcome`, which tests/tiers.py alone gates on.
+
+    `check` takes True (pass), False (fail) or None (not_verifiable) and hands
+    the value back, so a caller keeps evaluating the assertions that do not
+    depend on a failed one and writes `if not checks.check(...)` where one does.
+    """
+
+    def __init__(self) -> None:
+        self.items: list[dict] = []
+
+    def check(self, name: str, held, detail: str = ""):
+        status = {True: "pass", False: "fail", None: "not_verifiable"}.get(held, "error")
+        self.items.append({"name": name, "status": status, "detail": str(detail)[:2000]})
+        return held
+
+    def skip(self, name: str, detail: str) -> None:
+        """An assertion not evaluated because one it depends on failed."""
+        self.items.append({"name": name, "status": "skipped", "detail": str(detail)[:2000]})
+
+    def attach(self, result: dict) -> dict:
+        """`result` with this run's checks under `checks`; returned for chaining."""
+        result["checks"] = list(self.items)
+        return result
 '''
 
 

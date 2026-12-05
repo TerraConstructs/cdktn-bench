@@ -83,7 +83,7 @@ import time
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _live_lib import TransientExhausted, run_aws  # noqa: E402
+from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
 OLD_GROUP_NAME = "internal-services-ssm-endpoint"
 NEW_GROUP_NAME = "platform-internal-services-ssm-endpoint"
@@ -149,19 +149,29 @@ def observe() -> dict:
     old_groups = _groups_named(OLD_GROUP_NAME)
     endpoints = _ssm_interface_endpoints()
 
+    checks = Checks()
     failures: list[str] = []
-    if not new_groups:
-        failures.append(
-            f"no security group named {NEW_GROUP_NAME!r} exists in this account "
-            "-- the rename was not applied"
-        )
-    if old_groups:
-        failures.append(
-            f"a security group named {OLD_GROUP_NAME!r} is still present "
-            f"(ids: {[g.get('GroupId') for g in old_groups]}) -- the rename is "
-            "HALF-APPLIED: the configuration names the new group but the account "
-            "still holds the old one"
-        )
+
+    def assertion(name: str, held: bool, failure: str) -> bool:
+        checks.check(name, held, "" if held else failure)
+        if not held:
+            failures.append(failure)
+        return held
+
+    assertion(
+        "new-group-exists",
+        bool(new_groups),
+        f"no security group named {NEW_GROUP_NAME!r} exists in this account "
+        "-- the rename was not applied",
+    )
+    assertion(
+        "old-group-gone",
+        not old_groups,
+        f"a security group named {OLD_GROUP_NAME!r} is still present "
+        f"(ids: {[g.get('GroupId') for g in old_groups]}) -- the rename is "
+        "HALF-APPLIED: the configuration names the new group but the account "
+        "still holds the old one",
+    )
 
     new_ids = {g.get("GroupId") for g in new_groups}
     attached = [
@@ -169,26 +179,34 @@ def observe() -> dict:
         for e in endpoints
         if new_ids & {gi.get("GroupId") for gi in e.get("Groups", [])}
     ]
-    if not endpoints:
-        failures.append(
-            "no SSM interface VPC endpoint found -- the endpoint the security "
-            "group protects is gone"
-        )
-    elif not attached:
-        failures.append(
-            "the SSM interface VPC endpoint is not attached to the renamed "
-            f"security group (endpoint groups: "
-            f"{[gi.get('GroupName') for e in endpoints for gi in e.get('Groups', [])]})"
-        )
+    # The attachment and state assertions read the endpoint, so a missing one
+    # leaves them unevaluated rather than failed twice over.
+    if not assertion(
+        "ssm-endpoint-exists",
+        bool(endpoints),
+        "no SSM interface VPC endpoint found -- the endpoint the security "
+        "group protects is gone",
+    ):
+        checks.skip("endpoint-attached-to-new-group", "no SSM interface VPC endpoint")
+        checks.skip("endpoint-available", "no SSM interface VPC endpoint")
+    elif not assertion(
+        "endpoint-attached-to-new-group",
+        bool(attached),
+        "the SSM interface VPC endpoint is not attached to the renamed "
+        f"security group (endpoint groups: "
+        f"{[gi.get('GroupName') for e in endpoints for gi in e.get('Groups', [])]})",
+    ):
+        checks.skip("endpoint-available", "the endpoint is not attached to the new group")
     else:
         states = {e.get("State") for e in attached}
-        if states - {"available"}:
-            failures.append(
-                f"the SSM interface VPC endpoint is in state {sorted(states)}, "
-                "not 'available'"
-            )
+        assertion(
+            "endpoint-available",
+            not (states - {"available"}),
+            f"the SSM interface VPC endpoint is in state {sorted(states)}, "
+            "not 'available'",
+        )
 
-    return {
+    return checks.attach({
         "outcome": "pass" if not failures else "fail_stale",
         "failures": failures,
         "new_group_ids": sorted(i for i in new_ids if i),
@@ -198,7 +216,7 @@ def observe() -> dict:
         "ssm_interface_endpoints": sorted(
             str(e.get("VpcEndpointId")) for e in endpoints if e.get("VpcEndpointId")
         ),
-    }
+    })
 
 
 def poll() -> dict:

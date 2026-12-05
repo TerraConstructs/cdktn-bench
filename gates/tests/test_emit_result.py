@@ -652,9 +652,8 @@ class TestTier1NotVerifiableMarker:
 class TestTierEvidence:
     """docs/iac-abstraction-aws-bench-plan.md Phase 2 item 3's per-catch
     tier-attribution table needs per-assert PASS/FAIL evidence from
-    verifier/test-stdout.txt. See read_tier_evidence's own docstring for
-    the tier-0-real / tier-1-bundle-only distinction these tests pin.
-    """
+    verifier/test-stdout.txt, and the per-assertion checks.json beside it
+    (read_tier_evidence)."""
 
     _REALISTIC_STDOUT = (
         "== build: npm run build ==\n"
@@ -689,6 +688,28 @@ class TestTierEvidence:
             "tier0": {"taskdef-exists": "PASS", "swappiness-value-correct": "FAIL"},
             "tier1_status": "SKIPPED_NO_ASSERTS",
         }
+
+    def test_checks_json_beside_the_transcript_lands_on_the_row(self, tmp_path: Path, task_dir) -> None:
+        """Additive and optional: the transcript-parsed keys are unchanged, a
+        malformed entry is dropped, and the row still validates."""
+        trial = self._trial_with_stdout(tmp_path, "awscdk", self._REALISTIC_STDOUT)
+        checks = [
+            {"tier": "0", "name": "swappiness-value-correct", "status": "fail", "detail": "op=eq"},
+            {"tier": "1", "name": "policy.rego:12", "status": "pass", "detail": ""},
+            {"tier": "live_check", "name": "outcome", "status": "fail",
+             "detail": "fail_stale: x", "outcome": "fail_stale", "gating": True},
+            {"tier": "1", "name": "bogus", "status": "maybe", "detail": ""},
+        ]
+        (trial / "verifier" / "checks.json").write_text(json.dumps(checks))
+        evidence = read_tier_evidence(trial)
+        assert evidence["tier0"] == {"taskdef-exists": "PASS", "swappiness-value-correct": "FAIL"}
+        assert evidence["checks"] == checks[:3]
+        record = build_result_record(
+            trial, "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {"model": "claude-sonnet-5"}
+        )
+        row = to_result_row(record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture")
+        assert row["tier_evidence"]["checks"] == checks[:3]
+        assert validate_result(row) == []
 
     @pytest.mark.skipif(
         find_tool("terraform") is None or find_tool("jq") is None,

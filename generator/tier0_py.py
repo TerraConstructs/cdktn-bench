@@ -279,11 +279,21 @@ def check(name, jq_filter, op, expected, artifact_path):
 
 def report(name, outcome, detail):
     """The per-assert line gates/emit_result.py parses out of
-    verifier/test-stdout.txt, keyed on the structural_assert name."""
+    verifier/test-stdout.txt, keyed on the structural_assert name, and the
+    same verdict as one JSON line in the file CDKTN_TIER0_RECORDS names, which
+    tests/tiers.py copies into checks.json."""
     if outcome == HELD:
         print("  PASS [%s]" % name)
     else:
         print("  FAIL [%s]: %s" % (name, detail))
+    path = os.environ.get("CDKTN_TIER0_RECORDS")
+    if path:
+        # Evidence only: a record that cannot be written never moves the verdict.
+        try:
+            with open(path, "a") as fh:
+                fh.write(json.dumps({"name": name, "outcome": outcome, "detail": str(detail)}) + "\n")
+        except (OSError, TypeError, ValueError):
+            pass
 
 
 def run_one(name, jq_filter, op, expected, artifact_path):

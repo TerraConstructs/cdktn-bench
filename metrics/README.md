@@ -278,6 +278,14 @@ failed (`reward < 1.0`) valid rows' `tier_evidence`:
   cannot say WHICH of the enumerated asserts fired for a given failure.
 - Failed trials with no `tier_evidence` at all are reported under
   `no_evidence_failed_trials`, never silently dropped.
+- `catch_attribution` (rendered as "Catch attribution by check") is the finer
+  table, read from `tier_evidence.checks` where a row carries it
+  (`docs/per-assertion-checks.md`): per scenario/arm, the first gating check
+  that fired in each failed trial — a tier-1 `deny` rule by policy line, a
+  tier-0 assert, a live-check assertion — and the others that also fired.
+  Failed trials without `checks` are counted under `no_checks_failed_trials`,
+  and those whose checks hold no gating failure under
+  `unattributed_failed_trials`.
 
 ### Kaplan-Meier median monotonicity (why "adding a censored row never
 decreases the median" holds)

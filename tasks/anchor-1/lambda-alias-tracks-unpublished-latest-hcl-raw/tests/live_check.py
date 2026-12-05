@@ -97,7 +97,7 @@ import time
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _live_lib import TransientExhausted, run_aws  # noqa: E402
+from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
 FUNCTION_NAME = "cdktn-bench-quote-service"
 ENV_KEY = "QUOTE_CURRENCY"
@@ -159,33 +159,43 @@ def observe() -> dict:
     and is folded into `failures`."""
     failures: list[str] = []
     detail: dict[str, Any] = {"function_name": FUNCTION_NAME}
+    checks = Checks()
+
+    def fail(name: str, failure: str) -> None:
+        checks.check(name, False, failure)
+        failures.append(failure)
 
     try:
         aliases = _aws("lambda", "list-aliases", "--function-name", FUNCTION_NAME).get(
             "Aliases", []
         )
     except ResourceMissing as exc:
-        return {
-            "outcome": "fail_stale",
-            "failures": [
-                f"the function {FUNCTION_NAME!r} does not exist in this account "
-                f"-- the workspace this change request was made against is gone "
-                f"({exc})"
-            ],
-            **detail,
-        }
+        fail(
+            "function-exists",
+            f"the function {FUNCTION_NAME!r} does not exist in this account "
+            f"-- the workspace this change request was made against is gone "
+            f"({exc})",
+        )
+        for name in ("exactly-one-alias", "alias-serves-required-value", "function-carries-required-value"):
+            checks.skip(name, "the function does not exist")
+        return checks.attach({"outcome": "fail_stale", "failures": failures, **detail})
+    checks.check("function-exists", True)
 
     detail["aliases"] = sorted(
         f"{a.get('Name')}->{a.get('FunctionVersion')}" for a in aliases
     )
 
     if len(aliases) != 1:
-        failures.append(
+        fail(
+            "exactly-one-alias",
             f"the function has {len(aliases)} alias(es) ({detail['aliases']}), "
             "not exactly one -- every caller reaches this function through its "
             "alias, so neither removing it nor leaving a second one beside it "
-            "is the change that was asked for"
+            "is the change that was asked for",
         )
+        checks.skip("alias-serves-required-value", "there is not exactly one alias to read through")
+    else:
+        checks.check("exactly-one-alias", True)
 
     # ---- assertion 2: THE DISCRIMINATING ONE --------------------------------
     # Read through the alias's own qualifier: this is literally what a caller
@@ -200,32 +210,41 @@ def observe() -> dict:
             served = _currency_of(qualifier)
         except ResourceMissing as exc:
             served = None
-            failures.append(
+            fail(
+                "alias-version-resolves",
                 f"the alias {qualifier!r} names a function version that no longer "
-                f"resolves ({exc})"
+                f"resolves ({exc})",
             )
         detail["currency_served_through_the_alias"] = served
         if served != REQUIRED_VALUE:
-            failures.append(
+            fail(
+                "alias-serves-required-value",
                 f"callers going through the alias {qualifier!r} (which names "
                 f"version {aliases[0].get('FunctionVersion')!r}) still get "
-                f"{ENV_KEY}={served!r}, not {REQUIRED_VALUE!r}"
+                f"{ENV_KEY}={served!r}, not {REQUIRED_VALUE!r}",
             )
+        else:
+            checks.check("alias-serves-required-value", True)
 
     # ---- assertion 3: separate "never deployed" from "alias did not follow" --
     try:
         unqualified = _currency_of(None)
     except ResourceMissing as exc:
         unqualified = None
-        failures.append(f"the function's own configuration is unreadable ({exc})")
+        fail("function-configuration-readable", f"the function's own configuration is unreadable ({exc})")
     detail["currency_on_the_function_itself"] = unqualified
     if unqualified != REQUIRED_VALUE:
-        failures.append(
+        fail(
+            "function-carries-required-value",
             f"the function's own configuration still carries {ENV_KEY}="
-            f"{unqualified!r} -- the change was never deployed at all"
+            f"{unqualified!r} -- the change was never deployed at all",
         )
+    else:
+        checks.check("function-carries-required-value", True)
 
-    return {"outcome": "pass" if not failures else "fail_stale", "failures": failures, **detail}
+    return checks.attach(
+        {"outcome": "pass" if not failures else "fail_stale", "failures": failures, **detail}
+    )
 
 
 def poll() -> dict:

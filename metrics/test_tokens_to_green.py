@@ -30,6 +30,7 @@ from tokens_to_green import (
     FRONTIER_CSV_COLUMNS,
     build_effort_frontier,
     build_report,
+    build_catch_attribution,
     build_tier_attribution,
     cell_key,
     find_row_files,
@@ -1176,3 +1177,36 @@ class TestEffortFrontier:
         # A second run over the same dir must read the same two rows.
         assert main([str(tmp_path)]) == 0
         assert json.loads((tmp_path / "benchmark.json").read_text())["n_rows_loaded"] == 2
+
+
+class TestCatchAttribution:
+    def test_first_fired_and_also_fired_per_scenario_arm(self):
+        live = {"tier": "live_check", "name": "outcome", "status": "fail", "detail": "", "gating": False}
+        rows = [
+            make_row(
+                spec_id="s", reward=0.0,
+                tier_evidence={"tier0": {}, "tier1_status": "FAIL", "checks": [
+                    {"tier": "0", "name": "a", "status": "pass", "detail": ""},
+                    {"tier": "1", "name": "policy.rego:5", "status": "fail", "detail": "m1"},
+                    {"tier": "1", "name": "policy.rego:5", "status": "fail", "detail": "m2"},
+                    {"tier": "1", "name": "policy.rego:9", "status": "fail", "detail": "m3"},
+                    live,
+                ]},
+            ),
+            make_row(
+                spec_id="s", reward=0.0,
+                tier_evidence={"tier0": {}, "tier1_status": "FAIL", "checks": [
+                    {"tier": "1", "name": "policy.rego:5", "status": "fail", "detail": "m1"},
+                ]},
+            ),
+            make_row(spec_id="s", reward=0.0, tier_evidence={"tier0": {}, "tier1_status": "FAIL"}),
+            make_row(spec_id="s", reward=0.0, tier_evidence={"tier0": {}, "tier1_status": None, "checks": [live]}),
+            make_row(spec_id="s", reward=1.0, tier_evidence={"tier0": {}, "tier1_status": "PASS", "checks": []}),
+        ]
+        attribution = build_catch_attribution(rows)
+        assert attribution["table"] == [
+            {"scenario": "s", "arm": rows[0]["arm"], "tier": "1", "first_fired": "policy.rego:5",
+             "count": 2, "also_fired": {"1/policy.rego:9": 1}},
+        ]
+        assert attribution["no_checks_failed_trials"] == [{"scenario": "s", "arm": rows[0]["arm"], "count": 1}]
+        assert attribution["unattributed_failed_trials"] == [{"scenario": "s", "arm": rows[0]["arm"], "count": 1}]
