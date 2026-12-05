@@ -606,6 +606,87 @@ def read_budget(jobs_dir: str | Path | None) -> tuple[int | None, int | None]:
     return _int_or_none(data.get("max_iters")), _int_or_none(data.get("max_tokens"))
 
 
+# --- reasoning effort --------------------------------------------------------
+#
+# Claude Code's `--effort` levels, as Harbor's ClaudeCode agent declares them
+# (`CliFlag("reasoning_effort", cli="--effort", ...)`). Must equal the row
+# schema's `effort` enum minus "default"; test_emit_result pins the two.
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+DEFAULT_EFFORT = "default"
+EFFORT_ENV = "CLAUDE_CODE_EFFORT_LEVEL"
+
+# Harbor logs every agent exec as `Running command: <cmd>`; the Claude Code
+# launch is the one carrying `claude --verbose`. Only the text before
+# `--print --` is flags: what follows is the instruction, which may say anything.
+_CLAUDE_LAUNCH_RE = re.compile(r"Running command: .*?\bclaude --verbose (.*?) --print -- ")
+_EFFORT_FLAG_RE = re.compile(r"(?:^|\s)--effort[ =](\S+)")
+
+
+class EffortUndeterminable(ValueError):
+    """The trial's recorded sources disagree on, or carry an unknown, effort."""
+
+
+def read_effort(trial_dir: str | Path) -> str:
+    """The reasoning effort the trial's agent ran at, from what the trial
+    recorded -- never from the operator at emit time.
+
+    The flag is read from ``config.json``'s ``agent.kwargs.reasoning_effort``
+    (what ``--ak`` asked for) and from every Claude Code launch line in
+    ``trial.log`` (what actually ran). Each present source must agree, a launch
+    line without ``--effort`` counting as no flag: Harbor fills ``--effort`` from
+    the HOST's ``CLAUDE_CODE_EFFORT_LEVEL`` without recording it in config.json,
+    and only the launch line catches that. ``agent.env[CLAUDE_CODE_EFFORT_LEVEL]``
+    is honoured by the CLI too; with both set they must be equal, because which
+    one wins is not established. Nothing set reads as "default", the stratum
+    every pre-effort row belongs to. Disagreement raises ``EffortUndeterminable``.
+    """
+    trial_dir = Path(trial_dir)
+    flags: dict[str, str | None] = {}
+    env_effort: str | None = None
+
+    config_path = trial_dir / "config.json"
+    if config_path.is_file():
+        try:
+            config = json.loads(config_path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            raise EffortUndeterminable(f"read_effort: {config_path} unreadable: {exc}") from exc
+        agent = config.get("agent") if isinstance(config, dict) else None
+        if isinstance(agent, dict):
+            kwargs = agent.get("kwargs") or {}
+            if kwargs.get("reasoning_effort") is not None:
+                flags["config.json agent.kwargs.reasoning_effort"] = str(kwargs["reasoning_effort"])
+            env = agent.get("env") or {}
+            if env.get(EFFORT_ENV) is not None:
+                env_effort = str(env[EFFORT_ENV])
+
+    log_path = trial_dir / "trial.log"
+    if log_path.is_file():
+        launches = _CLAUDE_LAUNCH_RE.findall(log_path.read_text(errors="replace"))
+        for i, launch_flags in enumerate(launches):
+            match = _EFFORT_FLAG_RE.search(launch_flags)
+            flags[f"trial.log launch {i + 1} --effort"] = match.group(1) if match else None
+
+    def _describe() -> str:
+        parts = [f"{k}={v!r}" for k, v in sorted(flags.items())]
+        if env_effort is not None:
+            parts.append(f"config.json agent.env.{EFFORT_ENV}={env_effort!r}")
+        return ", ".join(parts)
+
+    if len(set(flags.values())) > 1:
+        raise EffortUndeterminable(f"read_effort: the trial's recorded effort sources disagree: {_describe()}")
+    flag = next(iter(flags.values()), None)
+    if flag is not None and env_effort is not None and flag != env_effort:
+        raise EffortUndeterminable(
+            f"read_effort: --effort and {EFFORT_ENV} are both set and differ: {_describe()}"
+        )
+    effort = flag or env_effort or DEFAULT_EFFORT
+    if effort != DEFAULT_EFFORT and effort not in EFFORT_LEVELS:
+        raise EffortUndeterminable(
+            f"read_effort: effort {effort!r} is not one of {EFFORT_LEVELS} or {DEFAULT_EFFORT!r}"
+        )
+    return effort
+
+
 def _as_number(value: Any) -> float | None:
     """Mirrors ``aws_bench/metrics/run_data.py``'s own ``_as_number`` exactly
     (bool excluded even though ``bool`` is an ``int`` subclass; NaN rejected)
@@ -1164,6 +1245,15 @@ def build_result_record(
         scenario_form = None
         scenario_form_error = str(exc)
 
+    # Same null-plus-error discipline as scenario_form: an effort the trial's
+    # own records disagree on is refused by to_result_row, never defaulted.
+    try:
+        effort: str | None = read_effort(trial_dir)
+        effort_error = None
+    except EffortUndeterminable as exc:
+        effort = None
+        effort_error = str(exc)
+
     tier1_not_verifiable, tier1_not_verifiable_detail = read_tier1_not_verifiable(trial_dir)
     tier_evidence = read_tier_evidence(trial_dir)
     blast_radius, blast_radius_unavailable = read_blast_radius(trial_dir)
@@ -1179,6 +1269,7 @@ def build_result_record(
         "reason": reason,
         "equipping_hash": equipping_hash,
         "scenario_form": scenario_form,
+        "effort": effort,
         "audit": audit,
         "infra": infra,
         # Always attached regardless of validity_class (same reasoning as
@@ -1215,6 +1306,8 @@ def build_result_record(
         record["equipping_hash_error"] = equipping_hash_error
     if scenario_form_error is not None:
         record["scenario_form_error"] = scenario_form_error
+    if effort_error is not None:
+        record["effort_error"] = effort_error
 
     # Multi-step only, attached regardless of validity_class -- an aborted or
     # infra-invalid trial is when "how far did it get" matters most. The
@@ -1304,6 +1397,15 @@ def to_result_row(
             "a published result row requires one; rows of different scenario "
             "forms are never pooled, so it is never defaulted."
         )
+    # A record built before the effort field existed has no "effort" key and is
+    # the default stratum; a present None is a disagreement read_effort refused.
+    effort = record.get("effort", DEFAULT_EFFORT)
+    if effort is None:
+        raise ValueError(
+            "to_result_row: record has no effort "
+            f"({record.get('effort_error', 'unknown reason')}) -- rows at "
+            "different effort are never pooled, so it is never defaulted."
+        )
 
     # The equipping axis is DERIVED, never taken on trust: `harness_for_task`
     # reads the same `task.toml [environment]` channel the equipping hash folds in
@@ -1349,6 +1451,7 @@ def to_result_row(
         "arm": record["arm"],
         "model": model,
         "harness": derived_harness,
+        "effort": effort,
         "validity_class": record["validity_class"],
         "split_group": resolve_split_group(spec_id),
         "tokens_input": tokens_input,

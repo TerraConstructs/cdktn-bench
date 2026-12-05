@@ -10,10 +10,11 @@ pooled. The per-cell measures, the train/holdout stratification and the prereg
 section each one implements: docs/generator.md "tokens-to-green aggregator".
 
 THE POOLING BOUNDARY: rows split by `scenario_form` before the train/holdout
-split and before the (arm, model, harness) cell; a directory holding two or
-more forms gets one section per form and no combined headline, and an
+split and before the (arm, model, harness, effort) cell; a directory holding two
+or more forms gets one section per form and no combined headline, and an
 unlabelled row aborts the run (DECISIONS.md Amendment 36, scenario_form as a
-required, never-pooled row field).
+required, never-pooled row field). A row without `effort` is the "default"
+stratum (Amendment 54, effort as a run dimension).
 
 THE CENSORING CONVENTION: every non-green trial is right-censored at the
 ADMINISTRATIVE budget bound (--max-tokens, else the max observed tokens_total
@@ -27,6 +28,8 @@ actual success rate.
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import math
 import statistics
@@ -62,6 +65,15 @@ SCENARIO_FORMS = (
     "pre-configured-account",
     "pre-configured-account-brownfield",
 )
+
+
+# What a row without an `effort` field ran at: every row emitted before the
+# field existed was produced at the harness default (Amendment 54).
+DEFAULT_EFFORT = "default"
+
+
+def row_effort(row: dict[str, Any]) -> str:
+    return row.get("effort") or DEFAULT_EFFORT
 
 
 # Where load_rows records which file an unlabelled row came from, so the
@@ -251,7 +263,7 @@ def find_row_files(results_dir: Path) -> list[Path]:
         # benchmark.json/metric.json are this script's OWN output — never
         # re-ingest a prior run's output as if it were input rows if
         # --out-dir happens to equal --results-dir (the CLI default).
-        and p.name not in {"benchmark.json", "metric.json"}
+        and p.name not in {"benchmark.json", "metric.json", "effort_frontier.json"}
     )
 
 
@@ -299,20 +311,21 @@ def load_rows(results_dir: Path) -> tuple[list[dict[str, Any]], list[str]]:
 # ---------------------------------------------------------------------------
 
 
-def cell_key(row: dict[str, Any]) -> tuple[str, str, str, str]:
-    """A cell's full identity, scenario_form first.
+def cell_key(row: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    """A cell's full identity, scenario_form first and effort last.
 
     The form leads because it is the coarsest pooling boundary: two rows of
     different forms measure different tasks (and, for multi-step, a different
     metric), so no estimator may see them in one cell. A row without one is
-    refused here rather than pooled.
+    refused here rather than pooled. Effort changes output tokens directly, so
+    rows at different effort never share a cell either; absent means "default".
     """
     if not row.get("scenario_form"):
         raise ScenarioFormMissing(
             "cell_key: row carries no scenario_form -- refusing to pool it "
             "into any cell"
         )
-    return row["scenario_form"], row["arm"], row["model"], row["harness"]
+    return row["scenario_form"], row["arm"], row["model"], row["harness"], row_effort(row)
 
 
 def _order_stats(values: list[float]) -> dict[str, float | int] | None:
@@ -832,12 +845,13 @@ def _cell_report(
     arm: str,
     model: str,
     harness: str,
+    effort: str,
     cell_rows: list[dict[str, Any]],
     *,
     admin_max_tokens: float | None,
     admin_max_iters: float | None,
 ) -> dict[str, Any]:
-    """One (scenario_form, arm, model, harness) cell's stat block, plus a
+    """One (scenario_form, arm, model, harness, effort) cell's stat block, plus a
     per-scenario breakdown.
 
     cell_key() discards scenario identity, which leaves prereg §7's primary
@@ -859,6 +873,7 @@ def _cell_report(
         "arm": arm,
         "model": model,
         "harness": harness,
+        "effort": effort,
         **summary,
     }
 
@@ -866,21 +881,95 @@ def _cell_report(
 def _cells_for(
     rows: list[dict[str, Any]], *, admin_max_tokens: float | None, admin_max_iters: float | None
 ) -> list[dict[str, Any]]:
-    grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+    grouped: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = {}
     for row in rows:
         grouped.setdefault(cell_key(row), []).append(row)
     return [
         _cell_report(
-            scenario_form,
-            arm,
-            model,
-            harness,
+            *key,
             cell_rows,
             admin_max_tokens=admin_max_tokens,
             admin_max_iters=admin_max_iters,
         )
-        for (scenario_form, arm, model, harness), cell_rows in sorted(grouped.items())
+        for key, cell_rows in sorted(grouped.items())
     ]
+
+
+# The three row scopes a frontier point is computed over, mirroring the
+# headline (holdout), train and pooled-reference cell tables.
+FRONTIER_SCOPES = ("holdout", "train", "all")
+
+FRONTIER_CSV_COLUMNS = (
+    "scenario_form",
+    "split_scope",
+    "arm",
+    "model",
+    "harness",
+    "effort",
+    "n_valid",
+    "n_excluded_invalid",
+    "successes",
+    "pass_rate",
+    "wilson_lo",
+    "wilson_hi",
+    "median_tokens_output",
+)
+
+
+def build_effort_frontier(scenario_form: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pass rate against median output tokens per trial, one point per
+    (split scope, arm, model, harness, effort) -- the plot external benchmarks
+    draw across effort levels, as data.
+
+    Both coordinates come from the same valid rows: the pass rate is the
+    Wilson interval over them, and the median is over every valid trial's
+    `tokens_output`, green or not, because that is what a trial costs at this
+    effort. Callers pass one form's rows only.
+    """
+    scoped = {
+        "holdout": [r for r in rows if r.get("split_group") == "holdout"],
+        "train": [r for r in rows if r.get("split_group") == "train"],
+        "all": rows,
+    }
+    points: list[dict[str, Any]] = []
+    for scope in FRONTIER_SCOPES:
+        grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+        for row in scoped[scope]:
+            key = (row["arm"], row["model"], row["harness"], row_effort(row))
+            grouped.setdefault(key, []).append(row)
+        for (arm, model, harness, effort), cell_rows in sorted(grouped.items()):
+            valid = [r for r in cell_rows if r["validity_class"] == "valid"]
+            successes = sum(1 for r in valid if r["reward"] >= GREEN_THRESHOLD)
+            phat, lo, hi = wilson_interval(successes, len(valid))
+            outputs = [float(r["tokens_output"]) for r in valid]
+            points.append(
+                {
+                    "scenario_form": scenario_form,
+                    "split_scope": scope,
+                    "arm": arm,
+                    "model": model,
+                    "harness": harness,
+                    "effort": effort,
+                    "n_valid": len(valid),
+                    "n_excluded_invalid": len(cell_rows) - len(valid),
+                    "successes": successes,
+                    "pass_rate": phat if valid else None,
+                    "wilson_lo": lo,
+                    "wilson_hi": hi,
+                    "median_tokens_output": statistics.median(outputs) if outputs else None,
+                }
+            )
+    return points
+
+
+def render_effort_frontier_csv(report: dict[str, Any]) -> str:
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=FRONTIER_CSV_COLUMNS, lineterminator="\n")
+    writer.writeheader()
+    for form in report["scenario_forms"]:
+        for point in report["by_scenario_form"][form]["effort_frontier"]:
+            writer.writerow({k: "" if point[k] is None else point[k] for k in FRONTIER_CSV_COLUMNS})
+    return buf.getvalue()
 
 
 def _stratified_block(
@@ -963,6 +1052,9 @@ def build_report(
             ),
             "tier_attribution": build_tier_attribution(
                 [r for r in rows if r["scenario_form"] == form]
+            ),
+            "effort_frontier": build_effort_frontier(
+                form, [r for r in rows if r["scenario_form"] == form]
             ),
         }
         for form in forms
@@ -1065,13 +1157,13 @@ def _blast_cell(profile: dict[str, Any]) -> str:
 
 def _render_cell_table(lines: list[str], cells: list[dict[str, Any]]) -> None:
     lines.append(
-        "| Arm | Model | Harness | N valid | Excl. invalid | Success rate "
+        "| Arm | Model | Harness | Effort | N valid | Excl. invalid | Success rate "
         "(Wilson 95% CI) | Tokens-to-green median [IQR] (KM, admin-censored) | "
         "Iterations-to-green median [IQR] | Tokens mean±stddev (uncensored) | "
         "n tier1_not_verifiable | rbw% mean (n) | Escape hatch y/n/na (unk) | "
         "Blast radius mean per source |"
     )
-    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for c in cells:
         sr = c["success_rate"]
         tkm = c["tokens_to_green_km"]
@@ -1104,7 +1196,7 @@ def _render_cell_table(lines: list[str], cells: list[dict[str, Any]]) -> None:
         )
         prof = c["profile"]
         lines.append(
-            f"| {c['arm']} | {c['model']} | {c['harness']} | {c['n_valid']} | "
+            f"| {c['arm']} | {c['model']} | {c['harness']} | {c['effort']} | {c['n_valid']} | "
             f"{c['n_excluded_invalid']} | {success_cell} | {tokens_cell} | "
             f"{iters_cell} | {mean_cell} | {c['n_tier1_not_verifiable']} | "
             f"{_rbw_cell(prof)} | {_escape_cell(prof)} | {_blast_cell(prof)} |"
@@ -1188,6 +1280,35 @@ def _render_form_section(lines: list[str], form: str, block: dict[str, Any]) -> 
     lines.append("")
     _render_attribution(lines, block["tier_attribution"], f"### Per-catch tier-attribution table ({form})")
     lines.append("")
+    _render_effort_frontier(lines, form, block["effort_frontier"])
+    lines.append("")
+
+
+def _render_effort_frontier(lines: list[str], form: str, points: list[dict[str, Any]]) -> None:
+    lines.append(f"### Pass rate vs median output tokens per trial ({form})")
+    lines.append("")
+    lines.append(
+        "One point per (scope, arm, model, harness, effort); also written to "
+        "effort_frontier.csv/.json. The median is over every valid trial, green or not."
+    )
+    lines.append("")
+    lines.append(
+        "| Scope | Arm | Model | Harness | Effort | N valid | Pass rate (Wilson 95% CI) "
+        "| Median output tokens |"
+    )
+    lines.append("|---|---|---|---|---|---|---|---|")
+    for p in points:
+        if p["n_valid"]:
+            rate = (
+                f"{p['successes']}/{p['n_valid']} = {p['pass_rate']*100:.1f}% "
+                f"[{p['wilson_lo']*100:.1f}%, {p['wilson_hi']*100:.1f}%]"
+            )
+        else:
+            rate = "n/a"
+        lines.append(
+            f"| {p['split_scope']} | {p['arm']} | {p['model']} | {p['harness']} | "
+            f"{p['effort']} | {p['n_valid']} | {rate} | {_fmt(p['median_tokens_output'])} |"
+        )
 
 
 def render_markdown(report: dict[str, Any]) -> str:
@@ -1311,10 +1432,17 @@ def main(argv: list[str] | None = None) -> int:
 
     (out_dir / "benchmark.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (out_dir / "benchmark.md").write_text(render_markdown(report), encoding="utf-8")
+    frontier = [
+        p for form in report["scenario_forms"] for p in report["by_scenario_form"][form]["effort_frontier"]
+    ]
+    (out_dir / "effort_frontier.json").write_text(json.dumps(frontier, indent=2) + "\n", encoding="utf-8")
+    (out_dir / "effort_frontier.csv").write_text(render_effort_frontier_csv(report), encoding="utf-8")
 
     print(f"loaded {report['n_rows_loaded']} row(s), rejected {report['n_rows_rejected']}")
     print(f"wrote {out_dir / 'benchmark.json'}")
     print(f"wrote {out_dir / 'benchmark.md'}")
+    print(f"wrote {out_dir / 'effort_frontier.json'}")
+    print(f"wrote {out_dir / 'effort_frontier.csv'}")
     return 0 if not errors else 1
 
 

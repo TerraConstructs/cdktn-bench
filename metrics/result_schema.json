@@ -83,6 +83,18 @@
       ],
       "description": "The equipping axis (prereg \u00a72.2 / build plan Phase 2 item 4, third level added by ROADMAP M2): \"empty\" = bare container, loop only; \"tuned\" = arm-specific MCP servers + skills injected; \"tuned-stale\" = the same material at a pin whose version-specific facts no longer hold, which is M2's H2 (the staleness cost) and is therefore its OWN cell, never pooled with \"tuned\". The value is derived from the task, not passed as a flag: gates/equipping.py::harness_for_task reads the task dir's equipping level and cross-checks it against the task.toml [environment] mcp_servers/skills_dir channel the equipping hash folds in, and refuses a disagreement."
     },
+    "effort": {
+      "type": "string",
+      "enum": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "description": "OPTIONAL, ABSENT reads as \"default\". The Claude Code reasoning effort the trial's agent ran at: one of the CLI's `--effort` levels, or \"default\" when none was set and the CLI chose its own per-model level. Effort moves output tokens directly, so it is a pooling dimension: metrics/tokens_to_green.py puts it in the cell key and rows at different effort are never pooled. Set by scripts/run-bench.sh's --effort (EFFORT), and read back by gates/emit_result.py::read_effort from the trial's own config.json and trial.log launch line, never typed at emit time; sources that disagree refuse the row. Every row emitted before this field existed is the \"default\" stratum. DECISIONS.md Amendment 54, effort as a run dimension."
+    },
     "validity_class": {
       "type": "string",
       "enum": [

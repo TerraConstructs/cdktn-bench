@@ -157,6 +157,12 @@ Options (env var alternatives in parentheses; all optional):
                               provenance only. Default: unset (pilot-set per
                               the build plan — no numeric default is baked
                               in until Phase 3's pilot sets one). (MAX_TOKENS)
+      --effort LEVEL         Claude Code reasoning effort: low, medium, high,
+                              xhigh or max. Maps to `--ak reasoning_effort=LEVEL`
+                              (Harbor passes Claude Code's `--effort LEVEL`).
+                              Default: unset ("default"), which adds nothing to
+                              the argv. Effort is a cell dimension in the
+                              metrics (DECISIONS.md Amendment 54). (EFFORT)
       --no-prebuild          Skip the task-image prebuild below. (CDKTN_PREBUILD=0)
       --dry-run              Print the assembled `uv run cdktn-bench` argv and
                               exit, instead of running it. (AWS_BENCH_DRY_RUN=1)
@@ -213,6 +219,7 @@ PREBUILD="${CDKTN_PREBUILD:-1}"
 # 100 proves wasteful — see CLAUDE.md "Turn budget".
 MAX_ITERS="${MAX_ITERS:-100}"
 MAX_TOKENS="${MAX_TOKENS:-}"
+EFFORT="${EFFORT:-}"
 EXTRA=()
 
 while [ $# -gt 0 ]; do
@@ -230,6 +237,7 @@ while [ $# -gt 0 ]; do
     --yes) YES=1; shift ;;
     --max-iters) MAX_ITERS="$2"; shift 2 ;;
     --max-tokens) MAX_TOKENS="$2"; shift 2 ;;
+    --effort) EFFORT="$2"; shift 2 ;;
     --no-prebuild) PREBUILD=0; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -239,6 +247,38 @@ while [ $# -gt 0 ]; do
 done
 
 : "${JOBS_DIR:=jobs/${MODEL}}"
+
+# Effort is a pooling dimension (DECISIONS.md Amendment 54), so --effort is its
+# only control: gates/emit_result.py::read_effort reads the row's value back from
+# the trial's config.json and launch line, and refuses a row whose sources differ.
+case "$EFFORT" in
+  ""|default) EFFORT="" ;;
+  low|medium|high|xhigh|max) ;;
+  *)
+    echo "error: --effort/EFFORT must be one of low, medium, high, xhigh, max or default (got '$EFFORT')" >&2
+    exit 2
+    ;;
+esac
+# Harbor fills `--effort` from the host's CLAUDE_CODE_EFFORT_LEVEL without
+# recording it in the trial's config.json, so an exported one is refused.
+if [ -n "${CLAUDE_CODE_EFFORT_LEVEL:-}" ]; then
+  echo "error: CLAUDE_CODE_EFFORT_LEVEL is set in this shell; Harbor would apply it to the" \
+       "agent without recording it. Unset it and pass --effort instead." >&2
+  exit 2
+fi
+_prev=""
+for _arg in ${EXTRA[@]+"${EXTRA[@]}"}; do
+  case "$_prev|$_arg" in
+    --ak\|reasoning_effort=*|--agent-kwarg\|reasoning_effort=*|\
+    --ae\|CLAUDE_CODE_EFFORT_LEVEL=*|--agent-env\|CLAUDE_CODE_EFFORT_LEVEL=*|\
+    *\|--ak=reasoning_effort=*|*\|--agent-kwarg=reasoning_effort=*|\
+    *\|--ae=CLAUDE_CODE_EFFORT_LEVEL=*|*\|--agent-env=CLAUDE_CODE_EFFORT_LEVEL=*)
+      echo "error: set effort with --effort, not '$_prev $_arg'" >&2
+      exit 2
+      ;;
+  esac
+  _prev="$_arg"
+done
 
 resolve_claude_token
 
@@ -278,6 +318,9 @@ fi
 # threshold is recorded to budget.json below, which is the value
 # gates/emit_result.py / metrics/tokens_to_green.py actually read.
 [ -n "$MAX_TOKENS" ] && ARGS+=(--ae "CDKTN_BENCH_MAX_TOKENS=$MAX_TOKENS")
+# Unset effort adds nothing, so a default-effort run keeps the argv every
+# pre-effort row was produced with.
+[ -n "$EFFORT" ] && ARGS+=(--ak "reasoning_effort=$EFFORT")
 # Harbor enables Claude Code's auto-backgrounding of slow commands, but it runs
 # the CLI in print mode, where the turn ends when the model stops and every
 # background task is killed with it, so a deploy moved to the background can
@@ -397,6 +440,7 @@ if [ "$DRY_RUN" = "1" ]; then
   printf 'CLAUDE_CODE_OAUTH_TOKEN_SET=%s\n' "$([ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && echo 1 || echo 0)"
   printf 'MAX_ITERS=%s\n' "$MAX_ITERS"
   printf 'MAX_TOKENS=%s\n' "$MAX_TOKENS"
+  printf 'EFFORT=%s\n' "${EFFORT:-default}"
   exit 0
 fi
 

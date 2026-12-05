@@ -455,6 +455,15 @@ rewards without checking `validity_class` cannot silently pool them. Every
 record carries `equipping_hash` (`gates/equipping.py`) so results can never be
 pooled across a different instruction/skill/image equipping.
 
+Every record also carries `effort`, the Claude Code reasoning effort the agent
+ran at (`read_effort`, DECISIONS.md Amendment 54). It comes from the trial's own
+`config.json` (`agent.kwargs.reasoning_effort`, `agent.env.CLAUDE_CODE_EFFORT_LEVEL`)
+and from the `--effort` on each Claude Code launch line in `trial.log`. That
+line is the only record when Harbor filled the flag from the host's
+`CLAUDE_CODE_EFFORT_LEVEL`. With no source set the value is `default`. If the
+sources disagree, the record carries `effort: null` plus `effort_error`, and
+`to_result_row` refuses it, the same as an underivable `scenario_form`.
+
 The hash manifest is, under `HASH_SCHEME_VERSION = 2` (Amendment 47): the
 instruction (or every `steps/<name>/instruction.md`), the discovered
 skill/MCP/plugin files, the resolved image digest, `extra_cfg` (with

@@ -553,3 +553,80 @@ class TestForegroundAgentCommands:
         # be a silent no-op that looks like the fix.
         assert "FORCE_AUTO_BACKGROUND_TASKS" not in argv
         assert "ENABLE_BACKGROUND_TASKS" not in argv
+
+
+class TestEffortWiring:
+    """--effort/EFFORT -> `--ak reasoning_effort=LEVEL`, which Harbor's
+    ClaudeCode agent turns into Claude Code's `--effort LEVEL` (DECISIONS.md
+    Amendment 54, effort as a run dimension). Unset must leave the argv every
+    pre-effort row was produced with untouched."""
+
+    DEFAULT_ARGV = (
+        "uv run cdktn-bench run -a claude-code -m claude-sonnet-5 "
+        "-o jobs/claude-sonnet-5 --ak max_turns=100 "
+        "--ae CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "
+        "--ae BASH_DEFAULT_TIMEOUT_MS=1800000 --ae BASH_MAX_TIMEOUT_MS=3000000"
+    )
+
+    def test_unset_effort_leaves_the_argv_unchanged(self, tmp_path: Path) -> None:
+        proc = run_dry([], env={}, tmp_path=tmp_path)
+
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.splitlines()[0] == self.DEFAULT_ARGV
+        assert "EFFORT=default" in proc.stdout.splitlines()
+
+    def test_explicit_default_is_the_same_argv(self, tmp_path: Path) -> None:
+        proc = run_dry(["--effort", "default"], env={}, tmp_path=tmp_path)
+
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.splitlines()[0] == self.DEFAULT_ARGV
+
+    def test_flag_injects_reasoning_effort(self, tmp_path: Path) -> None:
+        proc = run_dry(["--effort", "high"], env={}, tmp_path=tmp_path)
+
+        assert proc.returncode == 0, proc.stderr
+        argv = proc.stdout.splitlines()[0]
+        assert "--ak reasoning_effort=high" in argv
+        assert "EFFORT=high" in proc.stdout.splitlines()
+
+    def test_env_var_works_and_flag_wins(self, tmp_path: Path) -> None:
+        proc = run_dry([], env={"EFFORT": "low"}, tmp_path=tmp_path)
+        assert "--ak reasoning_effort=low" in proc.stdout
+
+        proc = run_dry(["--effort", "max"], env={"EFFORT": "low"}, tmp_path=tmp_path)
+        assert "--ak reasoning_effort=max" in proc.stdout
+        assert "reasoning_effort=low" not in proc.stdout
+
+    def test_every_level_harbor_declares_is_accepted(self, tmp_path: Path) -> None:
+        from harbor.agents.installed.claude_code import ClaudeCode
+
+        (flag,) = [f for f in ClaudeCode.CLI_FLAGS if f.kwarg == "reasoning_effort"]
+        for level in flag.choices:
+            proc = run_dry(["--effort", level], env={}, tmp_path=tmp_path)
+            assert proc.returncode == 0, proc.stderr
+            assert f"--ak reasoning_effort={level}" in proc.stdout
+
+    def test_unknown_level_is_refused(self, tmp_path: Path) -> None:
+        proc = run_dry(["--effort", "turbo"], env={}, tmp_path=tmp_path)
+
+        assert proc.returncode == 2
+        assert "turbo" in proc.stderr
+        assert proc.stdout == ""
+
+    def test_host_effort_env_var_is_refused(self, tmp_path: Path) -> None:
+        # Harbor's env_fallback would put it on the launch line unrecorded.
+        proc = run_dry([], env={"CLAUDE_CODE_EFFORT_LEVEL": "high"}, tmp_path=tmp_path)
+
+        assert proc.returncode == 2
+        assert "CLAUDE_CODE_EFFORT_LEVEL" in proc.stderr
+
+    def test_passthrough_effort_is_refused(self, tmp_path: Path) -> None:
+        for extra in (
+            ["--", "--ak", "reasoning_effort=low"],
+            ["--agent-kwarg", "reasoning_effort=low"],
+            ["--ae", "CLAUDE_CODE_EFFORT_LEVEL=low"],
+            ["--", "--agent-env=CLAUDE_CODE_EFFORT_LEVEL=low"],
+        ):
+            proc = run_dry(extra, env={}, tmp_path=tmp_path)
+            assert proc.returncode == 2, extra
+            assert "--effort" in proc.stderr

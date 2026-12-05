@@ -26,8 +26,12 @@ from tokens_to_green import (
     SOURCE_LABEL_KEY,
     ScenarioFormMissing,
     Z_95,
+    DEFAULT_EFFORT,
+    FRONTIER_CSV_COLUMNS,
+    build_effort_frontier,
     build_report,
     build_tier_attribution,
+    cell_key,
     find_row_files,
     kaplan_meier,
     km_median_iqr,
@@ -1081,3 +1085,94 @@ class TestProfileColumns:
         )
         assert cell["profile"]["n_rbw_known"] == 1
         assert cell["profile"]["rbw_pct"]["mean"] == 10.0
+
+
+class TestEffortDimension:
+    """Effort is part of the cell key (DECISIONS.md Amendment 54, effort as a
+    run dimension): rows at different effort are never pooled, and a row with
+    no `effort` field is the "default" stratum every pre-effort row belongs to."""
+
+    def test_absent_effort_is_the_default_stratum(self):
+        assert cell_key(make_row())[-1] == DEFAULT_EFFORT
+        assert cell_key(make_row()) == cell_key(make_row(effort="default"))
+
+    def test_rows_at_different_effort_get_their_own_cells(self):
+        rows = [make_row(), make_row(effort="default"), make_row(effort="high", reward=0.0)]
+        report = build_report(rows, [])
+        cells = {c["effort"]: c for c in report["headline_cells"]}
+        assert set(cells) == {"default", "high"}
+        assert cells["default"]["n_valid"] == 2
+        assert cells["default"]["success_rate"]["successes"] == 2
+        assert cells["high"]["n_valid"] == 1
+        assert cells["high"]["success_rate"]["successes"] == 0
+
+    def test_effort_column_in_markdown(self):
+        md = render_markdown(build_report([make_row(effort="max")], []))
+        assert "| Arm | Model | Harness | Effort |" in md
+        assert "| awscdk | claude-sonnet-5 | empty | max |" in md
+
+
+class TestEffortFrontier:
+    """Pass rate (Wilson) against median output tokens per trial, one point
+    per (split scope, arm, model, harness, effort) within a scenario form."""
+
+    def test_points_per_effort_with_wilson_and_median_output(self):
+        rows = [
+            make_row(tokens_output=100),
+            make_row(tokens_output=300, reward=0.0),
+            make_row(tokens_output=200),
+            make_row(effort="low", tokens_output=40),
+            make_row(effort="low", validity_class="invalid-infra", tokens_output=0),
+        ]
+        points = build_effort_frontier("greenfield", rows)
+        by = {(p["split_scope"], p["effort"]): p for p in points}
+        default = by[("all", "default")]
+        assert default["n_valid"] == 3
+        assert default["successes"] == 2
+        assert default["median_tokens_output"] == 200
+        phat, lo, hi = wilson_interval(2, 3)
+        assert (default["pass_rate"], default["wilson_lo"], default["wilson_hi"]) == (phat, lo, hi)
+        low = by[("all", "low")]
+        assert (low["n_valid"], low["n_excluded_invalid"], low["median_tokens_output"]) == (1, 1, 40)
+        assert by[("holdout", "default")]["n_valid"] == 3
+        assert not [p for p in points if p["split_scope"] == "train"]
+
+    def test_cell_with_no_valid_rows_has_no_estimate(self):
+        (point,) = [
+            p
+            for p in build_effort_frontier("greenfield", [make_row(validity_class="invalid-bypass")])
+            if p["split_scope"] == "all"
+        ]
+        assert point["pass_rate"] is None
+        assert point["median_tokens_output"] is None
+
+    def test_frontier_is_per_form_and_never_crosses_forms(self):
+        rows = [make_row(), make_row(scenario_form="multi-step", effort="high")]
+        report = build_report(rows, [])
+        green = report["by_scenario_form"]["greenfield"]["effort_frontier"]
+        multi = report["by_scenario_form"]["multi-step"]["effort_frontier"]
+        assert {p["effort"] for p in green} == {"default"}
+        assert {p["effort"] for p in multi} == {"high"}
+        assert {p["scenario_form"] for p in multi} == {"multi-step"}
+
+    def test_cli_writes_frontier_csv_and_json_and_does_not_reingest_them(self, tmp_path: Path):
+        (tmp_path / "rows.json").write_text(
+            json.dumps([make_row(), make_row(effort="high", tokens_output=900, tokens_total=1000)])
+        )
+        assert main([str(tmp_path)]) == 0
+        frontier = json.loads((tmp_path / "effort_frontier.json").read_text())
+        assert {(p["split_scope"], p["effort"]) for p in frontier} == {
+            ("holdout", "default"),
+            ("holdout", "high"),
+            ("all", "default"),
+            ("all", "high"),
+        }
+        lines = (tmp_path / "effort_frontier.csv").read_text().splitlines()
+        assert lines[0] == ",".join(FRONTIER_CSV_COLUMNS)
+        assert len(lines) == 1 + len(frontier)
+        assert "Pass rate vs median output tokens per trial (greenfield)" in (
+            tmp_path / "benchmark.md"
+        ).read_text()
+        # A second run over the same dir must read the same two rows.
+        assert main([str(tmp_path)]) == 0
+        assert json.loads((tmp_path / "benchmark.json").read_text())["n_rows_loaded"] == 2

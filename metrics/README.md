@@ -68,7 +68,11 @@ output), parses each with the same JSON-object / JSON-array / NDJSON
 tolerance `validate_result.py` uses, and schema-validates every row —
 a row that fails validation is reported and **excluded**, never silently
 pooled. Writes `benchmark.json` + `benchmark.md` to `--out-dir` (default:
-`<results-dir>`).
+`<results-dir>`), plus `effort_frontier.json` + `effort_frontier.csv`: per
+scenario form, one point per (split scope `holdout`/`train`/`all`, arm, model,
+harness, effort) with the Wilson pass rate and the median `tokens_output` over
+every valid trial, green or not. The same points sit in `benchmark.json` under
+`by_scenario_form.<form>.effort_frontier` and render as a table per form.
 
 **Train/holdout stratification (prereg §7.1, 2026-08-06 fix):** every
 row's REQUIRED `split_group` (`train`/`holdout`/`unclassified`,
@@ -86,7 +90,10 @@ both tables rather than silently dropped or guessed into either side.
 
 **SCENARIO-FORM stratification is mechanical and is applied FIRST.** Every row
 carries a REQUIRED `scenario_form`, and `cell_key` is
-`(scenario_form, arm, model, harness)`, so no cell can mix forms. `harness` is
+`(scenario_form, arm, model, harness, effort)`, so no cell can mix forms.
+`effort` is the Claude Code reasoning effort; a row without it is the
+`default` stratum, which every row emitted before the field existed belongs to
+(DECISIONS.md Amendment 54). `harness` is
 also the equipping axis, and it carries the `arm x equipping` factorial's three
 levels — `empty`, `tuned`, `tuned-stale` (DECISIONS.md Amendment 51) — so the
 staleness cell never pools with the tuned one and no parallel field was added.

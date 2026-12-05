@@ -9679,3 +9679,59 @@ Docker and the arm images). It is accepted when an operator has used it once
 ahead of a live battery and the battery's live verdicts agreed with the
 pre-flight on every allowlisted task in it; any disagreement is recorded in
 the doc, and the task leaves the list.
+
+## Amendment 54 — reasoning effort is a run dimension, recorded on every row and in the cell key — DRAFT
+
+**Decision.** Claude Code's reasoning effort becomes a controlled, recorded
+factor. `scripts/run-bench.sh --effort LEVEL` (or `EFFORT=`) passes
+`--ak reasoning_effort=LEVEL`. Harbor's ClaudeCode agent declares that kwarg as
+the CLI's `--effort` flag with choices `low`, `medium`, `high`, `xhigh`, `max`.
+Claude Code 2.1.337's `--help` lists that flag with those five levels, and its
+binary also reads `CLAUDE_CODE_EFFORT_LEVEL` and an `effortLevel` setting. The
+recorded trials ran 2.1.336, one patch release earlier. With no flag, the
+wrapper adds nothing, so the argv is byte-identical to the one every existing
+row was produced with. The result row gains an optional `effort` field
+(`default` or one of the five levels). `gates/emit_result.py::read_effort` fills
+it from the trial's own records: `config.json`'s agent kwargs and env, and the
+`--effort` on each Claude Code launch line in `trial.log`. It is never typed at
+emit time, and sources that disagree refuse the row. `metrics/tokens_to_green.py`
+adds effort to `cell_key` as its last dimension. It also writes, per scenario
+form, the Wilson pass rate against median output tokens per trial for each
+(split scope, arm, model, harness, effort) to `effort_frontier.{json,csv}` and
+to `benchmark.json`.
+
+**Why.** The headline metric is output tokens-to-green, and effort moves output
+tokens directly. A row at `high` pooled with a row at the harness default would
+shift a cell's median, with nothing in the row to show it. External benchmarks
+(KiroBench, CloudOpsBench) report each model and harness at several effort
+levels as pass rate against tokens. That comparison cannot be drawn from rows
+that do not say which effort produced them.
+
+**The existing stratum.** Every row emitted before this amendment ran at the
+CLI default (no `--effort`, no `CLAUDE_CODE_EFFORT_LEVEL`). The archived
+`command.json` argv shows it, and so does every trial `config.json` that
+carries only `max_turns`. Those rows have no `effort` field, and the
+aggregator reads them as `default`. New default-effort rows carry
+`effort: "default"` and pool with them. No `schema_version` bump: the field is
+optional and additive, the same convention Amendment 49 (blast radius as a row
+field) followed.
+
+**Guards.** The wrapper refuses an exported `CLAUDE_CODE_EFFORT_LEVEL`. Harbor
+falls back to the host variable for `--effort` without writing it to
+`config.json`, so the launch line would be the only record. It also refuses
+effort smuggled through `--ak`/`--ae` passthrough. `--effort` is the one
+control.
+
+**Known limits.** `default` means the CLI's own per-model choice, and that can
+change between Claude Code releases. The trial installs the latest CLI unless
+Harbor's agent `version` is set: the arm images carry no `claude` binary, and
+the recorded trials ran 2.1.336. The CLI also clamps effort to any
+`maxEffortLevel` in managed settings or an organization cap, and the launch line
+records only what was requested.
+
+**What promotes this.** One live trial run with `--effort` at a non-default
+level whose emitted row carries that `effort`, read back from its own
+`config.json` and launch line. Until then the field has only been exercised
+offline (`gates/tests/test_emit_result.py::TestReadEffort`,
+`test/test_run_bench_wrapper.py::TestEffortWiring`,
+`metrics/test_tokens_to_green.py::TestEffortDimension`/`TestEffortFrontier`).

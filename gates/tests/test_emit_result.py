@@ -22,6 +22,10 @@ from gates.emit_result import (
     _extract_score_fields,
     _INFRA_SIGNS,
     BROWNFIELD,
+    DEFAULT_EFFORT,
+    EFFORT_ENV,
+    EFFORT_LEVELS,
+    EffortUndeterminable,
     GREENFIELD,
     INVALID_BYPASS,
     INVALID_INFRA,
@@ -35,6 +39,7 @@ from gates.emit_result import (
     classify_infra_failure,
     extract_n_llm_calls,
     read_budget,
+    read_effort,
     read_tier1_not_verifiable,
     derive_scenario_form,
     read_tier_evidence,
@@ -1215,3 +1220,154 @@ class TestScenarioFormDerivation:
             to_result_row(
                 record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
             )
+
+
+_LAUNCH = (
+    "2026-01-01 00:00:00,000 DEBUG    harbor.agents.base:293 — [t] Running command: "
+    'export PATH="$HOME/.local/bin:$PATH"; claude --verbose --output-format=stream-json '
+    "--permission-mode=bypassPermissions {flags}--print -- 'Build it. --effort low' 2>&1\n"
+)
+
+
+class TestReadEffort:
+    """`effort` is read back from what the trial recorded (DECISIONS.md
+    Amendment 54, effort as a run dimension): config.json's agent kwargs/env and
+    the Claude Code launch line in trial.log. Disagreement refuses the row."""
+
+    def _trial(
+        self,
+        tmp_path: Path,
+        *,
+        kwargs: dict | None = None,
+        env: dict | None = None,
+        launch_flags: list[str] | None = None,
+    ) -> Path:
+        d = tmp_path / "trial"
+        shutil.copytree(trial_dir("awscdk", "genuine"), d)
+        if kwargs is not None or env is not None:
+            agent = {"name": "claude-code", "kwargs": kwargs or {}, "env": env or {}}
+            (d / "config.json").write_text(json.dumps({"agent": agent}), encoding="utf-8")
+        if launch_flags is not None:
+            (d / "trial.log").write_text(
+                "".join(_LAUNCH.format(flags=f) for f in launch_flags), encoding="utf-8"
+            )
+        return d
+
+    def test_levels_match_the_schema_enum(self) -> None:
+        schema = json.loads((REPO_ROOT / "metrics" / "result_schema.json").read_text())
+        assert set(schema["properties"]["effort"]["enum"]) == {DEFAULT_EFFORT, *EFFORT_LEVELS}
+        assert "effort" not in schema["required"]
+
+    def test_levels_match_harbors_declared_choices(self) -> None:
+        from harbor.agents.installed.claude_code import ClaudeCode
+
+        (flag,) = [f for f in ClaudeCode.CLI_FLAGS if f.kwarg == "reasoning_effort"]
+        assert flag.cli == "--effort"
+        assert tuple(flag.choices) == EFFORT_LEVELS
+        assert flag.env_fallback == EFFORT_ENV
+
+    def test_no_source_is_default(self, tmp_path: Path) -> None:
+        assert read_effort(self._trial(tmp_path)) == DEFAULT_EFFORT
+
+    def test_default_run_as_harbor_records_it(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, kwargs={"max_turns": 100}, launch_flags=["--max-turns 100 "])
+        assert read_effort(d) == DEFAULT_EFFORT
+
+    def test_kwarg_and_launch_line_agree(self, tmp_path: Path) -> None:
+        d = self._trial(
+            tmp_path,
+            kwargs={"max_turns": 100, "reasoning_effort": "high"},
+            launch_flags=["--max-turns 100 --effort high "],
+        )
+        assert read_effort(d) == "high"
+
+    def test_instruction_text_is_not_read_as_a_flag(self, tmp_path: Path) -> None:
+        # _LAUNCH's instruction itself says "--effort low".
+        d = self._trial(tmp_path, kwargs={}, launch_flags=["--max-turns 100 "])
+        assert read_effort(d) == DEFAULT_EFFORT
+
+    def test_host_env_fallback_is_caught_on_the_launch_line(self, tmp_path: Path) -> None:
+        # Harbor's env_fallback leaves config.json without the kwarg.
+        d = self._trial(tmp_path, kwargs={"max_turns": 100}, launch_flags=["--effort max "])
+        assert read_effort(d) == "max"
+
+    def test_launch_line_alone_is_enough(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, launch_flags=["--effort medium ", "--effort medium "])
+        assert read_effort(d) == "medium"
+
+    def test_steps_that_launched_at_different_effort_are_refused(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, launch_flags=["--effort medium ", ""])
+        with pytest.raises(EffortUndeterminable, match="disagree"):
+            read_effort(d)
+
+    def test_agent_env_var_counts(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, env={EFFORT_ENV: "low"}, launch_flags=[""])
+        assert read_effort(d) == "low"
+
+    def test_flag_and_env_var_that_differ_are_refused(self, tmp_path: Path) -> None:
+        d = self._trial(
+            tmp_path,
+            kwargs={"reasoning_effort": "high"},
+            env={EFFORT_ENV: "low"},
+            launch_flags=["--effort high "],
+        )
+        with pytest.raises(EffortUndeterminable, match="differ"):
+            read_effort(d)
+
+    def test_unknown_level_is_refused(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, kwargs={"reasoning_effort": "turbo"})
+        with pytest.raises(EffortUndeterminable, match="not one of"):
+            read_effort(d)
+
+    def test_row_publishes_the_trials_effort(self, tmp_path: Path, task_dir) -> None:
+        d = self._trial(
+            tmp_path, kwargs={"reasoning_effort": "xhigh"}, launch_flags=["--effort xhigh "]
+        )
+        record = build_result_record(d, "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {})
+        assert record["effort"] == "xhigh"
+        row = to_result_row(
+            record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+        )
+        assert row["effort"] == "xhigh"
+        assert validate_result(row) == []
+
+    def test_default_row_says_default(self, task_dir) -> None:
+        record = build_result_record(
+            trial_dir("awscdk", "genuine"), "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {}
+        )
+        row = to_result_row(
+            record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+        )
+        assert row["effort"] == DEFAULT_EFFORT
+
+    def test_record_from_before_the_field_is_the_default_stratum(self, task_dir) -> None:
+        record = build_result_record(
+            trial_dir("awscdk", "genuine"), "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {}
+        )
+        del record["effort"]
+        row = to_result_row(
+            record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+        )
+        assert row["effort"] == DEFAULT_EFFORT
+
+    def test_conflicting_sources_refuse_the_row(self, tmp_path: Path, task_dir) -> None:
+        d = self._trial(tmp_path, kwargs={"reasoning_effort": "low"}, launch_flags=["--effort max "])
+        record = build_result_record(d, "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {})
+        assert record["effort"] is None
+        assert "disagree" in record["effort_error"]
+        with pytest.raises(ValueError, match="no effort"):
+            to_result_row(
+                record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+            )
+
+    def test_row_without_effort_still_validates(self, task_dir) -> None:
+        record = build_result_record(
+            trial_dir("awscdk", "genuine"), "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {}
+        )
+        row = to_result_row(
+            record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+        )
+        del row["effort"]
+        assert validate_result(row) == []
+        row["effort"] = "turbo"
+        assert validate_result(row) != []
