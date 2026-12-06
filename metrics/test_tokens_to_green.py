@@ -28,6 +28,7 @@ from tokens_to_green import (
     Z_95,
     DEFAULT_EFFORT,
     FRONTIER_CSV_COLUMNS,
+    UNKNOWN_CLI_VERSION,
     build_effort_frontier,
     build_report,
     build_catch_attribution,
@@ -1111,6 +1112,58 @@ class TestEffortDimension:
         md = render_markdown(build_report([make_row(effort="max")], []))
         assert "| Arm | Model | Harness | Effort |" in md
         assert "| awscdk | claude-sonnet-5 | empty | max |" in md
+
+
+class TestCliVersionReporting:
+    """The Claude Code CLI version is reported per cell, never keyed on
+    (DECISIONS.md Amendment 57, the pinned Claude Code CLI): a cell lists the
+    versions its rows ran and is warned about when it mixes them."""
+
+    def test_version_is_not_in_the_cell_key(self):
+        assert cell_key(make_row(cli_version="2.1.337")) == cell_key(make_row())
+
+    def test_cell_lists_its_versions(self):
+        report = build_report([make_row(cli_version="2.1.337"), make_row(cli_version="2.1.337")], [])
+        (cell,) = report["headline_cells"]
+        assert cell["cli_versions"] == ["2.1.337"]
+        assert cell["cli_versions_mixed"] is False
+        assert report["cli_version_warnings"] == []
+
+    def test_row_without_the_field_is_unknown_and_still_loads(self, tmp_path: Path):
+        (tmp_path / "rows.json").write_text(json.dumps([make_row()]))
+        rows, errors = load_rows(tmp_path)
+        assert errors == []
+        (cell,) = build_report(rows, [])["headline_cells"]
+        assert cell["cli_versions"] == [UNKNOWN_CLI_VERSION]
+
+    def test_mixed_cell_is_warned_but_not_split(self):
+        rows = [make_row(cli_version="2.1.337"), make_row(cli_version="2.1.340"), make_row()]
+        report = build_report(rows, [])
+        (cell,) = report["headline_cells"]
+        assert cell["n_valid"] == 3
+        assert cell["cli_versions"] == ["2.1.337", "2.1.340", UNKNOWN_CLI_VERSION]
+        assert cell["cli_versions_mixed"] is True
+        (warning,) = report["cli_version_warnings"]
+        assert "2.1.337, 2.1.340, unknown" in warning
+        md = render_markdown(report)
+        assert "cells mixing Claude Code CLI versions" in md
+        assert "| 2.1.337, 2.1.340, unknown (mixed) |" in md
+
+    def test_cells_are_warned_independently(self):
+        rows = [
+            make_row(cli_version="2.1.337"),
+            make_row(arm="hcl-raw", cli_version="2.1.337"),
+            make_row(arm="hcl-raw", cli_version="2.1.338"),
+        ]
+        (warning,) = build_report(rows, [])["cli_version_warnings"]
+        assert "hcl-raw" in warning
+
+    def test_cli_prints_the_warning(self, tmp_path: Path, capsys):
+        (tmp_path / "rows.json").write_text(
+            json.dumps([make_row(cli_version="2.1.337"), make_row(cli_version="2.1.338")])
+        )
+        assert main([str(tmp_path)]) == 0
+        assert "mixed Claude Code CLI versions" in capsys.readouterr().err
 
 
 class TestEffortFrontier:

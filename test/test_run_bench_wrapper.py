@@ -22,6 +22,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUN_BENCH = REPO_ROOT / "scripts" / "run-bench.sh"
+PINNED_CLI_VERSION = (REPO_ROOT / "scripts" / "claude-code.version").read_text().strip()
 
 
 def run_dry(
@@ -297,7 +298,6 @@ class TestBudgetWiring:
 
         assert proc.returncode == 0, proc.stderr
         assert "MAX_ITERS=0" in proc.stdout
-        assert "--ak" not in proc.stdout
         assert "max_turns" not in proc.stdout
 
     def test_max_iters_injected_before_user_override_so_user_wins(
@@ -528,6 +528,7 @@ class TestExecTarget:
         assert argv == (
             "uv run cdktn-bench run -a claude-code -m claude-sonnet-5 "
             "-o jobs/claude-sonnet-5 -k 2 --yes --ak max_turns=100 "
+            f"--ak version={PINNED_CLI_VERSION} "
             "--ae CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "
             "--ae BASH_DEFAULT_TIMEOUT_MS=1800000 --ae BASH_MAX_TIMEOUT_MS=3000000"
         ), argv
@@ -564,6 +565,7 @@ class TestEffortWiring:
     DEFAULT_ARGV = (
         "uv run cdktn-bench run -a claude-code -m claude-sonnet-5 "
         "-o jobs/claude-sonnet-5 --ak max_turns=100 "
+        f"--ak version={PINNED_CLI_VERSION} "
         "--ae CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "
         "--ae BASH_DEFAULT_TIMEOUT_MS=1800000 --ae BASH_MAX_TIMEOUT_MS=3000000"
     )
@@ -630,3 +632,65 @@ class TestEffortWiring:
             proc = run_dry(extra, env={}, tmp_path=tmp_path)
             assert proc.returncode == 2, extra
             assert "--effort" in proc.stderr
+
+
+class TestClaudeCodeVersionPin:
+    """The Claude Code CLI is pinned by default (DECISIONS.md Amendment 57):
+    `--ak version=<pin>` from scripts/claude-code.version, overridable only by
+    --claude-code-version / CDKTN_CLAUDE_CODE_VERSION, never by passthrough."""
+
+    def test_pin_file_is_the_default(self, tmp_path: Path) -> None:
+        proc = run_dry([], env={}, tmp_path=tmp_path)
+
+        assert proc.returncode == 0, proc.stderr
+        assert f"--ak version={PINNED_CLI_VERSION}" in proc.stdout.splitlines()[0]
+        assert f"CLAUDE_CODE_VERSION={PINNED_CLI_VERSION}" in proc.stdout.splitlines()
+
+    def test_pin_is_the_one_npm_release_checked_in(self) -> None:
+        assert PINNED_CLI_VERSION == "2.1.337"
+
+    def test_flag_and_env_override_and_flag_wins(self, tmp_path: Path) -> None:
+        proc = run_dry([], env={"CDKTN_CLAUDE_CODE_VERSION": "2.1.300"}, tmp_path=tmp_path)
+        assert "--ak version=2.1.300" in proc.stdout
+        assert f"version={PINNED_CLI_VERSION}" not in proc.stdout
+
+        proc = run_dry(
+            ["--claude-code-version", "2.1.320"],
+            env={"CDKTN_CLAUDE_CODE_VERSION": "2.1.300"},
+            tmp_path=tmp_path,
+        )
+        assert "--ak version=2.1.320" in proc.stdout
+        assert "version=2.1.300" not in proc.stdout
+
+    def test_non_release_is_refused(self, tmp_path: Path) -> None:
+        for bad in ("latest", "stable", "2.1", "2.1.337 ", "2.1.x", "v2.1.337"):
+            proc = run_dry(["--claude-code-version", bad], env={}, tmp_path=tmp_path)
+            assert proc.returncode == 2, bad
+            assert "exact X.Y.Z" in proc.stderr
+            assert proc.stdout == ""
+
+    def test_passthrough_version_is_refused(self, tmp_path: Path) -> None:
+        for extra in (
+            ["--", "--ak", "version=2.1.1"],
+            ["--agent-kwarg", "version=2.1.1"],
+            ["--", "--ak=version=2.1.1"],
+            ["--agent-kwarg=version=2.1.1"],
+        ):
+            proc = run_dry(extra, env={}, tmp_path=tmp_path)
+            assert proc.returncode == 2, extra
+            assert "--claude-code-version" in proc.stderr
+
+    def test_other_agents_get_no_version(self, tmp_path: Path) -> None:
+        proc = run_dry(["-a", "oracle"], env={}, tmp_path=tmp_path)
+
+        assert proc.returncode == 0, proc.stderr
+        assert "version=" not in proc.stdout.splitlines()[0]
+
+    def test_harbor_turns_the_kwarg_into_the_install(self) -> None:
+        import inspect
+
+        from harbor.agents.installed.claude_code import ClaudeCode
+
+        source = inspect.getsource(ClaudeCode.install)
+        assert "@anthropic-ai/claude-code{'@' + self._version" in source
+        assert "install.sh | bash -s --{version_flag}" in source

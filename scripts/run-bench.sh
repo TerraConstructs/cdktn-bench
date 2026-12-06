@@ -103,6 +103,10 @@
 #      is skipped entirely on the dry-run path, same as every other real-run
 #      side effect this script has).
 #
+#   5. Pins the Claude Code CLI the trial installs: `--ak version=<pin>`, the
+#      pin read from scripts/claude-code.version unless --claude-code-version /
+#      CDKTN_CLAUDE_CODE_VERSION overrides it (DECISIONS.md Amendment 57).
+#
 # This script makes a real (billed) Claude Code call and, via cdktn-bench,
 # expects a real AWS account for the scenario side — it does not run
 # anything on its own. See mk/rails.mk's `run-smoke` target for the intended
@@ -163,6 +167,13 @@ Options (env var alternatives in parentheses; all optional):
                               Default: unset ("default"), which adds nothing to
                               the argv. Effort is a cell dimension in the
                               metrics (DECISIONS.md Amendment 54). (EFFORT)
+      --claude-code-version X.Y.Z
+                             Claude Code CLI version the trial installs. Maps
+                              to `--ak version=X.Y.Z` (Harbor installs exactly
+                              that release). Default: the pin in
+                              scripts/claude-code.version. Applied only with
+                              the claude-code agent (DECISIONS.md Amendment
+                              57). (CDKTN_CLAUDE_CODE_VERSION)
       --no-prebuild          Skip the task-image prebuild below. (CDKTN_PREBUILD=0)
       --dry-run              Print the assembled `uv run cdktn-bench` argv and
                               exit, instead of running it. (AWS_BENCH_DRY_RUN=1)
@@ -220,6 +231,7 @@ PREBUILD="${CDKTN_PREBUILD:-1}"
 MAX_ITERS="${MAX_ITERS:-100}"
 MAX_TOKENS="${MAX_TOKENS:-}"
 EFFORT="${EFFORT:-}"
+CLAUDE_CODE_VERSION="${CDKTN_CLAUDE_CODE_VERSION:-}"
 EXTRA=()
 
 while [ $# -gt 0 ]; do
@@ -238,6 +250,7 @@ while [ $# -gt 0 ]; do
     --max-iters) MAX_ITERS="$2"; shift 2 ;;
     --max-tokens) MAX_TOKENS="$2"; shift 2 ;;
     --effort) EFFORT="$2"; shift 2 ;;
+    --claude-code-version) CLAUDE_CODE_VERSION="$2"; shift 2 ;;
     --no-prebuild) PREBUILD=0; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -274,6 +287,28 @@ for _arg in ${EXTRA[@]+"${EXTRA[@]}"}; do
     *\|--ak=reasoning_effort=*|*\|--agent-kwarg=reasoning_effort=*|\
     *\|--ae=CLAUDE_CODE_EFFORT_LEVEL=*|*\|--agent-env=CLAUDE_CODE_EFFORT_LEVEL=*)
       echo "error: set effort with --effort, not '$_prev $_arg'" >&2
+      exit 2
+      ;;
+  esac
+  _prev="$_arg"
+done
+
+# Without a version Harbor installs whatever Claude Code release is latest at
+# trial time, so the agent under test would drift between batteries. The pin
+# file is the single source; gates/emit_result.py::read_cli_version reads back
+# what actually ran and refuses a row where that differs from the request.
+if [ -z "$CLAUDE_CODE_VERSION" ]; then
+  CLAUDE_CODE_VERSION="$(tr -d '[:space:]' < "$REPO_ROOT/scripts/claude-code.version")"
+fi
+if ! [[ "$CLAUDE_CODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "error: Claude Code version must be an exact X.Y.Z release (got '$CLAUDE_CODE_VERSION')" >&2
+  exit 2
+fi
+_prev=""
+for _arg in ${EXTRA[@]+"${EXTRA[@]}"}; do
+  case "$_prev|$_arg" in
+    --ak\|version=*|--agent-kwarg\|version=*|*\|--ak=version=*|*\|--agent-kwarg=version=*)
+      echo "error: set the Claude Code version with --claude-code-version, not '$_prev $_arg'" >&2
       exit 2
       ;;
   esac
@@ -321,6 +356,8 @@ fi
 # Unset effort adds nothing, so a default-effort run keeps the argv every
 # pre-effort row was produced with.
 [ -n "$EFFORT" ] && ARGS+=(--ak "reasoning_effort=$EFFORT")
+# `version` is the agent's own release, so another agent must not receive it.
+[ "$AGENT" = "claude-code" ] && ARGS+=(--ak "version=$CLAUDE_CODE_VERSION")
 # Harbor enables Claude Code's auto-backgrounding of slow commands, but it runs
 # the CLI in print mode, where the turn ends when the model stops and every
 # background task is killed with it, so a deploy moved to the background can
@@ -441,6 +478,7 @@ if [ "$DRY_RUN" = "1" ]; then
   printf 'MAX_ITERS=%s\n' "$MAX_ITERS"
   printf 'MAX_TOKENS=%s\n' "$MAX_TOKENS"
   printf 'EFFORT=%s\n' "${EFFORT:-default}"
+  printf 'CLAUDE_CODE_VERSION=%s\n' "$CLAUDE_CODE_VERSION"
   exit 0
 fi
 

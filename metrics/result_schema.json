@@ -95,6 +95,16 @@
       ],
       "description": "OPTIONAL, ABSENT reads as \"default\". The Claude Code reasoning effort the trial's agent ran at: one of the CLI's `--effort` levels, or \"default\" when none was set and the CLI chose its own per-model level. Effort moves output tokens directly, so it is a pooling dimension: metrics/tokens_to_green.py puts it in the cell key and rows at different effort are never pooled. Set by scripts/run-bench.sh's --effort (EFFORT), and read back by gates/emit_result.py::read_effort from the trial's own config.json and trial.log launch line, never typed at emit time; sources that disagree refuse the row. Every row emitted before this field existed is the \"default\" stratum. DECISIONS.md Amendment 54, effort as a run dimension."
     },
+    "cli_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][^\\s]+)?$",
+      "description": "OPTIONAL, ABSENT means unknown. The Claude Code CLI version the trial's agent actually ran, read by gates/emit_result.py::read_cli_version from the trial's own trajectory.json agent.version and claude-code.txt init events (result.json agent_info.version only for an unpinned trial), never typed at emit time. A trial whose records name two versions, or a version other than `cli_version_requested`, is refused rather than emitted. Not a cell-key dimension: metrics/tokens_to_green.py reports each cell's set of CLI versions and warns when a cell mixes them. DECISIONS.md Amendment 57, the pinned Claude Code CLI."
+    },
+    "cli_version_requested": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][^\\s]+)?$",
+      "description": "OPTIONAL, ABSENT means the trial did not pin the CLI and Harbor installed the release that was latest at trial time. The version scripts/run-bench.sh asked Harbor to install (`--ak version=`), read from the trial's config.json agent.kwargs.version. When present together with `cli_version` the two are equal; emit_result refuses the row otherwise. DECISIONS.md Amendment 57."
+    },
     "validity_class": {
       "type": "string",
       "enum": [

@@ -93,7 +93,11 @@ carries a REQUIRED `scenario_form`, and `cell_key` is
 `(scenario_form, arm, model, harness, effort)`, so no cell can mix forms.
 `effort` is the Claude Code reasoning effort; a row without it is the
 `default` stratum, which every row emitted before the field existed belongs to
-(DECISIONS.md Amendment 54). `harness` is
+(DECISIONS.md Amendment 54). The Claude Code CLI version is NOT in the key:
+each cell reports `cli_versions`, the set its rows ran (`unknown` for a row
+without `cli_version`, which every row emitted before the field existed is), and
+a cell holding more than one is listed in `cli_version_warnings`, flagged in the
+table and printed to stderr (DECISIONS.md Amendment 57). `harness` is
 also the equipping axis, and it carries the `arm x equipping` factorial's three
 levels — `empty`, `tuned`, `tuned-stale` (DECISIONS.md Amendment 51) — so the
 staleness cell never pools with the tuned one and no parallel field was added.

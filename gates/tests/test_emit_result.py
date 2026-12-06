@@ -22,6 +22,7 @@ from gates.emit_result import (
     _extract_score_fields,
     _INFRA_SIGNS,
     BROWNFIELD,
+    CliVersionUndeterminable,
     DEFAULT_EFFORT,
     EFFORT_ENV,
     EFFORT_LEVELS,
@@ -39,6 +40,7 @@ from gates.emit_result import (
     classify_infra_failure,
     extract_n_llm_calls,
     read_budget,
+    read_cli_version,
     read_effort,
     read_tier1_not_verifiable,
     derive_scenario_form,
@@ -1391,4 +1393,175 @@ class TestReadEffort:
         del row["effort"]
         assert validate_result(row) == []
         row["effort"] = "turbo"
+        assert validate_result(row) != []
+
+
+class TestReadCliVersion:
+    """`cli_version` is the Claude Code release the trial's agent ran, read from
+    the trial's own trajectory and stream transcript (DECISIONS.md Amendment 57,
+    the pinned Claude Code CLI). Two versions, or one other than the requested
+    pin, refuse the row."""
+
+    def _trial(
+        self,
+        tmp_path: Path,
+        *,
+        requested: str | None = None,
+        trajectory: str | None = "test-fixture",
+        inits: list[str] | None = None,
+        agent_info: str | None = None,
+        steps: list[str] | None = None,
+    ) -> Path:
+        d = tmp_path / "trial"
+        shutil.copytree(trial_dir("awscdk", "genuine"), d)
+        kwargs = {"max_turns": 100}
+        if requested is not None:
+            kwargs["version"] = requested
+        (d / "config.json").write_text(
+            json.dumps({"agent": {"name": "claude-code", "kwargs": kwargs, "env": {}}}),
+            encoding="utf-8",
+        )
+        traj_path = d / "agent" / "trajectory.json"
+        traj = json.loads(traj_path.read_text())
+        traj["agent"]["version"] = trajectory
+        traj_path.write_text(json.dumps(traj), encoding="utf-8")
+        if inits is not None:
+            (d / "agent" / "claude-code.txt").write_text(
+                "".join(
+                    json.dumps({"type": "system", "subtype": "init", "claude_code_version": v}) + "\n"
+                    for v in inits
+                ),
+                encoding="utf-8",
+            )
+        if agent_info is not None:
+            result = json.loads((d / "result.json").read_text())
+            result["agent_info"] = {"name": "claude-code", "version": agent_info}
+            (d / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        if steps is not None:
+            agent = d / "agent"
+            for i, version in enumerate(steps, start=1):
+                step_agent = d / "steps" / f"0{i}-step" / "agent"
+                shutil.copytree(agent, step_agent)
+                (step_agent / "claude-code.txt").write_text(
+                    json.dumps({"type": "system", "subtype": "init", "claude_code_version": version}) + "\n",
+                    encoding="utf-8",
+                )
+                st = json.loads((step_agent / "trajectory.json").read_text())
+                st["agent"]["version"] = version
+                (step_agent / "trajectory.json").write_text(json.dumps(st), encoding="utf-8")
+            shutil.rmtree(agent)
+        return d
+
+    def test_pin_file_is_an_exact_release_on_the_schema_pattern(self) -> None:
+        import re
+
+        pin = (REPO_ROOT / "scripts" / "claude-code.version").read_text().strip()
+        schema = json.loads((REPO_ROOT / "metrics" / "result_schema.json").read_text())
+        assert re.fullmatch(r"\d+\.\d+\.\d+", pin)
+        assert re.match(schema["properties"]["cli_version"]["pattern"], pin)
+        assert "cli_version" not in schema["required"]
+        assert "cli_version_requested" not in schema["required"]
+
+    def test_harbor_installs_the_version_kwarg(self) -> None:
+        import inspect
+
+        from harbor.agents.installed.base import BaseInstalledAgent
+        from harbor.agents.installed.claude_code import ClaudeCode
+
+        assert "version" in inspect.signature(BaseInstalledAgent.__init__).parameters
+        source = inspect.getsource(ClaudeCode.install)
+        assert "@anthropic-ai/claude-code" in source and "self._version" in source
+
+    def test_fixture_placeholder_is_no_version(self, tmp_path: Path) -> None:
+        assert read_cli_version(self._trial(tmp_path)) == (None, None)
+
+    def test_harbor_unknown_is_no_version(self, tmp_path: Path) -> None:
+        assert read_cli_version(self._trial(tmp_path, trajectory="unknown")) == (None, None)
+
+    def test_unpinned_trial_reads_the_trajectory(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, trajectory="2.1.336", inits=["2.1.336"], agent_info="2.1.336")
+        assert read_cli_version(d) == ("2.1.336", None)
+
+    def test_transcript_alone_is_enough(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, trajectory=None, inits=["2.1.337"], requested="2.1.337")
+        assert read_cli_version(d) == ("2.1.337", "2.1.337")
+
+    def test_pinned_trial_that_ran_the_pin(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, requested="2.1.337", trajectory="2.1.337", inits=["2.1.337"])
+        assert read_cli_version(d) == ("2.1.337", "2.1.337")
+
+    def test_pinned_agent_info_is_not_evidence(self, tmp_path: Path) -> None:
+        # With `version` set Harbor copies the request into agent_info.
+        d = self._trial(tmp_path, requested="2.1.337", trajectory=None, agent_info="2.1.337")
+        assert read_cli_version(d) == (None, "2.1.337")
+
+    def test_unpinned_agent_info_is_evidence(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, trajectory=None, agent_info="2.1.300")
+        assert read_cli_version(d) == ("2.1.300", None)
+
+    def test_another_agents_release_is_not_a_cli_version(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, trajectory=None)
+        result = json.loads((d / "result.json").read_text())
+        result["agent_info"] = {"name": "oracle", "version": "1.0.0"}
+        (d / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        assert read_cli_version(d) == (None, None)
+
+    def test_ran_other_than_requested_is_refused(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, requested="2.1.337", trajectory="2.1.338", inits=["2.1.338"])
+        with pytest.raises(CliVersionUndeterminable, match="requested CLI version '2.1.337'"):
+            read_cli_version(d)
+
+    def test_two_versions_in_one_trial_are_refused(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, trajectory="2.1.337", inits=["2.1.337", "2.1.338"])
+        with pytest.raises(CliVersionUndeterminable, match="more than one"):
+            read_cli_version(d)
+
+    def test_multi_step_reads_every_step(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, requested="2.1.337", steps=["2.1.337", "2.1.337"])
+        assert read_cli_version(d) == ("2.1.337", "2.1.337")
+
+    def test_multi_step_with_a_step_on_another_version_is_refused(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, steps=["2.1.337", "2.1.340"])
+        with pytest.raises(CliVersionUndeterminable, match="steps/02-step/agent"):
+            read_cli_version(d)
+
+    def test_row_carries_ran_and_requested(self, tmp_path: Path, task_dir) -> None:
+        d = self._trial(tmp_path, requested="2.1.337", trajectory="2.1.337", inits=["2.1.337"])
+        record = build_result_record(d, "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {})
+        row = to_result_row(
+            record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+        )
+        assert (row["cli_version"], row["cli_version_requested"]) == ("2.1.337", "2.1.337")
+        assert validate_result(row) == []
+
+    def test_mismatch_is_on_the_record_and_refuses_the_row(self, tmp_path: Path, task_dir) -> None:
+        d = self._trial(tmp_path, requested="2.1.337", trajectory="2.1.338")
+        record = build_result_record(d, "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {})
+        assert record["cli_version"] is None
+        assert "'2.1.338'" in record["cli_version_error"]
+        with pytest.raises(ValueError, match="requested CLI version"):
+            to_result_row(
+                record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+            )
+
+    def test_record_from_before_the_field_still_emits(self, task_dir) -> None:
+        record = build_result_record(
+            trial_dir("awscdk", "genuine"), "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {}
+        )
+        for key in ("cli_version", "cli_version_requested"):
+            del record[key]
+        row = to_result_row(
+            record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+        )
+        assert "cli_version" not in row and "cli_version_requested" not in row
+        assert validate_result(row) == []
+
+    def test_schema_rejects_a_non_release(self, task_dir) -> None:
+        record = build_result_record(
+            trial_dir("awscdk", "genuine"), "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {}
+        )
+        row = to_result_row(
+            record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture"
+        )
+        row["cli_version"] = "latest"
         assert validate_result(row) != []

@@ -9850,3 +9850,92 @@ three `neighbours` entries plus an `outcome` entry equal to
 `neighbours-result.json`. The reset must leave the shard uncontaminated after
 deleting the three out-of-band resources. Until then the tier has been
 exercised against a fake AWS layer and the emulator pre-flight only.
+
+## Amendment 57 — the Claude Code CLI is pinned, and every row records the release its agent ran — DRAFT
+
+**Decision.** The Claude Code CLI under test becomes a controlled, recorded
+factor. `scripts/claude-code.version` holds the one pinned release, `2.1.337`
+(present on the npm registry as `@anthropic-ai/claude-code@2.1.337`).
+`scripts/run-bench.sh` reads it and passes `--ak version=2.1.337` whenever the
+agent is `claude-code`. Harbor's installed-agent base takes `version` as a
+constructor argument, and `ClaudeCode.install` turns it into
+`npm install -g @anthropic-ai/claude-code@2.1.337` on Alpine or
+`install.sh | bash -s -- 2.1.337` elsewhere. The arm images are Debian, so they
+take the second path. `--claude-code-version X.Y.Z` (or
+`CDKTN_CLAUDE_CODE_VERSION`) overrides the pin, and only an exact release number
+is accepted. The result row gains two optional fields. `cli_version` is the
+release the agent ran. `cli_version_requested` is the release the wrapper asked
+for. `gates/emit_result.py::read_cli_version` fills both from the trial's own
+records, never at emit time. What ran comes from each agent dir's
+`trajectory.json` `agent.version` and from every `system`/`init` event's
+`claude_code_version` in `claude-code.txt`. The request comes from
+`config.json` `agent.kwargs.version`. `metrics/tokens_to_green.py` does not key
+cells on the version. Each cell reports the set of versions its rows ran, and
+a cell holding more than one is warned about in `benchmark.json`
+(`cli_version_warnings`), in the table and on stderr.
+
+**Why.** The arm images contain no `claude` binary. Without `version`, Harbor
+installs whatever release is latest when the trial starts, so the agent under
+test changed between batteries with nothing on the row to say so. A CLI release
+can change the system prompt, the tools, the default effort per model and the
+token accounting, and the headline metric is tokens-to-green. The version stays
+out of the cell key because keying on it would split every cell at each patch
+release. Reporting the set per cell makes a mixed cell visible without
+fragmenting it.
+
+**Disagreement refuses the row**, following effort (Amendment 54, effort as a
+run dimension). A trial whose records name two releases, or a release other
+than the requested one, gets `cli_version: null` plus `cli_version_error`
+naming every source, and `to_result_row` refuses it. A trial that requested a
+pin but recorded no version (its agent never started) emits without
+`cli_version`, and the aggregator counts it as `unknown`.
+`result.json` `agent_info.version` counts as evidence only for an unpinned
+trial. With `version` set, Harbor copies the request there and skips asking the
+binary, so it is no record of what ran. Only sources that name the
+`claude-code` agent count, which keeps the oracle's own `1.0.0` off the row.
+
+**The existing stratum.** Every row emitted before this amendment ran whatever
+release was latest at trial time, and no row carries the field, so the
+aggregator reports those rows as `unknown`. The release is recoverable from the
+trial dirs. Of the 112 agent trial dirs archived under `jobs/` in the main
+checkout, 90 record a release in their trajectory or transcript: 16 releases
+from 2.1.223 to 2.1.336, the most common being 2.1.247 (18 trials) and 2.1.266
+(12). 22 record none. Re-emitting a row from its trial dir with the current
+`gates/emit_result.py` fills `cli_version` and leaves `cli_version_requested`
+absent. Old and new rows still pool within a cell. A cell that holds both is
+warned about rather than split. No `schema_version` bump: both fields are
+optional and additive, the same convention Amendment 54 followed.
+
+**Guards.** The pin file is the single source: the wrapper reads it, and
+`test/test_run_bench_wrapper.py::TestClaudeCodeVersionPin` reads it too and pins
+its value. The wrapper refuses a version smuggled through passthrough
+(`--ak version=`, `--agent-kwarg version=`, and their `=` forms), exactly as it
+refuses passthrough effort. It also refuses `latest`, `stable` or any other
+non-release value, and it does not pass `version` to a non-Claude agent, which
+would read it as its own release. Harbor launches the CLI with
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, which Claude Code documents as
+disabling the auto-updater. A multi-step trial launches the CLI once per step,
+and the emitter reads every launch's `init` event, so a step that ran another
+release is refused either way.
+
+**Known limits.**
+
+- The npm registry has `2.1.337`. Whether the native installer that the Debian
+  arm images use serves that release has not been checked offline. If it does
+  not, `install.sh` fails and Harbor's install step fails the trial; it cannot
+  silently install another release.
+- The pin is not folded into the equipping hash, so the hash alone does not
+  separate releases. The row's `cli_version` and the aggregator's per-cell set
+  are the only record.
+- Changing the pin is a harness change: the new pin's rows pool with the old
+  pin's rows and the cell is warned about, but nothing refuses that pooling.
+- A trial that recorded no version is `unknown` on the row even when it
+  requested the pin.
+
+**What promotes this.** One live trial with the default pin whose emitted row
+carries `cli_version: "2.1.337"` and `cli_version_requested: "2.1.337"`, read
+back from its own trajectory, transcript and `config.json`. Until then the pin
+has only been exercised offline
+(`test/test_run_bench_wrapper.py::TestClaudeCodeVersionPin`,
+`gates/tests/test_emit_result.py::TestReadCliVersion`,
+`metrics/test_tokens_to_green.py::TestCliVersionReporting`).

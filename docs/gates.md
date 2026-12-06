@@ -464,6 +464,18 @@ line is the only record when Harbor filled the flag from the host's
 sources disagree, the record carries `effort: null` plus `effort_error`, and
 `to_result_row` refuses it, the same as an underivable `scenario_form`.
 
+Every record also carries `cli_version`, the Claude Code CLI release the agent
+ran, and `cli_version_requested`, the release `scripts/run-bench.sh` pinned with
+`--ak version=` (`read_cli_version`, DECISIONS.md Amendment 57). What ran comes
+from each agent dir's `trajectory.json` `agent.version` and the
+`claude_code_version` of every `system`/`init` event in `claude-code.txt`;
+`result.json` `agent_info.version` counts only for an unpinned trial, because
+with `version` set Harbor copies the request there instead of asking the binary.
+The request comes from `config.json` `agent.kwargs.version`. Two versions in one
+trial, or a version other than the request, put `cli_version_error` on the
+record and `to_result_row` refuses it. A trial with no recorded version emits
+without `cli_version`.
+
 The hash manifest is, under `HASH_SCHEME_VERSION = 2` (Amendment 47): the
 instruction (or every `steps/<name>/instruction.md`), the discovered
 skill/MCP/plugin files, the resolved image digest, `extra_cfg` (with

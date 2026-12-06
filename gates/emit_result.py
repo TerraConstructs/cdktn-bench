@@ -696,6 +696,100 @@ def read_effort(trial_dir: str | Path) -> str:
     return effort
 
 
+# --- Claude Code CLI version -------------------------------------------------
+#
+# A value that is not a release number is no record: Harbor's converter writes
+# "unknown" when the session carried no version.
+_CLI_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+]\S+)?$")
+# Another agent's own release (the oracle reports one) is not a CLI version.
+CLAUDE_CODE_AGENT = "claude-code"
+
+
+class CliVersionUndeterminable(ValueError):
+    """The trial ran more than one CLI version, or not the one it requested."""
+
+
+def _agent_dirs(trial_dir: Path) -> list[tuple[str, Path]]:
+    if (trial_dir / "agent").is_dir():
+        return [("agent", trial_dir / "agent")]
+    return [(f"steps/{n}/agent", trial_dir / "steps" / n / "agent") for n in resolve_step_names(trial_dir)]
+
+
+def _json_or_none(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def read_cli_version(trial_dir: str | Path) -> tuple[str | None, str | None]:
+    """``(ran, requested)``: the Claude Code CLI version the trial's agent ran,
+    and the one ``--ak version=`` asked Harbor to install.
+
+    What ran is read from every agent dir (``agent/`` or each
+    ``steps/<name>/agent/``): ``trajectory.json``'s ``agent.version``, which
+    Harbor takes from the session log, and each ``claude_code_version`` on a
+    ``system``/``init`` event of ``claude-code.txt``. ``result.json``'s
+    ``agent_info.version`` counts only for an unpinned trial: with ``version``
+    set Harbor copies the request there instead of asking the binary. Only
+    sources naming the claude-code agent count. The requested value is
+    ``config.json``'s ``agent.kwargs.version``.
+
+    More than one version observed, or one that differs from the request,
+    raises ``CliVersionUndeterminable``. Nothing observed returns ``None`` for
+    ``ran``: a trial whose agent never started has no version to report.
+    """
+    trial_dir = Path(trial_dir)
+    config = _json_or_none(trial_dir / "config.json")
+    agent_cfg = config.get("agent") if isinstance(config, dict) else None
+    kwargs = (agent_cfg.get("kwargs") or {}) if isinstance(agent_cfg, dict) else {}
+    requested = str(kwargs["version"]) if kwargs.get("version") is not None else None
+
+    seen: dict[str, str] = {}
+
+    def _note(source: str, value: Any) -> None:
+        if isinstance(value, str) and _CLI_VERSION_RE.match(value):
+            seen[source] = value
+
+    for label, agent_dir in _agent_dirs(trial_dir):
+        trajectory = _json_or_none(agent_dir / "trajectory.json")
+        traj_agent = trajectory.get("agent") if isinstance(trajectory, dict) else None
+        if isinstance(traj_agent, dict) and traj_agent.get("name") == CLAUDE_CODE_AGENT:
+            _note(f"{label}/trajectory.json agent.version", traj_agent.get("version"))
+        transcript = agent_dir / TRANSCRIPT_NAME
+        if transcript.is_file():
+            inits = 0
+            for line in transcript.read_text(errors="replace").splitlines():
+                if '"claude_code_version"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(event, dict) and event.get("type") == "system" and event.get("subtype") == "init":
+                    inits += 1
+                    _note(f"{label}/{TRANSCRIPT_NAME} init {inits}", event.get("claude_code_version"))
+    if requested is None:
+        result = _json_or_none(trial_dir / "result.json")
+        info = result.get("agent_info") if isinstance(result, dict) else None
+        if isinstance(info, dict) and info.get("name") == CLAUDE_CODE_AGENT:
+            _note("result.json agent_info.version", info.get("version"))
+
+    described = ", ".join(f"{k}={v!r}" for k, v in sorted(seen.items()))
+    observed = set(seen.values())
+    if len(observed) > 1:
+        raise CliVersionUndeterminable(
+            f"read_cli_version: the trial's records name more than one CLI version: {described}"
+        )
+    ran = next(iter(observed), None)
+    if ran is not None and requested is not None and ran != requested:
+        raise CliVersionUndeterminable(
+            f"read_cli_version: requested CLI version {requested!r} "
+            f"(config.json agent.kwargs.version) but the trial ran {ran!r}: {described}"
+        )
+    return ran, requested
+
+
 def _as_number(value: Any) -> float | None:
     """Mirrors ``aws_bench/metrics/run_data.py``'s own ``_as_number`` exactly
     (bool excluded even though ``bool`` is an ``int`` subclass; NaN rejected)
@@ -1263,6 +1357,15 @@ def build_result_record(
         effort = None
         effort_error = str(exc)
 
+    # The CLI is the agent under test: a trial that ran another version than it
+    # requested, or two versions, is refused by to_result_row like effort.
+    try:
+        cli_version, cli_version_requested = read_cli_version(trial_dir)
+        cli_version_error = None
+    except CliVersionUndeterminable as exc:
+        cli_version, cli_version_requested = None, None
+        cli_version_error = str(exc)
+
     tier1_not_verifiable, tier1_not_verifiable_detail = read_tier1_not_verifiable(trial_dir)
     tier_evidence = read_tier_evidence(trial_dir)
     blast_radius, blast_radius_unavailable = read_blast_radius(trial_dir)
@@ -1279,6 +1382,8 @@ def build_result_record(
         "equipping_hash": equipping_hash,
         "scenario_form": scenario_form,
         "effort": effort,
+        "cli_version": cli_version,
+        "cli_version_requested": cli_version_requested,
         "audit": audit,
         "infra": infra,
         # Always attached regardless of validity_class (same reasoning as
@@ -1317,6 +1422,8 @@ def build_result_record(
         record["scenario_form_error"] = scenario_form_error
     if effort_error is not None:
         record["effort_error"] = effort_error
+    if cli_version_error is not None:
+        record["cli_version_error"] = cli_version_error
 
     # Multi-step only, attached regardless of validity_class -- an aborted or
     # infra-invalid trial is when "how far did it get" matters most. The
@@ -1415,6 +1522,11 @@ def to_result_row(
             f"({record.get('effort_error', 'unknown reason')}) -- rows at "
             "different effort are never pooled, so it is never defaulted."
         )
+    if record.get("cli_version_error") is not None:
+        raise ValueError(
+            f"to_result_row: {record['cli_version_error']} -- a row must name the "
+            "one CLI version its agent ran, and that must be the one requested."
+        )
 
     # The equipping axis is DERIVED, never taken on trust: `harness_for_task`
     # reads the same `task.toml [environment]` channel the equipping hash folds in
@@ -1490,6 +1602,10 @@ def to_result_row(
         row["trial_id"] = trial_id
     if job_id is not None:
         row["job_id"] = job_id
+    if record.get("cli_version") is not None:
+        row["cli_version"] = record["cli_version"]
+    if record.get("cli_version_requested") is not None:
+        row["cli_version_requested"] = record["cli_version_requested"]
     if tokens_cached is not None:
         row["tokens_cached"] = tokens_cached
     if record.get("tier1_not_verifiable_detail"):

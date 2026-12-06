@@ -14,7 +14,9 @@ split and before the (arm, model, harness, effort) cell; a directory holding two
 or more forms gets one section per form and no combined headline, and an
 unlabelled row aborts the run (DECISIONS.md Amendment 36, scenario_form as a
 required, never-pooled row field). A row without `effort` is the "default"
-stratum (Amendment 54, effort as a run dimension).
+stratum (Amendment 54, effort as a run dimension). The Claude Code CLI version
+is reported per cell, not keyed on, and a cell mixing versions is warned about
+(Amendment 57, the pinned Claude Code CLI).
 
 THE CENSORING CONVENTION: every non-green trial is right-censored at the
 ADMINISTRATIVE budget bound (--max-tokens, else the max observed tokens_total
@@ -74,6 +76,15 @@ DEFAULT_EFFORT = "default"
 
 def row_effort(row: dict[str, Any]) -> str:
     return row.get("effort") or DEFAULT_EFFORT
+
+
+# A row without `cli_version` ran a CLI nobody recorded: rows emitted before
+# the field existed, and trials whose agent never started.
+UNKNOWN_CLI_VERSION = "unknown"
+
+
+def row_cli_version(row: dict[str, Any]) -> str:
+    return row.get("cli_version") or UNKNOWN_CLI_VERSION
 
 
 # Where load_rows records which file an unlabelled row came from, so the
@@ -920,6 +931,11 @@ def _cell_report(
     benchmark.md's pooled table.
     """
     summary = summarize_cell(cell_rows, admin_max_tokens=admin_max_tokens, admin_max_iters=admin_max_iters)
+    # Not in the cell key, which would split every cell at each CLI release;
+    # an unknown version counts as distinct because it may be any release.
+    cli_versions = sorted({row_cli_version(r) for r in cell_rows})
+    summary["cli_versions"] = cli_versions
+    summary["cli_versions_mixed"] = len(cli_versions) > 1
     scenario_groups = _group_by_scenario(cell_rows)
     summary["scenario_coverage"] = {s: len(srows) for s, srows in sorted(scenario_groups.items())}
     summary["by_scenario"] = {
@@ -1121,6 +1137,14 @@ def build_report(
         for form in forms
     }
 
+    cli_version_warnings = [
+        f"{c['scenario_form']} / {c['arm']} / {c['model']} / {c['harness']} / "
+        f"{c['effort']}: rows ran Claude Code CLI versions {', '.join(c['cli_versions'])}"
+        for form in forms
+        for c in by_form[form]["cells"]
+        if c["cli_versions_mixed"]
+    ]
+
     report: dict[str, Any] = {
         "schema_version": "1.1",
         "n_rows_total": len(rows) + len(load_errors),
@@ -1130,6 +1154,7 @@ def build_report(
         "budget": {"max_iters": max_iters, "max_tokens": max_tokens},
         "scenario_forms": forms,
         "by_scenario_form": by_form,
+        "cli_version_warnings": cli_version_warnings,
     }
 
     # The refusal, made structural: top-level `cells`/`headline_cells`/
@@ -1225,9 +1250,9 @@ def _render_cell_table(lines: list[str], cells: list[dict[str, Any]]) -> None:
         "(Wilson 95% CI) | Tokens-to-green median [IQR] (KM, admin-censored) | "
         "Iterations-to-green median [IQR] | Tokens mean±stddev (uncensored) | "
         "n tier1_not_verifiable | rbw% mean (n) | Escape hatch y/n/na (unk) | "
-        "Blast radius mean per source |"
+        "Blast radius mean per source | Claude Code CLI |"
     )
-    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for c in cells:
         sr = c["success_rate"]
         tkm = c["tokens_to_green_km"]
@@ -1263,7 +1288,8 @@ def _render_cell_table(lines: list[str], cells: list[dict[str, Any]]) -> None:
             f"| {c['arm']} | {c['model']} | {c['harness']} | {c['effort']} | {c['n_valid']} | "
             f"{c['n_excluded_invalid']} | {success_cell} | {tokens_cell} | "
             f"{iters_cell} | {mean_cell} | {c['n_tier1_not_verifiable']} | "
-            f"{_rbw_cell(prof)} | {_escape_cell(prof)} | {_blast_cell(prof)} |"
+            f"{_rbw_cell(prof)} | {_escape_cell(prof)} | {_blast_cell(prof)} | "
+            f"{', '.join(c['cli_versions'])}{' (mixed)' if c['cli_versions_mixed'] else ''} |"
         )
 
 
@@ -1432,6 +1458,15 @@ def render_markdown(report: dict[str, Any]) -> str:
             "multi-step, a different metric), so a single cross-form number "
             "would describe none of them. Read each form's own HEADLINE table."
         )
+    if report["cli_version_warnings"]:
+        lines.append("")
+        lines.append(
+            "**Warning: cells mixing Claude Code CLI versions** (the version is not "
+            "a cell dimension; DECISIONS.md Amendment 57):"
+        )
+        lines.append("")
+        for warning in report["cli_version_warnings"]:
+            lines.append(f"- {warning}")
     lines.append("")
 
     if not forms:
@@ -1536,6 +1571,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"wrote {out_dir / 'benchmark.md'}")
     print(f"wrote {out_dir / 'effort_frontier.json'}")
     print(f"wrote {out_dir / 'effort_frontier.csv'}")
+    for warning in report["cli_version_warnings"]:
+        print(f"warning: mixed Claude Code CLI versions in a cell: {warning}", file=sys.stderr)
     return 0 if not errors else 1
 
 
