@@ -9658,9 +9658,18 @@ per-arm and sits after the shared prefix).
 solutions, and every `solution/broken/*` fixture against a pinned local AWS
 emulator (`ghcr.io/terraconstructs/aws-emulator`, digest pinned in that one
 file), grading each with the task's own `tests/test.sh`: non-broken 1.0,
-broken 0.0. It runs only for the `(spec, arm)` pairs named, with evidence, in
-`gates/preflight_emulator_allowlist.toml`. Design and the divergences that keep
-a task off the list: `docs/preflight-emulator.md`.
+broken 0.0. A multi-step task (`[[steps]]`) runs each fixture through the
+step sequence a live `CdktnMultiStepTrial` runs, in one emulator and one arm
+container per fixture: per step its `pre_invoke`, its `solve.sh` and the arm's
+deploy command, then that step's own `steps/<name>/tests/` verifier, stopping
+at a failed `min_reward` gate. Every step but the last runs its own reference;
+the last runs the fixture. The reference must score 1.0 at every step; a broken
+fixture 1.0 at every step before the one it is broken at (the task-root
+`solution/broken/` is the final step's) and 0.0 there, the step the live trial
+scores. It runs only for the `(spec, arm)` pairs named, with evidence, in
+`gates/preflight_emulator_allowlist.toml`. Design, the deviations from the live
+step sequence, and the divergences that keep a task off the list:
+`docs/preflight-emulator.md`.
 
 **Status relative to Amendment 32.** Amendment 32 stands unchanged: live AWS is
 the only trial mode and the only source of result rows. Amendment 32 left

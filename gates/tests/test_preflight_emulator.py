@@ -81,3 +81,177 @@ def test_a_fixture_is_ok_only_with_its_neighbours_outcome():
     assert pe.FixtureResult(fx, reward="1.0", neighbours="pass").ok
     assert not pe.FixtureResult(fx, reward="1.0", neighbours="fail").ok
     assert not pe.FixtureResult(fx, reward="1.0").ok
+
+
+# Multi-step: the plan each fixture runs, and the step sequence with the container faked.
+
+APIGW_TASK = next(REPO.glob("tasks/*/apigw-redeploy-hcl-raw"))
+STEP1, STEP2 = "01-initial-deploy", "02-change-request"
+
+
+def _apigw_steps():
+    import tomllib
+    return pe.task_steps(tomllib.loads((APIGW_TASK / "task.toml").read_text()))
+
+
+def test_task_steps_merge_the_task_verifier_env_under_the_steps():
+    toml = {"verifier": {"env": {"A": "task", "B": "task"}},
+            "steps": [{"name": "01-a", "min_reward": 1.0, "verifier": {"env": {"B": "step"}}}, {"name": "02-b"}]}
+    assert pe.task_steps(toml) == [pe.TaskStep("01-a", 1.0, {"A": "task", "B": "step"}),
+                                   pe.TaskStep("02-b", None, {"A": "task", "B": "task"})]
+    assert pe.task_steps({}) == []
+
+
+def test_every_fixture_reaches_the_final_step_through_the_step_references():
+    fixtures = pe.enumerate_fixtures(APIGW_TASK, None, _apigw_steps())
+    step1_ref = pe.StepPlan(STEP1, f"steps/{STEP1}/solution/solve.sh", 1.0)
+    ref = fixtures[0]
+    assert ref.plan == (step1_ref, pe.StepPlan(STEP2, "solution/solve.sh", 1.0))
+    broken = [f for f in fixtures if f.label.startswith("broken/")]
+    assert {f.label for f in broken} == {f"broken/{p.name}" for p in (APIGW_TASK / "solution" / "broken").iterdir()}
+    for f in broken:
+        assert f.plan == (step1_ref, pe.StepPlan(STEP2, f.rel_solve, 0.0)) and f.expect == 0.0
+
+
+def test_single_step_fixtures_carry_no_plan():
+    assert all(not f.plan for f in pe.enumerate_fixtures(AWSCDK_TASK))
+
+
+def _two_step_task(tmp_path, min_reward=1.0):
+    task = tmp_path / "t"
+    for rel in ("solution/solve.sh", "steps/01-a/solution/solve.sh", "steps/01-a/solution/broken/bad/solve.sh"):
+        (task / rel).parent.mkdir(parents=True, exist_ok=True)
+        (task / rel).write_text("#!/usr/bin/env bash\n")
+    return task, [pe.TaskStep("01-a", min_reward, {}), pe.TaskStep("02-b", None, {})]
+
+
+def test_a_step_local_broken_fixture_is_scored_at_its_own_step(tmp_path):
+    task, steps = _two_step_task(tmp_path)
+    bad = pe.enumerate_fixtures(task, None, steps)[-1]
+    assert bad.label == "steps/01-a/broken/bad" and bad.expect == 0.0
+    assert bad.plan == (pe.StepPlan("01-a", "steps/01-a/solution/broken/bad/solve.sh", 0.0),)
+
+
+def test_a_step_local_broken_fixture_on_an_ungated_step_is_refused(tmp_path):
+    task, steps = _two_step_task(tmp_path, min_reward=0.0)
+    with pytest.raises(pe.PreflightError, match="min_reward"):
+        pe.enumerate_fixtures(task, None, steps)
+
+
+def test_a_missing_step_reference_is_refused(tmp_path):
+    task, steps = _two_step_task(tmp_path)
+    (task / "steps/01-a/solution/solve.sh").unlink()
+    with pytest.raises(pe.PreflightError, match="steps/01-a/solution/solve.sh"):
+        pe.enumerate_fixtures(task, None, steps)
+
+
+def test_only_the_final_reward_strategy_is_mirrored(tmp_path):
+    with pytest.raises(pe.PreflightError, match="mean"):
+        pe.check_steps(tmp_path, {"multi_step_reward_strategy": "mean"}, [pe.TaskStep("01-a", 1.0, {})])
+
+
+class FakeBox:
+    """The Sandbox surface run_steps uses. `rewards[(step, phase)]` is what
+    /logs/verifier/reward.txt holds after that step's solve or verifier."""
+
+    def __init__(self, rewards, log_dir):
+        self.rewards, self.log_dir, self.calls, self.reward = rewards, log_dir, [], ""
+
+    def exec(self, script, *, role=None, env=None, log):
+        step = self.log_dir.name
+        self.calls.append((step, log, role, dict(env or {}), script))
+        if "bash /tests/test.sh" in script:
+            self.reward = self.rewards.get((step, "verify"), "")
+        elif log == "solve.log":
+            self.reward = self.rewards.get((step, "solve"), "")
+        elif "rm -rf /tests /logs/verifier" in script or "/logs/verifier &&" in script:
+            self.reward = ""
+        return 0
+
+    def read(self, path):
+        return self.reward if path == "/logs/verifier/reward.txt" else ""
+
+    def copy_out(self, src, dest):
+        pass
+
+    def route_execute_api(self):
+        self.calls.append((self.log_dir.name, "route", None, {}, ""))
+        return []
+
+
+def _run(tmp_path, rewards, task_dir=APIGW_TASK, steps=None, fixture=None):
+    steps = steps or _apigw_steps()
+    fixture = fixture or pe.enumerate_fixtures(task_dir, None, steps)[0]
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    box, res = FakeBox(rewards, tmp_path), pe.FixtureResult(fixture)
+    roles = {"pre_invoke": "Pre", "agent": "Agent", "verifier": "Verifier"}
+    ctx = {"steps": steps, "deploy": "deploy-cmd"}
+    pe.run_steps(box, task_dir, fixture, res, ctx, roles, tmp_path)
+    return box, res
+
+
+def test_each_step_runs_solve_deploy_then_its_own_verifier(tmp_path):
+    rewards = {(STEP1, "solve"): "1.0", (STEP1, "verify"): "1.0", (STEP2, "solve"): "1.0", (STEP2, "verify"): "1.0"}
+    box, res = _run(tmp_path, rewards)
+    phases = [(s, log) for s, log, *_ in box.calls if log in ("solve.log", "deploy.log", "route", "verifier.log")]
+    assert phases == [(s, p) for s in (STEP1, STEP2) for p in ("solve.log", "deploy.log", "route", "verifier.log")]
+    solves = [c for c in box.calls if c[1] == "solve.log"]
+    assert f"bash steps/{STEP1}/solution/solve.sh" in solves[0][4] and "bash solution/solve.sh" in solves[1][4]
+    assert all("LIVE" not in c[3] and c[2] == "Agent" for c in solves)
+    verifies = [c for c in box.calls if c[1] == "verifier.log"]
+    assert all(c[2] == "Verifier" and c[3]["SPEC_LIVE_CHECK_GATING"] == "true" for c in verifies)
+    uploads = [c[4] for c in box.calls if "rm -rf /tests /logs/verifier" in c[4]]
+    assert [f"steps/{s}/tests/." in u for s, u in zip((STEP1, STEP2), uploads)] == [True, True]
+    assert [s.reward for s in res.steps] == ["1.0", "1.0"] and res.reward == "1.0" and res.ok
+
+
+def test_a_failed_gated_step_stops_the_sequence_and_is_scored(tmp_path):
+    box, res = _run(tmp_path, {(STEP1, "verify"): "0.0"})
+    assert [s.step for s in res.steps] == [STEP1] and res.reward == "0.0"
+    assert not any(c[0] == STEP2 for c in box.calls)
+    assert "min_reward" in res.note and not res.ok
+
+
+def test_a_broken_fixture_must_pass_the_earlier_steps(tmp_path):
+    steps = _apigw_steps()
+    broken = next(f for f in pe.enumerate_fixtures(APIGW_TASK, None, steps) if f.expect == 0.0)
+    _, green_then_red = _run(tmp_path / "a", {(STEP1, "verify"): "1.0", (STEP2, "verify"): "0.0"}, fixture=broken)
+    assert green_then_red.ok
+    _, red_early = _run(tmp_path / "b", {(STEP1, "verify"): "0.0"}, fixture=broken)
+    assert red_early.reward == "0.0" and not red_early.ok
+
+
+def test_a_step_pre_invoke_runs_first_and_its_failure_aborts_the_step(tmp_path):
+    task, _ = _two_step_task(tmp_path / "task")
+    (task / "steps/02-b/pre_invoke").mkdir(parents=True)
+    (task / "steps/02-b/pre_invoke/pre_invoke.sh").write_text("#!/usr/bin/env bash\n")
+    steps = [pe.TaskStep("01-a", 1.0, {}), pe.TaskStep("02-b", None, {})]
+    ref = pe.enumerate_fixtures(task, None, steps)[0]
+    box, res = _run(tmp_path / "out", {("01-a", "verify"): "1.0", ("02-b", "verify"): "1.0"},
+                    task_dir=task, steps=steps, fixture=ref)
+    step2 = [c for c in box.calls if c[0] == "02-b" and c[1]]
+    assert step2[0][1] == "pre_invoke.log" and step2[0][2] == "Pre" and "cd /pre_invoke" in step2[0][4]
+    assert res.ok
+
+    class FailingPreInvoke(FakeBox):
+        def exec(self, script, *, role=None, env=None, log):
+            super().exec(script, role=role, env=env, log=log)
+            return 1 if log == "pre_invoke.log" else 0
+
+    (tmp_path / "out2").mkdir()
+    box = FailingPreInvoke({("01-a", "verify"): "1.0"}, tmp_path / "out2")
+    res = pe.FixtureResult(ref)
+    pe.run_steps(box, task, ref, res, {"steps": steps, "deploy": "d"},
+                 {"pre_invoke": "Pre", "agent": "Agent", "verifier": "Verifier"}, tmp_path / "out2")
+    assert [s.step for s in res.steps] == ["01-a", "02-b"] and res.steps[-1].reward == "-"
+    assert not any(c[0] == "02-b" and c[1] == "solve.log" for c in box.calls) and not res.ok
+
+
+def test_a_multi_step_fixture_is_ok_only_when_every_planned_step_matched():
+    fx = pe.Fixture("broken/x", "solution/broken/x/solve.sh", 0.0,
+                    plan=(pe.StepPlan("01-a", "s1", 1.0), pe.StepPlan("02-b", "s2", 0.0)))
+    assert pe.FixtureResult(fx, reward="0.0", steps=[pe.StepOutcome("01-a", reward="1.0"),
+                                                     pe.StepOutcome("02-b", reward="0.0")]).ok
+    assert not pe.FixtureResult(fx, reward="0.0", steps=[pe.StepOutcome("01-a", reward="0.0")]).ok
+    assert not pe.FixtureResult(fx, reward="0.0", steps=[pe.StepOutcome("01-a", reward="VOID"),
+                                                         pe.StepOutcome("02-b", reward="0.0")]).ok

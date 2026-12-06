@@ -1,7 +1,8 @@
 # Tasks the emulator pre-flight (gates/preflight_emulator.py) is trusted for.
 # Hand-authored. An entry names a spec and an arm, never a shard path, and
 # states the evidence: a run where the seed deployed, every reference scored
-# 1.0 and every broken fixture 0.0 on the pinned emulator image. A task whose
+# 1.0 and every broken fixture 0.0 on the pinned emulator image (multi-step:
+# at every step, as docs/preflight-emulator.md states). A task whose
 # emulator verdict disagreed with live AWS, or with the offline gate, stays off
 # with its measured reason in docs/preflight-emulator.md. Re-prove every entry
 # when the emulator image pin moves. Rule: docs/preflight-emulator.md.
@@ -40,3 +41,28 @@ reason = "seed through the module registry sidecar, reference 1.0 with live chec
 spec = "ecr-repo-destroy-force-delete"
 arm = "terraconstructs"
 reason = "reference 1.0, two broken 0.0; the teardown catch is real: the emulator refuses DeleteRepository on a repository holding the live check's pushed image (RepositoryNotEmptyException)"
+
+[[trusted]]
+spec = "apigw-redeploy"
+arm = "awscdk"
+reason = "multi-step: reference 1.0 at both steps (each step's live check invokes the prod stage through the execute-api route: two Lambda proxy routes, then the MOCK /status), one broken 0.0 at the final step after a green step 1; that catch is static (tier 1), so no live-only catch is exercised"
+
+[[trusted]]
+spec = "apigw-redeploy"
+arm = "terraconstructs"
+reason = "multi-step: reference 1.0 at both steps with both live checks green, one broken 0.0 at the final step after a green step 1; static (tier 1) catch only"
+
+[[trusted]]
+spec = "ecr-repo-destroy-force-delete"
+arm = "awscdk"
+reason = "reference 1.0, four broken 0.0, every catch also fails the static tiers, so the live check and teardown tier are exercised only on the green side"
+
+[[trusted]]
+spec = "ecr-repo-destroy-force-delete"
+arm = "hcl_raw"
+reason = "reference 1.0, two broken 0.0; repository-not-emptied-on-delete passes the static tiers and is caught at the gating teardown tier: the emulator refuses DeleteRepository on the repository holding the live check's pushed image (RepositoryNotEmptyException)"
+
+[[trusted]]
+spec = "ecr-repo-destroy-force-delete"
+arm = "hcl_modules"
+reason = "reference 1.0 through the module registry sidecar, two broken 0.0; same teardown catch as hcl_raw (RepositoryNotEmptyException)"

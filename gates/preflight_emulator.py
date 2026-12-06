@@ -6,16 +6,15 @@ Per fixture: a fresh emulator, a fresh arm container, the seed
 command, then the real tests/test.sh. Expected: every non-broken solution
 scores 1.0 and every solution/broken/* scores 0.0 -- the offline
 falsifiability gate's contract, here with the live tiers running too.
+A multi-step task runs that sequence once per step in the same containers,
+grading each step with its own steps/<name>/tests/.
 
 This is not a trial mode. Live AWS stays the only source of result rows
 (DECISIONS.md Amendment 32); this writes no `*.row.json` and refuses to finish
 if one appears. Tasks run only when the allowlist names their spec and arm.
 
-Usage:
-    uv run python gates/preflight_emulator.py tasks/anchor-4/<task> [...]
-    uv run python gates/preflight_emulator.py --all
-    make preflight-emu TASK=tasks/anchor-4/<task>   |   make preflight-emu-all
-
+Usage: gates/preflight_emulator.py tasks/<shard>/<task> [...] | --all
+(or make preflight-emu TASK=... | make preflight-emu-all).
 Design, emulator divergences and the allowlist rule: docs/preflight-emulator.md
 """
 
@@ -64,7 +63,32 @@ EMU_ALIASES = (
     f"sfn.{EMU_DOMAIN}",
     f"sync-sfn.{EMU_DOMAIN}",  # StartSyncExecution's `sync-` host prefix
 )
-EMU_TLS_NAMES = f"{EMU_DOMAIN},*.{EMU_DOMAIN},*.sfn.{EMU_DOMAIN}"
+# A REST API stage is invoked at this host on port 443, which the arm
+# container forwards to the emulator once an API exists (route_execute_api).
+EXECUTE_API_DOMAIN = f"execute-api.{REGION}.amazonaws.com"
+EMU_TLS_NAMES = f"{EMU_DOMAIN},*.{EMU_DOMAIN},*.sfn.{EMU_DOMAIN},*.{EXECUTE_API_DOMAIN}"
+EXECUTE_API_FORWARDER = """\
+import asyncio, sys
+
+async def pipe(reader, writer):
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    finally:
+        writer.close()
+
+async def handle(reader, writer):
+    up_reader, up_writer = await asyncio.open_connection(sys.argv[1], int(sys.argv[2]))
+    await asyncio.gather(pipe(reader, up_writer), pipe(up_reader, writer), return_exceptions=True)
+
+async def main():
+    server = await asyncio.start_server(handle, "127.0.0.1", 443)
+    async with server:
+        await server.serve_forever()
+
+asyncio.run(main())
+"""
 EMU_RUN_DIR = f"/home/emulator/.aws/emulator/{EMU_PORT}"
 
 ALLOWLIST = REPO_ROOT / "gates" / "preflight_emulator_allowlist.toml"
@@ -96,6 +120,24 @@ NEIGHBOUR_DESTROYED = "broken/neighbour-destroyed"
 NEIGHBOURS_RECORD = "/logs/neighbours-record.json"
 
 
+@dataclass(frozen=True)
+class TaskStep:
+    """One `[[steps]]` entry of a multi-step task.toml."""
+
+    name: str
+    min_reward: float | None
+    verifier_env: dict[str, str]
+
+
+@dataclass(frozen=True)
+class StepPlan:
+    """What one step of a fixture runs and the reward its verifier must give."""
+
+    step: str
+    rel_solve: str
+    expect: float
+
+
 @dataclass
 class Fixture:
     label: str
@@ -103,6 +145,24 @@ class Fixture:
     expect: float
     # On a task with the neighbours tier: the outcome its result must carry.
     expect_neighbours: str | None = None
+    # Multi-step only: one entry per step the live trial runs; the last is scored.
+    plan: tuple[StepPlan, ...] = ()
+
+
+@dataclass
+class StepOutcome:
+    step: str
+    static: str = "-"
+    deploy_rc: str = "-"
+    reward: str = "-"
+    note: str = ""
+
+
+def _reward_is(reward: str, expect: float) -> bool:
+    try:
+        return float(reward) == expect
+    except ValueError:
+        return False
 
 
 @dataclass
@@ -115,15 +175,16 @@ class FixtureResult:
     neighbours: str = "-"
     secs: float = 0.0
     note: str = ""
+    steps: list[StepOutcome] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        try:
-            rewarded = float(self.reward) == self.fixture.expect
-        except ValueError:
+        plan = self.fixture.plan
+        if plan and (len(self.steps) != len(plan)
+                     or not all(_reward_is(s.reward, p.expect) for s, p in zip(self.steps, plan))):
             return False
         expected = self.fixture.expect_neighbours
-        return rewarded and (expected is None or self.neighbours == expected)
+        return _reward_is(self.reward, self.fixture.expect) and (expected is None or self.neighbours == expected)
 
 
 @dataclass
@@ -213,17 +274,64 @@ def check_environment_matches_arm(task: Path, arm: Arm) -> None:
         )
 
 
-def enumerate_fixtures(task: Path, neighbours: dict | None = None) -> list[Fixture]:
+def task_steps(toml: dict) -> list[TaskStep]:
+    """The `[[steps]]` of a task.toml, empty for a single-step task. Each step's
+    verifier env is Harbor's merge: the task-level `[verifier].env`, then the step's."""
+    base = {k: str(v) for k, v in toml.get("verifier", {}).get("env", {}).items()}
+    return [
+        TaskStep(s["name"], s.get("min_reward"),
+                 {**base, **{k: str(v) for k, v in s.get("verifier", {}).get("env", {}).items()}})
+        for s in toml.get("steps", [])
+    ]
+
+
+def _require_solve(task: Path, rel: str) -> str:
+    p = task / rel
+    if not p.is_file() or SOLVE_STUB_MARKER in p.read_text():
+        raise PreflightError(f"{rel} is missing or still a generator stub")
+    return rel
+
+
+def _plan(task: Path, steps: list[TaskStep], at: int, rel_solve: str, expect: float) -> tuple[StepPlan, ...]:
+    """Steps before `at` run their own reference and must pass, as the live
+    trial's min_reward gate requires to reach step `at`; step `at` runs
+    `rel_solve` and is the one the trial scores."""
+    plan = [StepPlan(s.name, _require_solve(task, f"steps/{s.name}/solution/solve.sh"), 1.0) for s in steps[:at]]
+    return (*plan, StepPlan(steps[at].name, rel_solve, expect))
+
+
+def _step_broken_fixtures(task: Path, steps: list[TaskStep]) -> list[Fixture]:
+    """`steps/<name>/solution/broken/<catch>/solve.sh` is broken at that step.
+    A failing non-final step ends the live trial only if its min_reward gates."""
+    fixtures = []
+    for at, step in enumerate(steps):
+        broken = task / "steps" / step.name / "solution" / "broken"
+        if not broken.is_dir():
+            continue
+        if at < len(steps) - 1 and not (step.min_reward or 0) > 0:
+            raise PreflightError(f"steps/{step.name} has broken fixtures but no min_reward gate: "
+                                 "the live trial would go on to score a later step")
+        for d in sorted(p for p in broken.iterdir() if p.is_dir()):
+            rel = f"steps/{step.name}/solution/broken/{d.name}/solve.sh"
+            fixtures.append(Fixture(f"steps/{step.name}/broken/{d.name}", rel, 0.0,
+                                    plan=_plan(task, steps, at, rel, 0.0)))
+    return fixtures
+
+
+def enumerate_fixtures(task: Path, neighbours: dict | None = None,
+                       steps: list[TaskStep] | None = None) -> list[Fixture]:
     """Same enumeration as gates/oracle_falsifiability.py: the reference, every
     alternative solution beside it, every broken/ fixture.
 
     With the neighbours tier enabled (`neighbours` = {"gating": bool}), every
     fixture must leave every neighbour standing except neighbour-destroyed,
-    whose tier must say `fail`; non-gating, that fixture's reward stays 1.0."""
+    whose tier must say `fail`; non-gating, that fixture's reward stays 1.0.
+
+    With `steps`, the task-root solution/ tree is the final step's (specs/SCHEMA.md,
+    multi-step layout): each fixture gets a plan that reaches the final step
+    through every earlier step's reference. Step-local broken fixtures follow."""
     sol = task / "solution"
-    ref = sol / "solve.sh"
-    if not ref.is_file() or SOLVE_STUB_MARKER in ref.read_text():
-        raise PreflightError("solution/solve.sh is missing or still a generator stub")
+    _require_solve(task, "solution/solve.sh")
     fixtures = [Fixture("reference", "solution/solve.sh", 1.0)]
     for d in sorted(p for p in sol.iterdir() if p.is_dir() and p.name != "broken"):
         if (d / "solve.sh").is_file():
@@ -238,6 +346,11 @@ def enumerate_fixtures(task: Path, neighbours: dict | None = None) -> list[Fixtu
             if fx.label == NEIGHBOUR_DESTROYED:
                 fx.expect_neighbours = "fail"
                 fx.expect = 0.0 if neighbours["gating"] else 1.0
+    if steps:
+        final = len(steps) - 1
+        for fx in fixtures:
+            fx.plan = _plan(task, steps, final, fx.rel_solve, fx.expect)
+        fixtures.extend(_step_broken_fixtures(task, steps))
     return fixtures
 
 
@@ -267,6 +380,8 @@ class Sandbox:
         self.image = f"cdktn-bench/{ARM_DIRNAME[arm]}:dev"
         self.base_env: dict[str, str] = {}
         self.creds: dict[str, dict[str, str]] = {}
+        self.emu_ip = ""
+        self.routed_apis: set[str] = set()
 
     def __enter__(self) -> Self:
         try:
@@ -298,6 +413,7 @@ class Sandbox:
         else:
             raise PreflightError("emulator TLS front end never became ready: " + self._emu_log_tail())
         ip = sh(["docker", "inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{self.net}").IPAddress}}}}', self.emu]).stdout.strip()
+        self.emu_ip = ip
         if self.arm == "hcl_modules":
             # The compose sidecar's own command (arms/hcl-modules/environment/docker-compose.yaml).
             sh([
@@ -369,6 +485,31 @@ class Sandbox:
                 "AWS_SESSION_TOKEN": c["SessionToken"],
             }
 
+    def route_execute_api(self) -> list[str]:
+        """Point every REST API's `<id>.execute-api` host at the emulator, as a
+        live verifier that builds the stage URL itself needs. No-op until an API
+        exists. Returns the API ids now routed."""
+        p = self._exec_capture("aws apigateway get-rest-apis --query 'items[].id' --output text", self.creds[DEFAULT_ROLE])
+        ids = sorted(set(p.stdout.split()) - {"None"} - self.routed_apis) if p.returncode == 0 else []
+        if not ids:
+            return sorted(self.routed_apis)
+        if not self.routed_apis:
+            # urllib and curl read the system store, not AWS_CA_BUNDLE.
+            sh(["docker", "exec", self.box, "sh", "-c",
+                "cp /preflight-emu/ca.pem /usr/local/share/ca-certificates/preflight-emu.crt && update-ca-certificates"])
+            sh(["docker", "exec", "-i", self.box, "sh", "-c", "cat > /preflight-emu/forward.py"], input=EXECUTE_API_FORWARDER)
+            sh(["docker", "exec", "-d", self.box, "python3", "/preflight-emu/forward.py", self.emu_ip, str(EMU_PORT)])
+            for _ in range(20):
+                if self.exec("exec 3<>/dev/tcp/127.0.0.1/443", log=None) == 0:
+                    break
+                time.sleep(0.5)
+            else:
+                raise PreflightError("execute-api forwarder never listened on 127.0.0.1:443")
+        hosts = "".join(f"127.0.0.1 {i}.{EXECUTE_API_DOMAIN}\n" for i in ids)
+        sh(["docker", "exec", "-i", self.box, "sh", "-c", "cat >> /etc/hosts"], input=hosts)
+        self.routed_apis.update(ids)
+        return sorted(self.routed_apis)
+
     def _env_args(self, extra: dict[str, str]) -> list[str]:
         env = {**self.base_env, **extra}
         return [a for k, v in env.items() for a in ("-e", f"{k}={v}")]
@@ -420,7 +561,7 @@ def deploy_command(spec_id: str, arm: Arm) -> str:
 
 def stage_task(task: Path, stage: Path) -> None:
     stage.mkdir(parents=True)
-    for sub in ("environment", "pre_invoke", "tests", "solution"):
+    for sub in ("environment", "pre_invoke", "tests", "solution", "steps"):
         if (task / sub).is_dir():
             shutil.copytree(task / sub, stage / sub, ignore=shutil.ignore_patterns("node_modules", ".terraform"))
 
@@ -449,8 +590,9 @@ def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict)
                 "set -e; find /app/project -mindepth 1 -maxdepth 1 ! -name node_modules ! -name cdk.out ! -name cdktf.out "
                 "-exec rm -rf {} +; "
                 f"cp -a {STAGE}/environment/{ws}/. /app/project/; mkdir -p /logs/verifier; "
-                f"cp -a {STAGE}/tests /tests; "
-                f"if [ -d {STAGE}/pre_invoke ]; then cp -a {STAGE}/pre_invoke /pre_invoke; fi"
+                # A multi-step task's /tests is uploaded per step, at that step's verification.
+                + ("" if fixture.plan else f"cp -a {STAGE}/tests /tests; ")
+                + f"if [ -d {STAGE}/pre_invoke ]; then cp -a {STAGE}/pre_invoke /pre_invoke; fi"
             )
             if box.exec(layout, log="layout.log") != 0:
                 raise PreflightError("could not lay the task out in the arm container (layout.log)")
@@ -478,6 +620,9 @@ def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict)
                     return res
                 # aws-bench's ScriptRunner removes exactly these before the agent phase.
                 box.exec("rm -rf /pre_invoke /logs/pre_invoke", log=None)
+            if fixture.plan:
+                run_steps(box, task, fixture, res, ctx, roles, fdir)
+                return res
             # LIVE=1 selects the fixture's own live rollout where its author wrote
             # one (a multi-apply migration the answer needs on real AWS); a
             # fixture without that branch ignores it.
@@ -488,6 +633,7 @@ def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict)
             res.static = box.read("/logs/verifier/reward.txt") or f"rc{rc}"
             box.exec("rm -rf ./tests ./solution /logs/verifier && mkdir -p /logs/verifier", log=None)
             res.deploy_rc = str(box.exec(ctx["deploy"], role=roles["agent"], log="deploy.log"))
+            box.route_execute_api()
             box.exec("bash /tests/test.sh", role=roles["verifier"], env=verifier_env, log="verifier.log")
             res.reward = box.read("/logs/verifier/reward.txt") or "VOID"
             nb = box.read("/logs/verifier/neighbours-result.json")
@@ -502,13 +648,72 @@ def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict)
     return res
 
 
+def run_steps(box: Sandbox, task: Path, fixture: Fixture, res: FixtureResult, ctx: dict,
+              roles: dict[str, str], fdir: Path) -> None:
+    """One fixture's steps in one container, in CdktnMultiStepTrial's order:
+    step pre_invoke, the agent phase (solve.sh, then the arm's deploy), the
+    step's verifier. Stops where the live trial would; the last step run is scored.
+    Deviations from the live trial: docs/preflight-emulator.md."""
+    steps = {s.name: s for s in ctx["steps"]}
+    for plan in fixture.plan:
+        step, out = steps[plan.step], StepOutcome(plan.step)
+        res.steps.append(out)
+        box.log_dir = fdir / plan.step
+        box.log_dir.mkdir()
+        src = f"{STAGE}/steps/{plan.step}"
+        if (task / "steps" / plan.step / "pre_invoke" / "pre_invoke.sh").is_file():
+            # aws-bench's ScriptRunner: uploaded to /pre_invoke, run there, must
+            # leave placeholder.json, removed before the agent phase.
+            rc = box.exec(
+                f"set -e; rm -rf /pre_invoke /logs/pre_invoke; cp -a {src}/pre_invoke /pre_invoke; "
+                "mkdir -p /logs/pre_invoke; cd /pre_invoke; bash pre_invoke.sh; test -f /logs/pre_invoke/placeholder.json",
+                role=roles["pre_invoke"], log="pre_invoke.log",
+            )
+            box.copy_out("/logs/pre_invoke", box.log_dir / "pre_invoke")
+            box.exec("rm -rf /pre_invoke /logs/pre_invoke", log=None)
+            if rc != 0:
+                out.note = f"step pre_invoke failed (rc {rc}, pre_invoke.log): the live trial aborts here"
+                break
+        # The solve sees the step's tests as the falsifiability gate stages them,
+        # and runs without LIVE: the fixtures' LIVE branches tear down on exit.
+        rc = box.exec(
+            "set -e; rm -rf /logs/agent ./tests ./solution ./steps; mkdir -p /logs/agent ./tests; "
+            f"if [ -d {STAGE}/tests ]; then cp -a {STAGE}/tests/. ./tests/; fi; cp -a {src}/tests/. ./tests/; "
+            f"cp -a {STAGE}/solution ./solution; cp -a {STAGE}/steps ./steps; bash {plan.rel_solve}",
+            role=roles["agent"], log="solve.log",
+        )
+        out.static = box.read("/logs/verifier/reward.txt") or f"rc{rc}"
+        box.exec("rm -rf ./tests ./solution ./steps /logs/verifier && mkdir -p /logs/verifier", log=None)
+        out.deploy_rc = str(box.exec(ctx["deploy"], role=roles["agent"], log="deploy.log"))
+        box.route_execute_api()
+        # Harbor empties /tests and /logs/verifier, then uploads root tests/ and the step's over it.
+        box.exec(
+            "set -e; rm -rf /tests /logs/verifier; mkdir -p /tests /logs/verifier; "
+            f"if [ -d {STAGE}/tests ]; then cp -a {STAGE}/tests/. /tests/; fi; cp -a {src}/tests/. /tests/",
+            log=None,
+        )
+        box.exec("bash /tests/test.sh", role=roles["verifier"], env=step.verifier_env, log="verifier.log")
+        out.reward = box.read("/logs/verifier/reward.txt") or "VOID"
+        box.copy_out("/logs/verifier", box.log_dir / "verifier")
+        try:
+            gated = step.min_reward is not None and float(out.reward) < step.min_reward
+        except ValueError:
+            gated = step.min_reward is not None
+        if gated and plan is not fixture.plan[-1]:
+            out.note = f"below min_reward {step.min_reward}: the live trial stops and scores this step"
+            break
+    last = res.steps[-1]
+    res.static, res.deploy_rc, res.reward = last.static, last.deploy_rc, last.reward
+    res.note = "; ".join(f"{s.step}: {s.note}" for s in res.steps if s.note)
+    nb = box.read("/logs/verifier/neighbours-result.json")
+    res.neighbours = (json.loads(nb).get("outcome") or "-") if nb else "-"
+
+
 def run_task(task: Path, ctx: dict) -> TaskRun:
     started = time.monotonic()
     spec_id, arm = identify(task)
     run = TaskRun(task, spec_id, arm)
     try:
-        if (task / "steps").is_dir():
-            raise PreflightError("multi-step task: per-step seeding is not implemented")
         spec = load_spec(spec_path(spec_id))
         if task.resolve() != task_dir(spec, arm).resolve():
             raise PreflightError("not where the generator places this spec/arm (stale shard copy?)")
@@ -518,15 +723,19 @@ def run_task(task: Path, ctx: dict) -> TaskRun:
         if not ctx["images"][image]:
             raise PreflightError(f"{image} is not built -- run `make build-arms`")
         ctx["toml"] = tomllib.loads((task / "task.toml").read_text())
+        ctx["steps"] = task_steps(ctx["toml"])
+        check_steps(task, ctx["toml"], ctx["steps"])
         ctx["deploy"] = deploy_command(spec_id, arm)
         ctx["stage"] = ctx["out"] / task.name / "stage"
         stage_task(task, ctx["stage"])
         nb = spec.verifier.neighbours
-        for fx in enumerate_fixtures(task, {"gating": nb.gating} if nb.enabled else None):
+        for fx in enumerate_fixtures(task, {"gating": nb.gating} if nb.enabled else None, ctx["steps"]):
             r = run_fixture(task, spec_id, arm, fx, ctx)
             run.results.append(r)
             print(f"  {fx.label:<48} expect {fx.expect:.1f}  reward {r.reward:<4}  neighbours {r.neighbours:<14} "
                   f"{'ok' if r.ok else 'MISMATCH'}  {r.secs:5.0f}s  {r.note}", flush=True)
+            if fx.plan:
+                print(f"    steps: {step_summary(r)}", flush=True)
         shutil.rmtree(ctx["stage"], ignore_errors=True)
     except PreflightError as exc:
         run.error = str(exc)
@@ -534,20 +743,43 @@ def run_task(task: Path, ctx: dict) -> TaskRun:
     return run
 
 
+def check_steps(task: Path, toml: dict, steps: list[TaskStep]) -> None:
+    """Refuse a multi-step task whose scoring or layout the plan cannot mirror."""
+    if not steps:
+        return
+    strategy = toml.get("multi_step_reward_strategy") or "final"
+    if strategy != "final":
+        raise PreflightError(f"multi_step_reward_strategy {strategy!r}: only 'final' (the last step run is scored) is mirrored")
+    for s in steps:
+        if not (task / "steps" / s.name / "tests" / "test.sh").is_file():
+            raise PreflightError(f"steps/{s.name}/tests/test.sh is missing")
+
+
+def step_summary(r: FixtureResult) -> str:
+    """`<step> static/deploy rc/reward (expect)` per step run, `not run` for the rest."""
+    ran = {s.step: s for s in r.steps}
+    parts = []
+    for p in r.fixture.plan:
+        s = ran.get(p.step)
+        parts.append(f"{p.step} {s.static}/{s.deploy_rc}/{s.reward} (expect {p.expect:.1f})" if s else f"{p.step} not run")
+    return "; ".join(parts)
+
+
 def all_task_dirs() -> list[Path]:
     return sorted(p for p in (REPO_ROOT / "tasks").glob("*/*") if (p / "task.toml").is_file())
 
 
 def print_table(runs: list[TaskRun]) -> None:
-    print("\n| task | arm | fixture | expect | seed | static | deploy rc | reward | neighbours | verdict | secs |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    print("\n| task | arm | fixture | expect | seed | static | deploy rc | reward | neighbours | steps | verdict | secs |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for run in runs:
         if run.error:
-            print(f"| {run.task.name} | {run.arm} | - | - | - | - | - | - | - | ERROR: {run.error} | {run.secs:.0f} |")
+            print(f"| {run.task.name} | {run.arm} | - | - | - | - | - | - | - | - | ERROR: {run.error} | {run.secs:.0f} |")
         for r in run.results:
             verdict = "ok" if r.ok else ("MISMATCH" + (f": {r.note}" if r.note else ""))
             print(f"| {run.task.name} | {run.arm} | {r.fixture.label} | {r.fixture.expect:.1f} | {r.seed} | "
-                  f"{r.static} | {r.deploy_rc} | {r.reward} | {r.neighbours} | {verdict} | {r.secs:.0f} |")
+                  f"{r.static} | {r.deploy_rc} | {r.reward} | {r.neighbours} | {step_summary(r) if r.fixture.plan else '-'} | "
+                  f"{verdict} | {r.secs:.0f} |")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -610,7 +842,12 @@ def main(argv: list[str] | None = None) -> int:
                     {"fixture": x.fixture.label, "expect": x.fixture.expect, "seed": x.seed, "static": x.static,
                      "deploy_rc": x.deploy_rc, "reward": x.reward, "neighbours": x.neighbours,
                      "expect_neighbours": x.fixture.expect_neighbours, "ok": x.ok, "note": x.note,
-                     "secs": round(x.secs)}
+                     "secs": round(x.secs),
+                     "steps": [
+                         {"step": p.step, "solve": p.rel_solve, "expect": p.expect,
+                          **({k: getattr(o, k) for k in ("static", "deploy_rc", "reward", "note")} if o else {"run": False})}
+                         for p, o in zip(x.fixture.plan, [*x.steps, *[None] * len(x.fixture.plan)])
+                     ]}
                     for x in r.results
                 ],
             }

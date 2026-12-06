@@ -55,6 +55,84 @@ the tier gates and 1.0 when it does not.
 Toolchain scratch dirs are tmpfs, so a fixture leaves nothing on the Docker
 disk. Containers and networks are `preflight-emu-*` and removed afterwards.
 
+## Multi-step tasks
+
+A task whose `task.toml` declares `[[steps]]` runs each fixture as the step
+sequence `cdktn_bench/trial.py::CdktnMultiStepTrial` runs, in one emulator and
+one arm container for all its steps, so the workspace, the Terraform/CDK state
+and the deployed resources carry from one step to the next exactly as in the
+one live container. Still fresh per fixture.
+
+Once, before step 1: the layout, `cdk bootstrap` on awscdk, and the task-level
+`pre_invoke/pre_invoke.sh` if the task has one (aws-bench runs that at agent
+environment setup, before any step). Then per step `<name>`:
+
+1. `steps/<name>/pre_invoke/pre_invoke.sh`, if present: uploaded to
+   `/pre_invoke`, run there under the pre-invoke role, required to exit 0 and
+   leave `/logs/pre_invoke/placeholder.json` (aws-bench's `ScriptRunner`),
+   then both removed. A failure ends the sequence unscored, as the live step
+   aborts.
+2. The agent phase: `/logs/agent` emptied, then the step's `solve.sh` under
+   the agent role with `./tests` staged as the falsifiability gate stages it
+   (root `tests/` then `steps/<name>/tests/`), then the arm's
+   `output_contract.deploy_command`.
+3. The verifier: `/tests` and `/logs/verifier` emptied, root `tests/` and then
+   `steps/<name>/tests/` copied in (Harbor's `_resolve_tests`), and
+   `/tests/test.sh` run under the verifier role with the task-level
+   `[verifier].env` overlaid by the step's `[steps.verifier].env`.
+4. The `min_reward` gate: a step below its `min_reward` ends the sequence.
+
+The last step run is the one scored (`multi_step_reward_strategy = "final"`,
+cdktn's default; any other strategy is refused). Per step, logs land in
+`<fixture>/<step>/` with that step's `/logs/verifier` copy.
+
+**Which `solve.sh` runs at which step.** Each step but the last runs its own
+reference, `steps/<name>/solution/solve.sh`. The last step runs the fixture:
+the task-root `solution/solve.sh`, an alternative beside it, or a
+`solution/broken/<catch>/solve.sh`. That is where the layout declares a
+fixture's step: the task-root `solution/` tree is the final step's
+(`specs/SCHEMA.md` multi-step layout), so a root broken fixture is broken at
+the final step, reached through green earlier steps. A fixture at
+`steps/<name>/solution/broken/<catch>/solve.sh` (a legal hand-authored path;
+no task has one yet) is broken at that step: earlier steps run their
+references and the sequence ends there, which the live trial does only when
+that step's `min_reward` gates, so an ungated one is refused.
+
+**Expectations.** The reference and alternatives must score 1.0 at every
+step, not only the last. A broken fixture must score 1.0 at every step before
+its own (otherwise the live trial would stop early and score the wrong step)
+and 0.0 at its own.
+
+**Deviations from the live trial.**
+
+- **No `LIVE=1` on multi-step fixtures.** Their `LIVE` branches are manual
+  proofs that deploy every revision themselves and tear the stack down in an
+  `EXIT` trap, which would erase the state the next step must start from. The
+  fixture runs its offline branch (writes the step's files and runs that
+  step's static tiers), and the harness then runs the arm's deploy command, as
+  the agent does in the live trial.
+- **No agent, so no `{{placeholder}}` substitution** into step instructions and
+  no `/logs/agent/agent-output.json`; a live check that reads it falls back to
+  its own discovery (apigw-redeploy's finds the API by name).
+- **`steps/<name>/workdir/` and per-step `setup.sh`/healthchecks are not run.**
+  The generator emits none.
+- **The task-level `[pre_invoke].env` is not passed** to either pre_invoke, as
+  for the single-step seed.
+
+**Reaching a REST API stage.** A live check that builds
+`https://<id>.execute-api.us-east-1.amazonaws.com/<stage>/` itself (apigw-redeploy's)
+must reach the emulator, not AWS. After every deploy, single- and multi-step
+alike, the gate lists the emulator's REST APIs; once one exists it adds the
+gate CA to the arm container's system trust store (urllib and curl do not read
+`AWS_CA_BUNDLE`), starts a TCP forwarder on `127.0.0.1:443` to the emulator,
+and maps each `<id>.execute-api.us-east-1.amazonaws.com` to `127.0.0.1` in
+`/etc/hosts`. The emulator's certificate names `*.execute-api.us-east-1.amazonaws.com`.
+With no REST API the step is a single list call. Measured on this image: the
+emulator routes an invoke by that `Host` header, and serves a stage's
+deployment snapshot, not the live resource tree: a route added after the
+deployment answers `403 {"message":"Missing Authentication Token"}`, as AWS does,
+until a new deployment is put on the stage.
+
 **State is fresh per fixture, not per task.** Measured: a second hcl_raw
 seed against an emulator still holding the first fails at once
 (`EntityAlreadyExists` on the function's role), as an unreset live account
@@ -99,9 +177,9 @@ re-proved when `EMULATOR_IMAGE` moves.
   that fails `CreateFunction` live deploys here.
 - **No propagation delay.** IAM, alias and DNS changes are visible at once; a
   live check that must poll through eventual consistency is not exercised.
-- **Verifiers that hardcode `*.amazonaws.com` hosts** (apigw-redeploy's
-  `live_check.py` curls the `execute-api` URL) cannot reach the emulator;
-  multi-step tasks are refused anyway.
+- **Verifiers that hardcode `*.amazonaws.com` hosts** reach the emulator only
+  for REST API stage invokes (above); any other hardcoded AWS host leaves
+  the container for the internet and fails.
 
 ## Measured results
 
@@ -117,6 +195,11 @@ that pass the static tiers and are caught by a live tier on the emulator.
 | s3-acl-vs-object-ownership-log-delivery | hcl_raw | 1.0 | 0.0 ×5 | 1 | 14.9 min |
 | singleton-child-resource-clobber | hcl_modules | 1.0 | 0.0 ×4 | 0 | 16.3 min |
 | ecr-repo-destroy-force-delete | terraconstructs | 1.0 | 0.0 ×2 | 1 (teardown) | 2.2 min |
+| ecr-repo-destroy-force-delete | awscdk | 1.0 | 0.0 ×4 | 0 | 3.8 min |
+| ecr-repo-destroy-force-delete | hcl_raw | 1.0 | 0.0 ×2 | 1 (teardown) | 1.3 min |
+| ecr-repo-destroy-force-delete | hcl_modules | 1.0 | 0.0 ×2 | 1 (teardown) | 1.3 min |
+| apigw-redeploy (2 steps) | awscdk | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | 6.7 min |
+| apigw-redeploy (2 steps) | terraconstructs | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | 8.8 min |
 
 **A false red that was the harness, not the emulator.** Run without its
 `LIVE=1` branch, the s3-acl reference scored 0.0: one apply cannot move a
@@ -125,5 +208,22 @@ emulator refused it with AWS's own `InvalidBucketAclWithObjectOwnership`. The
 reference's live rollout (reset the ACL, then switch ownership) is why every
 `solve.sh` now runs with `LIVE=1`.
 
-Not yet proved, so not on the list: every other spec, every multi-step task
-(apigw-redeploy), and the tuned task forms.
+**apigw-redeploy on hcl_raw and hcl_modules: off the list, a task defect.**
+Every `solve.sh` on those two arms (the reference and the three broken
+fixtures) builds its Lambda archives with `zip`, which the arm images do not
+ship (`arms/hcl-raw` and `arms/hcl-modules` install `unzip` only). In the arm
+image the reference dies at `zip: command not found` before writing `main.tf`,
+step 1 grades 0.0, and the sequence stops there; the broken fixtures also score
+0.0, but at step 1, for that reason, which the per-step expectation reports as
+a mismatch rather than a catch. The offline falsifiability gate runs these
+scripts on the host, where `zip` exists. With a `zip` shim put in the container
+by hand (evidence only, not in the gate) both arms pass: reference 1.0 at both
+steps, three broken 0.0 at step 2, and `triggers-incomplete-hash` is a real
+live-only catch. It passes the static tiers at step 2, Terraform keeps the
+step-1 deployment because the hash is unchanged, and the live check reads
+`GET /status` as `403 {"message":"Missing Authentication Token"}` for its
+whole poll window (`fail_stale`) while `/hello` and `/version` stay 200. The
+fix belongs in those hand-authored `solve.sh` files (build the archive with
+something the image has), after which the pairs can be re-proved.
+
+Not yet proved, so not on the list: every other spec and the tuned task forms.
