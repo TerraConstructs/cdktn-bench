@@ -25,7 +25,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-aws-bench = { git = "https://github.com/aws-bench/aws-bench.git", rev = "6450cb56c4552934a37feff492a6fd4eb84d1108" }
+aws-bench = { git = "https://github.com/aws-bench/aws-bench.git", rev = "ee12faa4435a0da5dd8dcef0041642039edbc9c3" }
 
 [build-system]
 requires = ["hatchling"]

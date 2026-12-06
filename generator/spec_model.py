@@ -874,7 +874,7 @@ class WorkspaceSeedDeploy(BaseModel):
     Presence makes the generator emit `pre_invoke/{pre_invoke.sh,ops.py}`
     into every enabled arm's task dir. `AwsBenchSingleStepTrial._prepare` runs it
     inside the AGENT container, after the container is up and before the agent's
-    first token, with `~/.aws/credentials` staged for
+    first token, with AWS profile credentials staged for
     `[scenario].pre_invoke_role_name`. No runner change is needed; a multi-step
     brownfield spec reaches the same `_prepare` through its MRO
     (harbor/trial/multi_step.py overrides `_run`/`_prepare_step`, never

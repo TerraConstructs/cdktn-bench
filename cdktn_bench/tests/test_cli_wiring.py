@@ -119,3 +119,16 @@ def test_job_installs_the_cdktn_queue(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(job._trial_queue, CdktnTrialQueue)
     assert job._trial_queue._n_concurrent == 3
     assert job._trial_queue._hooks["marker"] is sentinel_hooks["marker"]
+
+
+def test_claude_code_agent_keeps_the_kwargs_run_bench_passes(tmp_path) -> None:
+    """`-a claude-code` builds aws-bench's ClaudeCode subclass; the three kwargs
+    scripts/run-bench.sh passes must still reach Harbor's base agent."""
+    import aws_bench.agents  # noqa: F401  registers the subclass under `claude-code`
+    from aws_bench.agents.claude_code import ClaudeCode
+    from harbor.agents.installed.claude_code import ClaudeCode as HarborClaudeCode
+
+    assert issubclass(ClaudeCode, HarborClaudeCode)
+    agent = ClaudeCode(tmp_path, version="2.1.337", reasoning_effort="high", max_turns=100)
+    assert agent.version() == "2.1.337"
+    assert agent._resolved_flags == {"max_turns": 100, "reasoning_effort": "high"}

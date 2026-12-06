@@ -9939,3 +9939,110 @@ has only been exercised offline
 (`test/test_run_bench_wrapper.py::TestClaudeCodeVersionPin`,
 `gates/tests/test_emit_result.py::TestReadCliVersion`,
 `metrics/test_tokens_to_green.py::TestCliVersionReporting`).
+
+## Amendment 58 — the aws-bench runner moves from v0.7.0 to current main — DRAFT
+
+**Decision.** `pyproject.toml` pins `aws-bench` at
+`ee12faa4435a0da5dd8dcef0041642039edbc9c3` (upstream main, package version
+1.0.0) instead of `6450cb56c4552934a37feff492a6fd4eb84d1108` (v0.7.0 plus two
+commits). The target is main, not the `v1.0.0` tag (`64f9cf6`), because the
+tag lacks two of the five fixes the bench needs. Credential refresh during
+task phases, stacks-first reset, the region-SCP reconcile before snapshots and
+unique reset container names are in both. The contaminated flag on a failed
+`reset.sh` and the SCP `AttachPolicy` retry on `ConcurrentModificationException`
+are only on main. `ee12faa` differs from `59f474d` only in `registry.json`.
+Harbor stays at 0.9.0, so the ClaudeCode kwargs `version`, `reasoning_effort`
+and `max_turns` are unchanged; `cdktn_bench/tests/test_cli_wiring.py` builds
+aws-bench's `claude-code` subclass with all three.
+
+**What changed in `cdktn_bench/`.**
+
+- `CdktnMultiStepTrial.__init__` sets upstream's new pre-`super()` attribute
+  `_aws_post_invoke_ok`, because it bypasses `AwsBenchSingleStepTrial.__init__`.
+  `test_multi_step_trial_sets_upstreams_pre_super_state` compares the two.
+- `TransientResetRetryMixin` replaces upstream's `_reset_scenario_account`, so
+  it did not inherit upstream's reset-config changes. It now builds the same
+  config through `_reset_trial_config`: trial name
+  `scenario-reset-<trial name>` (the scenario container's Docker name derives
+  from it, and a fixed name let concurrent resets on one daemon force-remove
+  each other's container), the `awsbench.role=scenario-reset` label, and
+  `skip_framework_reset`. A retry appends `-retry-<n>`.
+  `test_reset_config_matches_upstreams_own` holds it to upstream's source.
+- The test fixture's `AwsBenchTrialConfig` gains the newly required `regions`.
+- The generator comments, the seed-deploy guard's message and `specs/SCHEMA.md`
+  no longer name `~/.aws/credentials`. `make gen-all` changed one comment line
+  in 16 generated `pre_invoke.sh` files and nothing else. `pre_invoke.sh` is not
+  in the equipping hash.
+
+**What changes for trials.**
+
+- Every task phase (agent, verifier, pre/post_invoke) gets one AWS profile per
+  account tag. Each profile is a `credential_process` in `~/.aws/config` that
+  reads `~/.aws/creds/<tag>.json`, which a host loop rewrites before expiry.
+  The static `~/.aws/credentials` file is gone. A long agent phase no longer
+  outlives its STS credentials.
+- The agent phase, and only that phase, gets `AWS_REGION` and
+  `AWS_DEFAULT_REGION` set to the scenario's first region (`us-east-1` on every
+  shard). Before, nothing set a region for the agent. The HCL workspaces pin it
+  in `provider.tf`, but the awscdk workspace sets no `env` region on purpose, so
+  this hands the CDK-shaped arms a region they used to have to supply.
+- The STS session name is `session-<job id>`, without the role or task name, so
+  an agent calling `sts get-caller-identity` no longer reads its task name.
+- The region SCP gains an `aws-mcp:*` exemption and a statement denying
+  `account:EnableRegion`, `account:DisableRegion`, `account:Put*` and
+  `account:Delete*`. `ensure_region_restriction_scp` rewrites the content on
+  every DEPLOY (env setup, a reset's redeploy) and now also in `env init`.
+- Reset deletes new CloudFormation stacks whole before the per-resource sweep,
+  refuses to recapture a baseline holding an unresolved orphan, flags every
+  account contaminated when `reset.sh` fails, and supports a task-level
+  `[concurrency] skip_framework_reset` (no generated task sets it).
+- Trial argv, the `task.toml` schema our generator emits and the trial files
+  `gates/emit_result.py` reads are unchanged. `[scenario]` now forbids unknown
+  keys; every generated task carries only `scenario_id`, `agent_role_name` and
+  `pre_invoke_role_name`. A reset's artifacts move from
+  `<trial>/scenario-reset/` to `<trial>/scenario-reset-<trial name>/`; nothing in
+  this repo reads that path except `metrics/extract_signals.py`, which matches
+  the prefix.
+- `terminate_environment` is unchanged for a managed OU: it still closes every
+  account in the OU. The only addition is a refusal in pre-existing-account
+  mode, which this bench does not use.
+
+**Pooling.** Rows from before and after the bump are separate strata until a
+comparison shows otherwise. The agent-visible region variables and the
+session name change what the agent sees, the region one asymmetrically across
+arms, and the credential refresh changes which long trials can finish. No row
+field marks the runner version, so the strata are separated by the job that
+produced them. A post-bump row is one from a job started after this pin landed.
+
+**Operator re-runs, from the upstream code.**
+
+- `uv sync`, for the new lock.
+- `env setup` on all five shards. The new SCP content reaches an account only
+  through DEPLOY or `env init`, so until then shards run the old SCP except
+  where a reset's redeploy has already rewritten it. DEPLOY also now checks
+  that each account's init baseline records exactly `scenario.toml`'s regions.
+  A shard whose baseline does not match fails setup with
+  `SnapshotRegionMismatchError` and needs `env cleanup` then `env init`.
+- No `env init` otherwise. Its new steps are the SCP reconcile (also done by
+  setup) and region opt-in, which is a no-op because every shard runs only in
+  `us-east-1`, a default-enabled region.
+- No arm image rebuild: `arms/**` and Harbor are unchanged.
+- No `make shards`: `scenarios/**` is unchanged and upstream's scenario hashing
+  (`aws_bench/scenario/hashing.py`) is untouched, so no scenario-source-hash
+  mismatch.
+
+**Known limits.**
+
+- The bump has run only offline: the unit suites, the CLI wiring and
+  construction of real trial objects. The credential-process profiles have
+  not been exercised by terraform, cdk or cdktn inside an arm image.
+- Whether each shard's stored init baseline records exactly `["us-east-1"]` is
+  unverified; it lives in the management account's state bucket.
+- The seed-deploy guard against `[agent] user` keeps its trip-wire, but with
+  this runner credentials are staged per phase user. What it now guards, a seed
+  workspace owned by a user other than the agent, has not been exercised.
+
+**What promotes this.** `env setup` on all five shards, then one live trial on
+a mutating multi-step task. The trial must finish with its row emitted, and the
+reset must land in `scenario-reset-<trial name>/` and leave the shard
+uncontaminated.

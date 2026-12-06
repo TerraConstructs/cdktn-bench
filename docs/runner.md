@@ -145,11 +145,17 @@ Contamination is upstream's and is not re-implemented: aws-bench flags the
 account inside each reset pass (`ScenarioTrial._apply_contamination_tags` marks
 on failure, clears on success), so a retry that succeeds clears the flag its
 predecessor set, and a reset that reports failure ends at the same
-operator-facing error as before. Attempt 1 keeps upstream's `scenario-reset`
-trial name so its artifacts land where every existing tool reads them; a retry
-appends its attempt number rather than overwriting the evidence. Both names
-start with `RESET_TRIAL_NAME_PREFIX`, which is what `metrics/extract_signals.py`
-matches to keep reset artifacts out of the per-trial rows.
+operator-facing error as before. A failed `reset.sh` counts as a failed reset
+and flags every account of the trial. Each attempt builds upstream's reset
+config: the name `scenario-reset-<trial name>`, which the scenario container's
+Docker name derives from, so concurrent resets on one daemon never remove each
+other's container; the `awsbench.role=scenario-reset` label; and the
+`skip_framework_reset` gate (the task's `[concurrency]` flag and a post_invoke
+that exited 0). A retry appends `-retry-<n>` rather than overwriting the
+evidence. Every name starts with `RESET_TRIAL_NAME_PREFIX`, which is what
+`metrics/extract_signals.py` matches to keep reset artifacts out of the
+per-trial rows; `test_reset_config_matches_upstreams_own` holds the config to
+upstream's.
 
 Asserted by `cdktn_bench/tests/test_reset_retry.py`; the classifier is held
 identical to the container-side `tests/_live_lib.py` table by

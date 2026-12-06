@@ -9,7 +9,9 @@ is not re-run at all, and the operator gets the failure's real ending.
 
 Contamination itself is upstream's and is deliberately not re-implemented here:
 each reset pass flags on failure and clears on success, so a succeeding retry
-clears the flag its predecessor set.
+clears the flag its predecessor set. The reset config each attempt builds
+follows upstream's: a name unique per invoking trial, its role label, and its
+framework-reset skip.
 """
 
 from __future__ import annotations
@@ -178,10 +180,8 @@ def test_signal_extraction_skips_every_reset_directory_name(
     extract_signals = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(extract_signals)
 
-    names = [trial_module.RESET_TRIAL_NAME_PREFIX] + [
-        f"{trial_module.RESET_TRIAL_NAME_PREFIX}-retry-{n}"
-        for n in range(2, MAX_RESET_ATTEMPTS + 1)
-    ]
+    first = f"{trial_module.RESET_TRIAL_NAME_PREFIX}-toy-trial"
+    names = [first] + [f"{first}-retry-{n}" for n in range(2, MAX_RESET_ATTEMPTS + 1)]
     job_dir = tmp_path / "job" / "2026-01-01__00-00-00"
     for name in names:
         directory = job_dir / name
@@ -193,3 +193,69 @@ def test_signal_extraction_skips_every_reset_directory_name(
     monkeypatch.setenv("SIGNALS_OUT", str(tmp_path / "signals.json"))
     extract_signals.main([str(job_dir)])
     assert "INFRA-FAIL" not in capsys.readouterr().out
+
+
+def _real_trial(task_dir: Path, tmp_path: Path):
+    from cdktn_bench.tests.conftest import make_trial_config
+
+    return asyncio.run(
+        trial_module.CdktnTrial.create(make_trial_config(task_dir, tmp_path, trial_name="toy-trial"))
+    )
+
+
+@pytest.mark.parametrize("which", ["singlestep", "multistep"])
+def test_each_attempt_gets_a_reset_name_of_its_own(
+    which: str, request: pytest.FixtureRequest, tmp_path: Path, no_account_manager: None
+) -> None:
+    """Two concurrent resets sharing a name force-remove each other's container."""
+    trial = _real_trial(request.getfixturevalue(f"{which}_task_dir"), tmp_path)
+    names = [trial._reset_trial_config(n).trial_name for n in range(1, MAX_RESET_ATTEMPTS + 1)]
+    assert names[0] == "scenario-reset-toy-trial"
+    assert names[1:] == [f"scenario-reset-toy-trial-retry-{n}" for n in range(2, MAX_RESET_ATTEMPTS + 1)]
+    assert all(n.startswith(trial_module.RESET_TRIAL_NAME_PREFIX) for n in names)
+    config = trial._reset_trial_config(1)
+    assert config.labels == trial_module.RESET_ROLE_LABEL
+    assert config.output_dir == trial.paths.trial_dir
+    assert config.skip_framework_reset is False
+
+
+def test_framework_reset_is_skipped_only_after_a_clean_post_invoke(
+    singlestep_task_dir: Path, tmp_path: Path, no_account_manager: None
+) -> None:
+    trial = _real_trial(singlestep_task_dir, tmp_path)
+    trial.task.config.concurrency.skip_framework_reset = True
+    assert trial._reset_trial_config(1).skip_framework_reset is False
+    trial._aws_post_invoke_ok = True
+    assert trial._reset_trial_config(1).skip_framework_reset is True
+
+
+def test_reset_config_matches_upstreams_own() -> None:
+    """Our override replaces upstream's reset, so it must build the same config."""
+    import inspect
+
+    from aws_bench.task import aws_trial
+
+    label = {aws_trial._ROLE_LABEL_KEY: aws_trial._SCENARIO_RESET_ROLE}
+    assert label == trial_module.RESET_ROLE_LABEL
+    assert aws_trial._SCENARIO_RESET_ROLE == trial_module.RESET_TRIAL_NAME_PREFIX
+    source = inspect.getsource(aws_trial.AwsBenchSingleStepTrial._reset_scenario_account)
+    assert 'trial_name=f"{_SCENARIO_RESET_ROLE}-{self.config.trial_name}"' in source
+    assert "self._aws_post_invoke_ok" in source
+
+
+def test_multi_step_trial_sets_upstreams_pre_super_state(
+    multistep_task_dir: Path, tmp_path: Path, no_account_manager: None
+) -> None:
+    """CdktnMultiStepTrial bypasses upstream's __init__, so it mirrors its state."""
+    import inspect
+    import re
+
+    from aws_bench.task.aws_trial import AwsBenchSingleStepTrial
+
+    source = inspect.getsource(AwsBenchSingleStepTrial.__init__)
+    pre_super = source.split("super().__init__")[0]
+    attributes = set(re.findall(r"self\.(\w+)\s*(?::[^=]+)?=", pre_super))
+    assert "_aws_post_invoke_ok" in attributes
+    trial = _real_trial(multistep_task_dir, tmp_path)
+    assert type(trial) is trial_module.CdktnMultiStepTrial
+    assert [a for a in sorted(attributes) if not hasattr(trial, a)] == []

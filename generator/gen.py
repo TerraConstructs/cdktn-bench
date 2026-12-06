@@ -1721,17 +1721,12 @@ def build_task_toml(
     ] + build_steps_toml(spec, live)
     rendered = "\n".join(lines)
 
-    # THE KNOB THAT ACTUALLY DIVERGES THE TWO USERS. A Dockerfile `USER` cannot
-    # make the seed deploy and the agent run as different users -- both execs
-    # take the image default, and generate_arm()'s USER guard protects something
-    # else (see its own comment). `[agent] user` can, and does:
-    # aws_trial.py::_staged_credentials writes ~/.aws/credentials as
-    # `self.task.config.agent.user` (aws_trial.py:196) while ScriptRunner.run
-    # execs the phase script with NO `user=` argument at all
-    # (script_runner.py:212-217). Set them apart and the seed deploy runs as a
-    # user whose $HOME holds no credentials file: every `aws`/`terraform` call
-    # in pre_invoke.sh is unauthenticated, and the deploy fails for a reason
-    # that has nothing to do with the scenario.
+    # `[agent] user` is the one knob that runs the seed deploy and the agent as
+    # different users: aws_trial.py runs pre_invoke.sh, and stages its
+    # credentials, as the image default user, and stages the agent's
+    # credentials and runs it as `[agent] user`. The seed's workspace and
+    # deploy state would then belong to a user other than the one asked to
+    # change them, a split no live trial has exercised.
     #
     # No code path in this generator emits `[agent] user`, so this is a
     # trip-wire, not a filter: the day one is added, a seed-deploying spec fails
@@ -1762,12 +1757,10 @@ def assert_no_agent_user_for_seed_deploy(rendered: str, spec_id: str, arm: str) 
         raise RuntimeError(
             f"{spec_id}/{arm}: task.toml would emit {offending!r} under "
             "[agent], but this spec sets workspace_seed.deploy. "
-            "aws_bench/task/aws_trial.py::_staged_credentials writes "
-            "~/.aws/credentials as [agent].user while ScriptRunner.run execs "
-            "pre_invoke/pre_invoke.sh with NO user override, so the seed "
-            "deploy would run as a user whose $HOME holds no credentials file "
-            "and every aws/terraform call in it would fail unauthenticated "
-            "(SCHEMA.md §2.7.1)"
+            "aws_bench runs pre_invoke/pre_invoke.sh as the image default user "
+            "and the agent as [agent].user, so the seeded workspace and its "
+            "deploy state would belong to a user other than the one asked to "
+            "change them (SCHEMA.md §2.7.1)"
         )
 
 
@@ -3385,7 +3378,7 @@ def build_step_pre_invoke_sh(spec: Spec, arm: Arm, step: Step) -> str:
 
     Run by ``CdktnMultiStepTrial._run_step_pre_invoke`` (cdktn_bench/trial.py)
     BEFORE this step's agent, inside the agent container, with
-    ``~/.aws/credentials`` staged for ``[scenario].pre_invoke_role_name`` --
+    AWS profile credentials staged for ``[scenario].pre_invoke_role_name`` --
     DECISIONS.md Amendment 26 §2's default "the harness deploys prior-step
     work" shape.
 
@@ -3679,7 +3672,7 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
     Run by ``aws_bench/task/aws_trial.py::AwsBenchSingleStepTrial._prepare``
     inside the AGENT container, after the container is up (so
     ``/app/project`` already holds the seed, COPYed in at image build) and
-    BEFORE the agent's first token, with ``~/.aws/credentials`` staged for
+    BEFORE the agent's first token, with AWS profile credentials staged for
     ``[scenario].pre_invoke_role_name``. No runner change was needed: that hook
     already runs unconditionally for any task carrying the file, and a
     multi-step brownfield spec reaches the same ``_prepare`` through its MRO
@@ -3829,7 +3822,7 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         # HARNESS ACTION, not agent work. Run by
         # aws_bench/task/aws_trial.py::AwsBenchSingleStepTrial._prepare inside
         # the AGENT container, after the container is up and BEFORE the agent's
-        # first token, with ~/.aws/credentials staged for
+        # first token, with AWS profile credentials staged for
         # [scenario].pre_invoke_role_name. Its job is to make
         # workspace_seed.premise's "it is already deployed in this account" TRUE
         # -- and then to prove it, three ways, fail-closed.

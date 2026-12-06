@@ -79,10 +79,13 @@ __all__ = [
 CDKTN_DEFAULT_MULTI_STEP_REWARD_STRATEGY = MultiStepRewardStrategy.FINAL
 
 
-# Every post-trial reset artifact directory starts with this; a retry appends
-# its attempt number. Tools that must tell reset artifacts apart from agent
-# trials (metrics/extract_signals.py) match the prefix, not the bare name.
+# Every post-trial reset artifact directory starts with this, then the invoking
+# trial's name, then a retry's attempt number. Tools that must tell reset
+# artifacts apart from agent trials (metrics/extract_signals.py) match the prefix.
 RESET_TRIAL_NAME_PREFIX = "scenario-reset"
+
+# Upstream's Docker label for a reset container, so tooling matches it by role.
+RESET_ROLE_LABEL = {"awsbench.role": "scenario-reset"}
 
 # Which of upstream's two failure endings one reset pass reached. Only a
 # reported failure flags the account; a pass that raised may not have.
@@ -166,31 +169,39 @@ class TransientResetRetryMixin:
             self.config.scenario_id,
         )
 
+    def _reset_trial_config(self, attempt: int) -> ScenarioTrialConfig:
+        """Upstream's reset config for one attempt, under a name of its own.
+
+        The scenario container's Docker name derives from the trial name, so it
+        carries the invoking trial's name, as upstream's does: two concurrent
+        resets sharing a name force-remove each other's container mid-reset. A
+        retry appends its attempt number instead of overwriting the evidence of
+        why the previous attempt failed.
+        """
+        name = f"{RESET_TRIAL_NAME_PREFIX}-{self.config.trial_name}"
+        return ScenarioTrialConfig(
+            scenario=self.config.scenario,
+            output_dir=self.paths.trial_dir,
+            trial_name=name if attempt == 1 else f"{name}-retry-{attempt}",
+            account_mapping=self.config.account_mapping,
+            timeout_multiplier=self.config.timeout_multiplier,
+            labels=dict(RESET_ROLE_LABEL),
+            skip_framework_reset=(
+                self.task.config.concurrency.skip_framework_reset and self._aws_post_invoke_ok
+            ),
+        )
+
     async def _attempt_scenario_reset(self, attempt: int) -> tuple[str, str] | None:
         """One reset pass: ``None`` on success, else ``(kind, failure text)``.
 
         ``kind`` separates a pass that raised from one that reported failure,
         because only the second flags the account.
 
-        Attempt 1 keeps upstream's ``scenario-reset`` trial name, so the
-        artifacts land in the ``<trial_dir>/scenario-reset/`` directory every
-        existing tool reads; a retry gets its own name rather than overwriting
-        the evidence of why the first attempt failed. Both start with
-        ``RESET_TRIAL_NAME_PREFIX``.
         """
-        reset_config = ScenarioTrialConfig(
-            scenario=self.config.scenario,
-            output_dir=self.paths.trial_dir,
-            trial_name=(
-                RESET_TRIAL_NAME_PREFIX
-                if attempt == 1
-                else f"{RESET_TRIAL_NAME_PREFIX}-retry-{attempt}"
-            ),
-            account_mapping=self.config.account_mapping,
-            timeout_multiplier=self.config.timeout_multiplier,
-        )
         try:
-            trial = await ScenarioTrial.create(reset_config, CredentialProvider.get())
+            trial = await ScenarioTrial.create(
+                self._reset_trial_config(attempt), CredentialProvider.get()
+            )
             reset_result = await trial.run(ScenarioPhase.RESET)
         except (asyncio.CancelledError, OperationCancelled):
             raise
@@ -214,10 +225,10 @@ class CdktnMultiStepTrial(TransientResetRetryMixin, MultiStepTrial, AwsBenchSing
     def __init__(self, config: TrialConfig, *, _task: Task | None = None) -> None:
         """Establish both parents' pre-``super()`` state, then bypass both guards.
 
-        ``AwsBenchSingleStepTrial.__init__`` sets four attributes *before*
+        ``AwsBenchSingleStepTrial.__init__`` sets five attributes *before*
         calling ``super()`` precisely so teardown paths can read them when setup
         fails early; ``SingleStepTrial.__init__`` sets
-        ``_are_artifacts_collected`` after. We set all five, then call
+        ``_are_artifacts_collected`` after. We set all six, then call
         ``Trial.__init__`` explicitly — skipping ``SingleStepTrial``'s
         "requires a task without [[steps]]" guard (which is exactly backwards
         for us) and ``MultiStepTrial``'s (which we re-assert here instead, so
@@ -227,6 +238,7 @@ class CdktnMultiStepTrial(TransientResetRetryMixin, MultiStepTrial, AwsBenchSing
         # pre-super state.
         self._aws_placeholders: dict[str, dict[str, str]] = {}
         self._aws_post_invoke_done = False
+        self._aws_post_invoke_ok = False
         self._agent_container_started = False
         self._account_manager = AccountManager()
         # harbor/trial/single_step.py — SingleStepTrial.__init__'s post-super

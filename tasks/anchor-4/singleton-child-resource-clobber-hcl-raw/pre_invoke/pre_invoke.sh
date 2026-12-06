@@ -7,7 +7,7 @@
 # HARNESS ACTION, not agent work. Run by
 # aws_bench/task/aws_trial.py::AwsBenchSingleStepTrial._prepare inside
 # the AGENT container, after the container is up and BEFORE the agent's
-# first token, with ~/.aws/credentials staged for
+# first token, with AWS profile credentials staged for
 # [scenario].pre_invoke_role_name. Its job is to make
 # workspace_seed.premise's "it is already deployed in this account" TRUE
 # -- and then to prove it, three ways, fail-closed.

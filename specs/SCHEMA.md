@@ -1034,7 +1034,8 @@ never `_prepare`). Anything the script writes under `/app/project` is there when
 the agent arrives: that is the entire mechanism by which cross-arm deploy state
 gets *placed*.
 
-**Credentials, role, region.** `_run_phase_script` stages `~/.aws/credentials`
+**Credentials, role, region.** `_run_phase_script` stages one AWS profile per
+account tag (`~/.aws/config` with a `credential_process`, refreshed from the host)
 for `[scenario].pre_invoke_role_name` and blanks every ambient `AWS_*`
 credential var. The generator sets that role to the **agent's own**
 (`verifier.live_check.agent_role_name`), and that is a rule, not a default:
@@ -1044,7 +1045,8 @@ agent cannot then modify or delete — a harness privilege asymmetry wearing the
 costume of an agent failure, the exact failure `DECISIONS.md` Amendment 24
 retired `QADeployApplicationRole` to avoid. *A seed the harness can deploy must
 be a seed the agent can change.* The script exports `AWS_DEFAULT_REGION`
-itself, because the staged credentials file carries no region and neither the
+itself, because the staged profiles carry no region, aws-bench sets
+`AWS_REGION` for the agent phase only, and neither the
 arm images nor `task.toml` set one — without it every `aws` call dies with exit
 253 (`NoRegion`) before reaching AWS.
 

@@ -174,11 +174,12 @@ wheels = [
 
 [[package]]
 name = "aws-bench"
-version = "0.7.0"
-source = { git = "https://github.com/aws-bench/aws-bench.git?rev=6450cb56c4552934a37feff492a6fd4eb84d1108#6450cb56c4552934a37feff492a6fd4eb84d1108" }
+version = "1.0.0"
+source = { git = "https://github.com/aws-bench/aws-bench.git?rev=ee12faa4435a0da5dd8dcef0041642039edbc9c3#ee12faa4435a0da5dd8dcef0041642039edbc9c3" }
 dependencies = [
     { name = "boto3" },
     { name = "docker" },
+    { name = "filelock" },
     { name = "harbor" },
     { name = "jinja2" },
     { name = "mcp" },
@@ -233,7 +234,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "aws-bench", git = "https://github.com/aws-bench/aws-bench.git?rev=6450cb56c4552934a37feff492a6fd4eb84d1108" }]
+requires-dist = [{ name = "aws-bench", git = "https://github.com/aws-bench/aws-bench.git?rev=ee12faa4435a0da5dd8dcef0041642039edbc9c3" }]
 
 [package.metadata.requires-dev]
 dev = [

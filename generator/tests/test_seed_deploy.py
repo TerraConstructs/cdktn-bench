@@ -2185,13 +2185,9 @@ def test_the_header_claims_only_what_is_enforced(spec: Spec) -> None:
 
 
 def test_a_seed_deploying_task_toml_never_pins_an_agent_user(spec: Spec) -> None:
-    """Finding m3. The knob that ACTUALLY diverges the two users is
-    `[agent] user`, not a Dockerfile `USER`.
-
-    aws_trial.py::_staged_credentials writes ~/.aws/credentials as
-    `self.task.config.agent.user` while ScriptRunner.run execs the phase script
-    with no `user=` at all -- set them apart and the seed deploy runs as a user
-    whose $HOME holds no credentials file.
+    """The knob that runs the seed deploy and the agent as different users is
+    `[agent] user`, not a Dockerfile `USER`: aws_trial.py runs pre_invoke.sh as
+    the image default user and the agent as `[agent] user`.
     """
     for arm in ARMS:
         cfg = tomllib.loads((task_dir(spec, arm) / "task.toml").read_text())

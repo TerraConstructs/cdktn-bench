@@ -45,6 +45,7 @@ def make_trial_config(
         scenario_id="anchor",
         concurrency_mode=ConcurrencyMode.MUTATING,
         account_mapping={"main": "000000000000"},
+        regions=["us-east-1"],
         verify_env=False,
     )
 
