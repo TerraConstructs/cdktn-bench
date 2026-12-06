@@ -200,6 +200,8 @@ that pass the static tiers and are caught by a live tier on the emulator.
 | ecr-repo-destroy-force-delete | hcl_modules | 1.0 | 0.0 ×2 | 1 (teardown) | 1.3 min |
 | apigw-redeploy (2 steps) | awscdk | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | 6.7 min |
 | apigw-redeploy (2 steps) | terraconstructs | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | 8.8 min |
+| apigw-redeploy (2 steps) | hcl_raw | 1.0, 1.0 | 0.0 ×3 at step 2 | 1 | 10.3 min |
+| apigw-redeploy (2 steps) | hcl_modules | 1.0, 1.0 | 0.0 ×3 at step 2 | 1 | 10.7 min |
 
 **A false red that was the harness, not the emulator.** Run without its
 `LIVE=1` branch, the s3-acl reference scored 0.0: one apply cannot move a
@@ -208,22 +210,14 @@ emulator refused it with AWS's own `InvalidBucketAclWithObjectOwnership`. The
 reference's live rollout (reset the ACL, then switch ownership) is why every
 `solve.sh` now runs with `LIVE=1`.
 
-**apigw-redeploy on hcl_raw and hcl_modules: off the list, a task defect.**
-Every `solve.sh` on those two arms (the reference and the three broken
-fixtures) builds its Lambda archives with `zip`, which the arm images do not
-ship (`arms/hcl-raw` and `arms/hcl-modules` install `unzip` only). In the arm
-image the reference dies at `zip: command not found` before writing `main.tf`,
-step 1 grades 0.0, and the sequence stops there; the broken fixtures also score
-0.0, but at step 1, for that reason, which the per-step expectation reports as
-a mismatch rather than a catch. The offline falsifiability gate runs these
-scripts on the host, where `zip` exists. With a `zip` shim put in the container
-by hand (evidence only, not in the gate) both arms pass: reference 1.0 at both
-steps, three broken 0.0 at step 2, and `triggers-incomplete-hash` is a real
-live-only catch. It passes the static tiers at step 2, Terraform keeps the
-step-1 deployment because the hash is unchanged, and the live check reads
-`GET /status` as `403 {"message":"Missing Authentication Token"}` for its
-whole poll window (`fail_stale`) while `/hello` and `/version` stay 200. The
-fix belongs in those hand-authored `solve.sh` files (build the archive with
-something the image has), after which the pairs can be re-proved.
+**A solve.sh may use only what the arm image ships.** The offline
+falsifiability gate runs these scripts on the host; the pre-flight runs them in
+the arm image, where a host-only tool (`zip`: the hcl images install `unzip`
+only) fails the reference at step 1. The apigw-redeploy hcl scripts build their
+Lambda archives with `python3 -m zipfile`. On those two arms
+`triggers-incomplete-hash` is a live-only catch: it passes the static tiers at
+step 2, Terraform keeps the step-1 deployment because the hash is unchanged,
+and the live check reads `GET /status` as `403 {"message":"Missing
+Authentication Token"}` for its whole poll window (`fail_stale`).
 
 Not yet proved, so not on the list: every other spec and the tuned task forms.

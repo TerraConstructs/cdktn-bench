@@ -66,3 +66,13 @@ reason = "reference 1.0, two broken 0.0; repository-not-emptied-on-delete passes
 spec = "ecr-repo-destroy-force-delete"
 arm = "hcl_modules"
 reason = "reference 1.0 through the module registry sidecar, two broken 0.0; same teardown catch as hcl_raw (RepositoryNotEmptyException)"
+
+[[trusted]]
+spec = "apigw-redeploy"
+arm = "hcl_raw"
+reason = "multi-step: reference 1.0 at both steps, three broken 0.0 at the final step after a green step 1; triggers-incomplete-hash passes the static tiers and is caught by the live check (the stage keeps the step-1 deployment, GET /status stays 403 for the poll window)"
+
+[[trusted]]
+spec = "apigw-redeploy"
+arm = "hcl_modules"
+reason = "multi-step, through the module registry sidecar: reference 1.0 at both steps, three broken 0.0 at the final step; same live-only catch as hcl_raw"

@@ -55,8 +55,8 @@ JS
   cat > lambda-src/version.js <<'JS'
 exports.handler = async () => ({ statusCode: 200, body: JSON.stringify({ version: "1.0.0" }) });
 JS
-  ( cd lambda-src && cp hello.js index.js && zip -q -X ../lambda/hello.zip index.js && rm index.js )
-  ( cd lambda-src && cp version.js index.js && zip -q -X ../lambda/version.zip index.js && rm index.js )
+  ( cd lambda-src && cp hello.js index.js && python3 -m zipfile -c ../lambda/hello.zip index.js && rm index.js )
+  ( cd lambda-src && cp version.js index.js && python3 -m zipfile -c ../lambda/version.zip index.js && rm index.js )
 }
 
 # This script writes no provider.tf of its own -- same rule as
