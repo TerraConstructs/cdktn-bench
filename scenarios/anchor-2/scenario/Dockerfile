@@ -22,12 +22,10 @@ RUN curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "aw
     && ./aws/install \
     && rm -rf aws awscliv2.zip
 
-# CDK CLI globally so deploy.sh / cleanup.sh can call `npx cdk`. Pinned to
-# the exact version cdk_app/package-lock.json resolves for the local
-# `aws-cdk` devDependency (^2.1112.0 -> 2.1135.0 as of the lockfile's
-# generation date), so global `cdk`/`npx cdk` agree — same discipline as
-# arms/awscdk/environment/Dockerfile.
-RUN npm install -g aws-cdk@2.1135.0
+# CDK CLI globally so deploy.sh / cleanup.sh can call `npx cdk`. Pinned to the
+# version cdk_app/package-lock.json resolves for the local `aws-cdk`
+# devDependency, so global `cdk` and `npx cdk` agree.
+RUN npm install -g aws-cdk@2.1149.0
 
 # Copy the CDK app last so edits to TS source don't invalidate the layers
 # above. `npm ci` (not `npm install`) so the committed cdk_app/package-lock.json
