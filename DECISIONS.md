@@ -9689,7 +9689,7 @@ ahead of a live battery and the battery's live verdicts agreed with the
 pre-flight on every allowlisted task in it; any disagreement is recorded in
 the doc, and the task leaves the list.
 
-## Amendment 54 — reasoning effort is a run dimension, recorded on every row and in the cell key — DRAFT
+## Amendment 54 — reasoning effort is a run dimension, recorded on every row and in the cell key — ACCEPTED
 
 **Decision.** Claude Code's reasoning effort becomes a controlled, recorded
 factor. `scripts/run-bench.sh --effort LEVEL` (or `EFFORT=`) passes
@@ -9745,7 +9745,9 @@ offline (`gates/tests/test_emit_result.py::TestReadEffort`,
 `test/test_run_bench_wrapper.py::TestEffortWiring`,
 `metrics/test_tokens_to_green.py::TestEffortDimension`/`TestEffortFrontier`).
 
-## Amendment 55 — the verifier records every check it evaluates in `verifier/checks.json` — DRAFT
+**Promoted by.** `jobs/promo-54-58/2026-12-06__09-09-59` (`lambda-alias-tracks-unpublished-latest-awscdk`, `--effort high`): the row carries `effort: high`. `jobs/promo-55/2026-12-09__15-16-25` repeats it on `hcl_raw`.
+
+## Amendment 55 — the verifier records every check it evaluates in `verifier/checks.json` — ACCEPTED
 
 **Decision.** The generated verifier (`tests/tiers.py`, from
 `generator/verify_py.py`) writes `checks.json` beside the transcript harbor
@@ -9797,7 +9799,9 @@ entries and per-assertion live-check entries, with the row's reward and
 live-check outcome equal to what the transcript and `live_check-result.json`
 say.
 
-## Amendment 56 — out-of-band seeding and the neighbours survival tier, opt-in per spec — DRAFT
+**Promoted by.** `jobs/promo-55/2026-12-09__15-16-25` (`named-resource-replacement-hcl-raw`): the row's `tier_evidence.checks` carries four per-rule tier-1 entries (`policy.rego:66`, `:79`, `:109`, `:120`) and five live-check assertions with their outcome, reward 1.0. Every entry is a pass; no live failing row exists yet.
+
+## Amendment 56 — out-of-band seeding and the neighbours survival tier, opt-in per spec — ACCEPTED
 
 **Decision.** A spec may declare `out_of_band` resources (`specs/SCHEMA.md`
 §2.8). These come from a closed set of four kinds (S3 bucket, SSM parameter,
@@ -9860,7 +9864,9 @@ three `neighbours` entries plus an `outcome` entry equal to
 deleting the three out-of-band resources. Until then the tier has been
 exercised against a fake AWS layer and the emulator pre-flight only.
 
-## Amendment 57 — the Claude Code CLI is pinned, and every row records the release its agent ran — DRAFT
+**Promoted by.** `jobs/promo-54-58/2026-12-06__09-09-59`: three `neighbours` entries and the outcome, all `pass`, non-gating. The shard held none of the three out-of-band resources after the reset. Only the SSM, S3 and log-group survival paths ran live; no neighbour was destroyed live.
+
+## Amendment 57 — the Claude Code CLI is pinned, and every row records the release its agent ran — ACCEPTED
 
 **Decision.** The Claude Code CLI under test becomes a controlled, recorded
 factor. `scripts/claude-code.version` holds the one pinned release, `2.1.337`
@@ -9948,6 +9954,8 @@ has only been exercised offline
 (`test/test_run_bench_wrapper.py::TestClaudeCodeVersionPin`,
 `gates/tests/test_emit_result.py::TestReadCliVersion`,
 `metrics/test_tokens_to_green.py::TestCliVersionReporting`).
+
+**Promoted by.** `jobs/promo-54-58/2026-12-06__09-09-59` and `jobs/promo-55/2026-12-09__15-16-25`: both rows carry `cli_version` and `cli_version_requested` `2.1.337`.
 
 ## Amendment 58 — the aws-bench runner moves from v0.7.0 to current main — DRAFT
 
