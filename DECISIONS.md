@@ -9957,7 +9957,7 @@ has only been exercised offline
 
 **Promoted by.** `jobs/promo-54-58/2026-12-06__09-09-59` and `jobs/promo-55/2026-12-09__15-16-25`: both rows carry `cli_version` and `cli_version_requested` `2.1.337`.
 
-## Amendment 58 — the aws-bench runner moves from v0.7.0 to current main — DRAFT
+## Amendment 58 — the aws-bench runner moves from v0.7.0 to current main — ACCEPTED
 
 **Decision.** `pyproject.toml` pins `aws-bench` at
 `ee12faa4435a0da5dd8dcef0041642039edbc9c3` (upstream main, package version
@@ -10063,6 +10063,8 @@ produced them. A post-bump row is one from a job started after this pin landed.
 a mutating multi-step task. The trial must finish with its row emitted, and the
 reset must land in `scenario-reset-<trial name>/` and leave the shard
 uncontaminated.
+
+**Promoted by.** `env setup` 5/5 on the bumped runner, then `jobs/promo-58-multistep/2026-12-09__19-39-10` (`apigw-redeploy-awscdk`, two steps, reward 1.0): the row was emitted, the reset landed in `scenario-reset-<trial name>/` and returned the shard to baseline.
 
 ## Amendment 59 — every row records the runner that ran its trial — DRAFT
 
