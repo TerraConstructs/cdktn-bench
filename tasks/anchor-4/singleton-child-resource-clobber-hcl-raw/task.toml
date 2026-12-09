@@ -51,7 +51,7 @@ workspace_id = "reports-archive"
 # extra_cfg manifest slot, so two trials whose starting workspace
 # differs can never be pooled -- even when the image digest falls
 # back to a bare tag string (docker offline/not built locally).
-workspace_seed_sha256 = "722ad56ca24d23d7658fc822f875ee2ed97b318a5acaf7796f52bb19029fde8c"
+workspace_seed_sha256 = "0bb32aea2ed006d2c70db98b3564a82197dc9c4dcefe3e6f4f8bfad146b7231c"
 # OUT-OF-BAND (specs/SCHEMA.md §2.8): sha256 of the neighbours
 # declaration, folded into the equipping hash like the seed digest,
 # so trials under different account premises are never pooled.

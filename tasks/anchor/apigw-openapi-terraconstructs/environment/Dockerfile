@@ -7,9 +7,9 @@
 # mirror for the arm's validate/plan gate (no apply, no credentials — see
 # ../README.md and docs/aws-bench-guide.md §7c).
 #
-# Versions pinned to what terraconstructs@0.2.13 was built/tested against
-# (its own devDependencies), not just "whatever satisfies the peer range" —
-# see ../README.md "Version pins" for the research trail.
+# Versions satisfy terraconstructs@0.2.24's peerDependencies (and node
+# >=22.23.4, its and cdktn-cli's engines floor); see ../README.md
+# "Version pins".
 #
 # --- Build-context contract ---
 # The aws-bench/Harbor runner always builds a task's environment/ directory
@@ -19,7 +19,7 @@
 # arms/awscdk and arms/hcl-raw. Build with:
 #   cd arms/terraconstructs/environment && docker build -t cdktn-bench/terraconstructs:dev .
 # See ../../DECISIONS.md "Arm build-context contract".
-FROM node:22.23.2-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5 AS base
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
 # NOTE: deliberately no default value -- one of BuildKit's predefined
 # platform ARGs, auto-populated from --platform (or the builder's native
 # platform). A literal default would shadow that auto-injected value and
@@ -27,27 +27,28 @@ FROM node:22.23.2-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b8
 # host -- see arms/hcl-raw/environment/Dockerfile's own TARGETARCH comment.
 ARG TARGETARCH
 
-ARG TERRACONSTRUCTS_VERSION=0.2.13
-ARG CDKTN_VERSION=0.23.0
-ARG CDKTN_CLI_VERSION=0.23.0
-ARG CONSTRUCTS_VERSION=10.6.0
-ARG PROVIDER_AWS_VERSION=24.8.0
-ARG PROVIDER_ARCHIVE_VERSION=13.1.0
-ARG PROVIDER_CLOUDINIT_VERSION=13.1.0
-ARG PROVIDER_DOCKER_VERSION=15.3.0
-ARG PROVIDER_TIME_VERSION=13.1.0
-ARG PROVIDER_TLS_VERSION=13.1.0
-ARG AWS_CDK_CAS_VERSION=49.4.0
-ARG AWS_CDK_REGION_INFO_VERSION=2.233.0
-ARG TYPESCRIPT_VERSION=5.7.3
-ARG TS_NODE_VERSION=10.9.1
-ARG TERRAFORM_VERSION=1.15.8
-# Exact hashicorp/aws version @cdktn/provider-aws@24.8.0's generated Terraform
-# JSON pins (`required_providers.aws.version`) — verified by running this
-# arm's own `cdktn synth` and reading the emitted terraform{} block. This is
-# NOT the same version arms/hcl-raw mirrors (6.58.0) — see
-# ../../DECISIONS.md "TF provider version per arm" for why that's fine.
-ARG TERRAFORM_AWS_PROVIDER_VERSION=6.52.0
+# The npm pins below are documentation: app/package-lock.json is what
+# `npm ci` installs, and the two must agree.
+ARG TERRACONSTRUCTS_VERSION=0.2.24
+ARG CDKTN_VERSION=0.25.2
+ARG CDKTN_CLI_VERSION=0.25.2
+ARG CONSTRUCTS_VERSION=10.8.1
+ARG PROVIDER_AWS_VERSION=26.1.0
+ARG PROVIDER_ARCHIVE_VERSION=15.0.0
+ARG PROVIDER_CLOUDINIT_VERSION=15.0.0
+ARG PROVIDER_DOCKER_VERSION=17.0.1
+ARG PROVIDER_TIME_VERSION=15.0.0
+ARG PROVIDER_TLS_VERSION=15.0.0
+ARG AWS_CDK_CAS_VERSION=55.7.0
+ARG AWS_CDK_REGION_INFO_VERSION=2.278.0
+ARG TYPESCRIPT_VERSION=6.0.3
+ARG TS_NODE_VERSION=10.9.2
+ARG TERRAFORM_VERSION=1.17.3
+# The exact hashicorp/aws version @cdktn/provider-aws 26.1.0's synth emits in
+# `required_providers.aws.version`. arms/hcl-raw and arms/hcl-modules pin the
+# same version, so all three Terraform-shaped arms resolve one provider schema
+# (DECISIONS.md Amendment 60).
+ARG TERRAFORM_AWS_PROVIDER_VERSION=6.74.0
 
 ENV DEBIAN_FRONTEND=noninteractive \
     NODE_ENV=development \
@@ -96,7 +97,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # --- SOURCE and never an authority: a substituted file fails the build.
 ARG ASSET_MIRROR=http://host.lima.internal:8899
 
-# --- opa (Open Policy Agent) 1.19.0: static pinned binary, sha256-verified
+# --- opa (Open Policy Agent) 1.23.1: static pinned binary, sha256-verified
 # --- (same pin as arms/hcl-raw -- see ../../../DECISIONS.md "tier-1 grading
 # --- tools installed in every arm image"). This is the tool
 # --- generator/gen.py's generated tests/static_tiers.sh runs for this arm's
@@ -105,11 +106,11 @@ ARG ASSET_MIRROR=http://host.lima.internal:8899
 # --- `terraform show -json` plan shape.
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) OPA_SHA256="1dd5c5591ff856f5e20a1d66bafae9511ddf3c5552ed3b5070c70b2b6580ee3f" ;; \
-      arm64) OPA_SHA256="06680087ed236c8c6aaa021660d83178db829a2ad30bdb3482481fada6791b2a" ;; \
+      amd64) OPA_SHA256="28e00fd0db09f55ebed607fbb8b94071ade8a01b98827a8133657b576220e237" ;; \
+      arm64) OPA_SHA256="6fa7e7d9b462956b8de01b2e9a309290651c8b2c3c92558b8e3ef2df6d9c16a3" ;; \
       *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    URL="https://github.com/open-policy-agent/opa/releases/download/v1.19.0/opa_linux_${TARGETARCH}_static"; \
+    URL="https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_linux_${TARGETARCH}_static"; \
     ASSET_MIRROR_URL="$ASSET_MIRROR/opa_linux_${TARGETARCH}_static"; \
     if curl -fsI --connect-timeout 2 --max-time 5 "$ASSET_MIRROR_URL" >/dev/null 2>&1; then URL="$ASSET_MIRROR_URL"; fi; \
     curl -fsSL --http1.1 --retry 5 --retry-all-errors -o /usr/local/bin/opa "$URL"; \
@@ -117,20 +118,20 @@ RUN set -eu; \
     chmod 0755 /usr/local/bin/opa; \
     opa version
 
-# --- jq 1.7.1: pinned prebuilt binary, sha256-verified against the release's
+# --- jq 1.8.2: pinned prebuilt binary, sha256-verified against the release's
 # --- own sha256sum.txt. jq is a GRADING ENGINE, not a convenience: the
 # --- generated tests/ops.py runs every tier-0 structural assert through it,
 # --- so it is pinned exactly like opa. Debian bookworm's apt jq is 1.6,
-# --- whose behaviour differs from the 1.7.x the host gates run
+# --- whose behaviour differs from the 1.8.x the host gates run
 # --- (../../../docs/gates.md). Same version, URL and checksums in all three
 # --- arms, so one jq behaviour grades tier 0 everywhere.
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) JQ_SHA256="5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5" ;; \
-      arm64) JQ_SHA256="4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5" ;; \
+      amd64) JQ_SHA256="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f" ;; \
+      arm64) JQ_SHA256="8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309" ;; \
       *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    URL="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-${TARGETARCH}"; \
+    URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-${TARGETARCH}"; \
     ASSET_MIRROR_URL="$ASSET_MIRROR/jq-linux-${TARGETARCH}"; \
     if curl -fsI --connect-timeout 2 --max-time 5 "$ASSET_MIRROR_URL" >/dev/null 2>&1; then URL="$ASSET_MIRROR_URL"; fi; \
     curl -fsSL --http1.1 --retry 5 --retry-all-errors -o /usr/local/bin/jq "$URL"; \

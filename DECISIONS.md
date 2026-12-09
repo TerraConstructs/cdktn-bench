@@ -10114,3 +10114,112 @@ then the record has been exercised offline only
 `gates/tests/test_emit_result.py::TestReadRunner`,
 `metrics/test_tokens_to_green.py::TestRunnerReporting`,
 `metrics/test_validate_result.py`).
+
+## Amendment 60 — the IaC toolchain pins move to current releases and freeze; one `hashicorp/aws` for every Terraform-shaped arm — DRAFT
+
+**Decision.** Before the first benchmark battery, every IaC toolchain pin in the
+four arm images moves to the current release, and the set below then freezes: a
+later bump is a new amendment. No battery has run, so no row straddles the bump.
+
+| Component | Arm(s) | Old | New |
+|---|---|---|---|
+| node base image | awscdk, terraconstructs | `node:22.23.2-bookworm-slim` | `node:22.23.5-bookworm-slim@sha256:be979e55…` (index digest) |
+| aws-cdk CLI | awscdk | 2.1135.0 | 2.1149.0 |
+| aws-cdk-lib | awscdk | 2.263.0 | 2.278.0 |
+| @types/node | awscdk, terraconstructs | 22.15.30 / 20.19.9 | 22.20.7 |
+| cfn-guard (capability, not an oracle) | awscdk | 3.2.0 | 3.4.0 |
+| terraconstructs | terraconstructs | 0.2.13 | 0.2.24 |
+| cdktn / cdktn-cli | terraconstructs | 0.23.0 | 0.25.2 |
+| constructs | terraconstructs | 10.6.0 | 10.8.1 |
+| @cdktn/provider-aws | terraconstructs | 24.8.0 | 26.1.0 |
+| @cdktn/provider-archive, -cloudinit, -time, -tls | terraconstructs | 13.1.0 | 15.0.0 |
+| @cdktn/provider-docker | terraconstructs | 15.3.0 | 17.0.1 |
+| @aws-cdk/cloud-assembly-schema | terraconstructs | 49.4.0 | 55.7.0 |
+| @aws-cdk/region-info | terraconstructs | 2.233.0 | 2.278.0 |
+| typescript / ts-node | terraconstructs | 5.7.3 / 10.9.1 | 6.0.3 / 10.9.2 |
+| terraform | terraconstructs, hcl-raw, hcl-modules | 1.15.8 | 1.17.3 |
+| `hashicorp/aws` | terraconstructs | 6.52.0 | **6.74.0** |
+| `hashicorp/aws` | hcl-raw, hcl-modules | 6.66.0 | **6.74.0** |
+| `hashicorp/archive` (mirror) | terraconstructs | 2.8.0 | 2.8.1 |
+| `hashicorp/tls` (mirror) | hcl-modules | 4.4.1 | 4.4.2 |
+| opa | all four | 1.19.0 | 1.23.1 |
+| jq | all four | 1.7.1 | 1.8.2 |
+| uv | awscdk, hcl-raw, hcl-modules | 0.12.18 | 0.13.13 |
+| AWS Docs MCP | awscdk, hcl-raw, hcl-modules | 1.2.1 | 1.2.8 |
+| terraform-aws-modules | hcl-modules | dynamodb-table 5.5.2, ecr 3.2.0, ecs 7.6.1, eks 21.25.1, iam 6.8.2, lambda 8.8.2, s3-bucket 5.16.1, sns 7.1.1, vpc 6.7.3 | 5.5.3, 3.2.1, 7.8.0, 21.30.2, 6.12.0, 8.13.4, 5.18.0, 7.2.0, 6.9.0 |
+
+Kept: typescript 7.0.2 and constructs 10.8.1 on awscdk, hcl2json 0.6.9, AWS CDK MCP
+1.0.15 with MCP SDK 1.30.0, the debian base digest, and every other vendored module
+(acm 6.3.1 and 6.2.0, alb, apigateway-v2, autoscaling, kms 4.2.2 and 4.0.0, rds,
+route53, security-group, sqs, step-functions). Node 22.24.0 is out but has no Docker
+Hub image yet; 22.23.5 is the newest published 22.x and meets the `>=22.23.4` engines
+floor terraconstructs 0.2.24 and cdktn-cli 0.25.2 declare.
+
+**One `hashicorp/aws` across the Terraform-shaped arms.** This supersedes "TF
+provider version per arm (not forced to match)" and the per-arm split Amendment 48
+kept. `@cdktn/provider-aws` 26.1.0's bindings make `cdktn synth` emit
+`required_providers.aws.version = "6.74.0"` (checked by running synth on the arm's
+own preflight app), so that arm can mirror nothing else. 6.74.0 also satisfies every
+vendored module floor (the tightest is `ecs` 7.8.0 at `>= 6.71`). The HCL arms
+therefore pin 6.74.0 rather than the newer 6.75.0, and the three arms now resolve one
+provider schema: a cross-arm score difference can no longer be a provider-version
+difference. `generator/tests/test_vendored_modules.py` checks the floors against the
+hcl-raw Dockerfile pin.
+
+**Behaviour changes the bump brings into the agent container.**
+
+- cdktn-cli 0.25 sends usage telemetry unless `CHECKPOINT_DISABLE` is set (the image
+  sets it) or `cdktf.json` says `"sendUsageTelemetry": false`. The arm's `cdktf.json`
+  now says so, which also covers host gates that run synth outside the image.
+- aws-cdk 2.1149.0 detects an AI agent from the environment, prints `AI agent
+  detected` and switches `--progress` to `errors-only` unless `cdk.json` or a flag
+  sets `progress`. The awscdk arm's deploy output is quieter than before. This is
+  vendor behaviour and part of the arm, so it is not overridden.
+- The `cdk diff --fail` never-deployed guard (`gen.IDEMPOTENCE_COMPLETION_MARKER`)
+  was re-measured on 2.1149.0 with no credentials: exit 1, `Unable to resolve AWS
+  account to use.`, and no `Number of stacks with differences` marker. The guard
+  holds.
+- AWS Docs MCP 1.2.8 runs on MCP SDK 2.x in its own uv tool environment. The CDK
+  MCP server stays on SDK 1.30.0.
+
+**Gate evidence.**
+
+- `make build-arms` builds all four images, and `make preflight` passes on each one
+  offline. The terraconstructs image reports node 22.23.5, typescript 6.0.3, cdktn
+  0.25.2, terraform 1.17.3 and terraconstructs 0.2.24, and inits offline against a
+  mirror holding only `hashicorp/aws` 6.74.0 and `hashicorp/archive` 2.8.1.
+- The `make ci` per-spec gates (gen-sync, check-paths, seed-parity, tier1-coverage,
+  falsifiability, grading-proof) pass on every spec and every enabled arm under
+  terraform 1.17.3, opa 1.23.1 and jq 1.8.2, once the three changes above are in.
+  Every catch fires at the tier its spec predicts.
+- `gates/preflight_emulator.py --all` passes on all 14 allowlisted (spec, arm) pairs.
+  Every reference earns 1.0, every broken fixture earns its expected reward, and the
+  neighbours tier reads as predicted. No pair leaves the allowlist.
+
+**Oracle and gate changes the bump forced.** None weakens an assert, and no trap moved.
+
+- `terraform-aws-modules/s3-bucket` 5.18.0 builds its deny-insecure-transport policy
+  from `aws_iam_policy_document` data sources whose resources are the literal
+  placeholders `_S3_BUCKET_ARN_` and `_S3_BUCKET_ARN_/*`, substituted at apply time.
+  `s3-bucket-hardening-decomposition`'s policy gains one equivalent-shape body
+  that accepts exactly that composed document, scoped to the bucket's own module
+  call. `tls-policy-misses-object-arn` is still denied with the same message on every
+  arm.
+- Terraform 1.17 can end an error stream with a colour reset and no newline, so the
+  falsifiability gate's toolchain-failure label may arrive as `\x1b[0mPLAN FAILED`.
+  The tier-0 regex allows leading SGR codes and still anchors the label to a whole
+  line.
+- `generator/check_reference_paths.py` now stages `neighbours.py` and `_live_lib.py`
+  next to a spec's `verify.py`, which imports both at load. This bug predates the
+  bump; the bump's gate run exposed it.
+- Module line citations in hand-authored `solve.sh`, spec seeds and Rego comments
+  were remapped to the new module versions.
+
+**Operator re-runs.** `make build-arms` (the Dockerfiles changed, so the equipping hash
+moves), then `env setup` on every shard before the next live run. The anchor scenario
+containers (`scenarios/anchor{,-1..4}/scenario/Dockerfile`) pin the deploy-side CDK
+CLI on their own; they are not arm images and move with the shard scenarios.
+
+**What promotes this.** One live trial per arm (awscdk, hcl_raw, terraconstructs,
+hcl_modules) on the rebuilt images, each emitting its row with the image's toolchain
+versions as pinned above.

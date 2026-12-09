@@ -5,7 +5,7 @@
 # file (destructive-safe rule).
 #
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1):
-# `terraform-aws-modules/s3-bucket/aws` 5.16.1 authors both graded resources
+# `terraform-aws-modules/s3-bucket/aws` 5.18.0 authors both graded resources
 # -- the bucket, and the `aws_s3_bucket_policy` attached to it, which
 # `attach_policy = true` is what creates (main.tf:713). The two data sources
 # have no module counterpart and stay raw; resolving the deploying session
@@ -46,7 +46,7 @@ data "aws_iam_session_context" "deployer" {
 
 module "artifacts" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = local.bucket_name
 

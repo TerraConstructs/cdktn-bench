@@ -28,6 +28,7 @@ import pytest
 from gates.oracle_falsifiability import (
     _is_stub,
     check_arm,
+    observed_tier,
     task_dir,
     toolchain_failure_context,
 )
@@ -183,3 +184,12 @@ class TestToolchainFailureContext:
     def test_it_never_returns_more_than_asked(self) -> None:
         noisy = "\n".join(["Error: %d" % i for i in range(50)]) + "\nPLAN FAILED\n"
         assert len(toolchain_failure_context(noisy, keep=3)) == 3
+
+    def test_a_colour_reset_before_the_label_is_still_tier_0(self) -> None:
+        # terraform can end its error output with a reset and no newline.
+        stdout = "Error: Unsupported argument\n\x1b[0m\x1b[0mPLAN FAILED\n"
+        assert observed_tier(stdout) == "0"
+        assert toolchain_failure_context(stdout)
+
+    def test_a_label_mid_line_is_not_a_verdict(self) -> None:
+        assert observed_tier("resource name: x PLAN FAILED\n") is None

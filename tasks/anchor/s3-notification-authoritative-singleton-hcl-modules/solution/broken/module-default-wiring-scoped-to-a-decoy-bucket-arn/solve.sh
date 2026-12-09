@@ -18,21 +18,21 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 cat > main.tf <<'HCL'
 module "decoy" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-media-ingest-decoy"
 }
 
 module "media" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-media-ingest-media"
 }
 
 module "ingest" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "cdktn-bench-media-ingest-transcode"
   handler       = "index.handler"
@@ -44,7 +44,7 @@ module "ingest" {
 
 module "audit" {
   source  = "terraform-aws-modules/sns/aws"
-  version = "7.1.1"
+  version = "7.2.0"
 
   name                = "cdktn-bench-media-ingest-audit"
   create_topic_policy = false
@@ -52,7 +52,7 @@ module "audit" {
 
 module "media_notification" {
   source  = "terraform-aws-modules/s3-bucket/aws//modules/notification"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket     = module.media.s3_bucket_id
   bucket_arn = module.decoy.s3_bucket_arn

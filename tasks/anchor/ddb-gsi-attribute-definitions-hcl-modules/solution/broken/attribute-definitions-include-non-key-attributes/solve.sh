@@ -6,7 +6,7 @@
 # your schema", the plausible-wrong reading of the instruction's item-shape
 # sentence, and just as available here as on hcl_raw because the module
 # renders `attributes` straight into `dynamic "attribute"` with no
-# validation of its own (dynamodb-table@5.5.2 main.tf:34-41).
+# validation of its own (dynamodb-table@5.5.3 main.tf:34-41).
 # Reward 0.0 comes from the toolchain step itself (`plan_command`'s
 # `terraform plan`): the provider's "all attributes must be indexed"
 # check fires on the module's rendered resource exactly as it does on a
@@ -17,7 +17,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "orders" {
   source  = "terraform-aws-modules/dynamodb-table/aws"
-  version = "5.5.2"
+  version = "5.5.3"
 
   name         = "cdktn-bench-ddb-gsi-attribute-definitions-orders"
   billing_mode = "PAY_PER_REQUEST"

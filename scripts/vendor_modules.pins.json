@@ -6,25 +6,25 @@
   "modules": [
     {
       "name": "vpc",
-      "version": "6.7.3",
-      "tag": "v6.7.3",
-      "commit": "b3abd6df2ecf052451a361ed55b8f06f8742a795",
+      "version": "6.9.0",
+      "tag": "v6.9.0",
+      "commit": "de96717ffa9ef9315ea14687055c0d53f85db5c6",
       "decoy": false,
       "why": "named-resource-replacement (root + modules/vpc-endpoints)"
     },
     {
       "name": "ecr",
-      "version": "3.2.0",
-      "tag": "v3.2.0",
-      "commit": "b6ef04d088cf91d5ba9505132e9ff7c9f847ed5d",
+      "version": "3.2.1",
+      "tag": "v3.2.1",
+      "commit": "f05e615fa452e813935986295e7770f8fa96948b",
       "decoy": false,
       "why": "ecr-repo-destroy-force-delete"
     },
     {
       "name": "lambda",
-      "version": "8.8.2",
-      "tag": "v8.8.2",
-      "commit": "9d32ec285f7c30c784516ff546ae282cce71e8a7",
+      "version": "8.13.4",
+      "tag": "v8.13.4",
+      "commit": "a3aef1392880f02f6b52bbd553c4d12f565541db",
       "decoy": false,
       "why": "every lambda-bearing spec (root + modules/alias)"
     },
@@ -54,17 +54,17 @@
     },
     {
       "name": "dynamodb-table",
-      "version": "5.5.2",
-      "tag": "v5.5.2",
-      "commit": "c38423ae6c92825e7cc4376c7f81deb20a676f2b",
+      "version": "5.5.3",
+      "tag": "v5.5.3",
+      "commit": "0be573f36fa436cc2953a2615eba89239c033e6c",
       "decoy": false,
       "why": "ddb-gsi-attribute-definitions"
     },
     {
       "name": "sns",
-      "version": "7.1.1",
-      "tag": "v7.1.1",
-      "commit": "61ac1dc530fd08965a0ce480352e554cc827ff05",
+      "version": "7.2.0",
+      "tag": "v7.2.0",
+      "commit": "4538b7e208f5bbd6c9972f427f85c9bd735aedad",
       "decoy": false,
       "why": "s3-notification-authoritative-singleton"
     },
@@ -94,25 +94,25 @@
     },
     {
       "name": "ecs",
-      "version": "7.6.1",
-      "tag": "v7.6.1",
-      "commit": "60b428812ddcffe48abc6af0988fe826c89da961",
+      "version": "7.8.0",
+      "tag": "v7.8.0",
+      "commit": "6d187ac6f1449af60ff83eabff9f96bc24274cef",
       "decoy": false,
       "why": "ecs-swappiness (modules/service + modules/container-definition)"
     },
     {
       "name": "s3-bucket",
-      "version": "5.16.1",
-      "tag": "v5.16.1",
-      "commit": "5dc2f1f89743ab935114b0b039bc88044a672ca2",
+      "version": "5.18.0",
+      "tag": "v5.18.0",
+      "commit": "65413ddedcd584e8e7601bc72792a827ec773c23",
       "decoy": false,
       "why": "every bucket spec (root + modules/notification + modules/object)"
     },
     {
       "name": "iam",
-      "version": "6.8.2",
-      "tag": "v6.8.2",
-      "commit": "55514b7873c411040395e024a422684998da77c2",
+      "version": "6.12.0",
+      "tag": "v6.12.0",
+      "commit": "b14e67d712ffe778cee3e6861b39e6a9c0502fe7",
       "decoy": false,
       "why": "iam-managed-policy-exclusive-vs-attachment (modules/iam-role)"
     },
@@ -166,11 +166,11 @@
     },
     {
       "name": "eks",
-      "version": "21.25.1",
-      "tag": "v21.25.1",
-      "commit": "5bb7855c49194aabb2e36448ed990931f1c932ae",
+      "version": "21.30.2",
+      "tag": "v21.30.2",
+      "commit": "25c846a384bc66d16cc801d2f851431deb38de5d",
       "decoy": true,
-      "why": "decoy: no spec needs a cluster; carries the tightest aws floor (>= 6.59)"
+      "why": "decoy: no spec needs a cluster"
     }
   ]
 }

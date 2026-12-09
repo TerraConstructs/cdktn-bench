@@ -11,7 +11,7 @@
 # snapshot still says `EUR`.
 #
 # WHY IT IS STILL A TIER-0 FIXTURE ONCE THE ALIAS IS MODULE-AUTHORED:
-# `lambda//modules/alias` 8.8.2 passes `function_version` straight through to
+# `lambda//modules/alias` 8.13.4 passes `function_version` straight through to
 # `aws_lambda_alias.with_refresh`, and the plan normaliser hoists that resource
 # out of the module body into `root_module.resources`, so
 # `.planned_values...aws_lambda_alias.values.function_version` reads `"1"` here
@@ -27,7 +27,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "quote_service_packages" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket_prefix = "cdktn-bench-quote-service-"
   force_destroy = true
@@ -35,7 +35,7 @@ module "quote_service_packages" {
 
 module "quote_service_package" {
   source  = "terraform-aws-modules/s3-bucket/aws//modules/object"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket         = module.quote_service_packages.s3_bucket_id
   key            = "quote-service.zip"
@@ -44,7 +44,7 @@ module "quote_service_package" {
 
 module "quote_service" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "cdktn-bench-quote-service"
   handler       = "index.handler"
@@ -66,7 +66,7 @@ module "quote_service" {
 
 module "quote_service_live" {
   source  = "terraform-aws-modules/lambda/aws//modules/alias"
-  version = "8.8.2"
+  version = "8.13.4"
 
   name             = "quote-service-live"
   function_name    = module.quote_service.lambda_function_name

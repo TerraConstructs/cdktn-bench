@@ -13,7 +13,7 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 cat > main.tf <<'HCL'
 module "orders_fn" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "orders"
   handler       = "index.handler"

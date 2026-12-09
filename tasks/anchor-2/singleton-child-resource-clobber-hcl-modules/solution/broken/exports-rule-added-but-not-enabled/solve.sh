@@ -7,7 +7,7 @@
 # prefix, right storage class, right day count -- and left switched off. The
 # document is valid, the plan and the apply are green, and nothing ever moves
 # to Glacier. `enabled = false` on the list element is the module spelling of
-# the same mistake: s3-bucket@5.16.1 main.tf:366 maps that boolean onto the
+# the same mistake: s3-bucket@5.18.0 main.tf:387 maps that boolean onto the
 # planned `status = "Disabled"` the other TF-shaped arms write directly, so
 # there is no module default standing between this fixture and the policy.
 #
@@ -25,7 +25,7 @@ set -uo pipefail
 cat > main.tf <<'TF'
 module "reports" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-reports-archive"
   force_destroy = true

@@ -78,33 +78,43 @@ jobs:
       # Pinned to the exact version arms/hcl-raw/environment/Dockerfile's own
       # TERRAFORM_VERSION build arg uses, so CI's offline-plan behavior
       # matches what the arm images themselves run.
-      - name: Install terraform (1.15.8, matches arms/hcl-raw/environment/Dockerfile)
+      - name: Install terraform (1.17.3, matches arms/hcl-raw/environment/Dockerfile)
         uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.15.8"
+          terraform_version: "1.17.3"
           terraform_wrapper: false
 
-      # node/npm/jq ship preinstalled on the ubuntu-latest runner image;
-      # not pinned here beyond what that image provides -- only the arm
-      # Docker images themselves (which run the agent's actual solution)
-      # carry a hard version pin (DECISIONS.md "Pinning standard"). CI's
-      # own host-side node/npm is used only by
-      # generator/check_reference_paths.py / gates/oracle_falsifiability.py
-      # to run each arm's toolchain against a HAND-authored reference
-      # fixture outside any container, same tool family, looser pin.
-      - name: Show preinstalled node/npm/jq versions
+      # terraconstructs and cdktn-cli declare node >=22.23.4, newer than the
+      # runner image's preinstalled node. jq is pinned: tier 0 is graded
+      # through it, and docs/gates.md requires the arm images' jq minor.
+      - name: Install node 22.23.5 (matches the node arm Dockerfiles)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+
+      - name: Install jq 1.8.2 (pinned, sha256-verified — matches every arm Dockerfile)
+        run: |
+          set -eu
+          JQ_SHA256="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"  # linux_amd64 (ubuntu-latest runner arch)
+          curl -fsSL -o /tmp/jq \
+            "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"
+          echo "${JQ_SHA256}  /tmp/jq" | sha256sum -c -
+          sudo install -m 0755 /tmp/jq /usr/local/bin/jq
+          rm -f /tmp/jq
+
+      - name: Show node/npm/jq versions
         run: node --version && npm --version && jq --version
 
       # Pinned to the exact version + sha256 arms/hcl-raw/environment/Dockerfile
-      # and arms/terraconstructs/environment/Dockerfile install (opa 1.19.0) --
+      # and arms/terraconstructs/environment/Dockerfile install (opa 1.23.1) --
       # this is the tool generator/gen.py's generated tests/static_tiers.sh
       # actually invokes for tier-1 on both TF arms.
-      - name: Install opa 1.19.0 (pinned, sha256-verified — matches arms/hcl-raw + arms/terraconstructs Dockerfiles)
+      - name: Install opa 1.23.1 (pinned, sha256-verified — matches arms/hcl-raw + arms/terraconstructs Dockerfiles)
         run: |
           set -eu
-          OPA_SHA256="1dd5c5591ff856f5e20a1d66bafae9511ddf3c5552ed3b5070c70b2b6580ee3f"  # linux_amd64 (ubuntu-latest runner arch)
+          OPA_SHA256="28e00fd0db09f55ebed607fbb8b94071ade8a01b98827a8133657b576220e237"  # linux_amd64 (ubuntu-latest runner arch)
           curl -fsSL -o /usr/local/bin/opa \
-            "https://github.com/open-policy-agent/opa/releases/download/v1.19.0/opa_linux_amd64_static"
+            "https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_linux_amd64_static"
           echo "${OPA_SHA256}  /usr/local/bin/opa" | sha256sum -c -
           sudo chmod 0755 /usr/local/bin/opa
           opa version
@@ -133,15 +143,15 @@ jobs:
           hcl2json -version
 
       # Pinned to the exact version + sha256 arms/awscdk/environment/Dockerfile
-      # installs (cfn-guard 3.2.0) -- the tool tests/static_tiers.sh invokes
+      # installs (cfn-guard 3.4.0) -- the tool tests/static_tiers.sh invokes
       # for tier-1 on the awscdk arm.
-      - name: Install cfn-guard 3.2.0 (pinned, sha256-verified — matches arms/awscdk Dockerfile)
+      - name: Install cfn-guard 3.4.0 (pinned, sha256-verified — matches arms/awscdk Dockerfile)
         run: |
           set -eu
           CFN_GUARD_ASSET="cfn-guard-v3-x86_64-linux-latest.tar.gz"  # linux_amd64 (ubuntu-latest runner arch)
-          CFN_GUARD_SHA256="c78f7a1a6c2674f7edbf0ebdc0590126487a14b103e434aea31205a4d1034d21"
+          CFN_GUARD_SHA256="5be26bbd2a6be7459e698baad25a0a1bf81359383387be4658a97cce64d1be2e"
           curl -fsSL -o /tmp/cfn-guard.tar.gz \
-            "https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.2.0/${CFN_GUARD_ASSET}"
+            "https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.4.0/${CFN_GUARD_ASSET}"
           echo "${CFN_GUARD_SHA256}  /tmp/cfn-guard.tar.gz" | sha256sum -c -
           tar -xzf /tmp/cfn-guard.tar.gz -C /tmp
           sudo install -m 0755 /tmp/cfn-guard-v3-*-linux-latest/cfn-guard /usr/local/bin/cfn-guard

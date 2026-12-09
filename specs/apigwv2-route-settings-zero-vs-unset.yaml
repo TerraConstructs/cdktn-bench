@@ -107,7 +107,7 @@ arms:
       vendored (it is -- arms/hcl-modules/environment/modules/manifest.json):
       that module authors the API, the route, the integration and the stage
       from one `routes` map plus one `stage_name`, and
-      `terraform-aws-modules/lambda/aws` 8.8.2 authors the function and its
+      `terraform-aws-modules/lambda/aws` 8.13.4 authors the function and its
       execution role. The composition being measured survives intact, because
       the trapped attribute is a plain passthrough: `stage_default_route_settings`
       (apigateway-v2 6.1.1 variables.tf) is an object whose

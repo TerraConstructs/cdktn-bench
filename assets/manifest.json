@@ -32,8 +32,8 @@
     {
       "name": "cfn-guard-v3-aarch64-linux-latest.tar.gz",
       "arch": "arm64",
-      "url": "https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.2.0/cfn-guard-v3-aarch64-linux-latest.tar.gz",
-      "sha256": "d562e14831794a4859782f5609186970373e8e0a049fbded2c01612d2dcdb087",
+      "url": "https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.4.0/cfn-guard-v3-aarch64-linux-latest.tar.gz",
+      "sha256": "9bb19685ab66fb7bb11ec67c6eeb63f10813693662c757eaf38f1e8f1d7579a3",
       "container_path": "/tmp/cfn-guard.tar.gz",
       "binary": false,
       "arms": [
@@ -43,8 +43,8 @@
     {
       "name": "cfn-guard-v3-x86_64-linux-latest.tar.gz",
       "arch": "amd64",
-      "url": "https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.2.0/cfn-guard-v3-x86_64-linux-latest.tar.gz",
-      "sha256": "c78f7a1a6c2674f7edbf0ebdc0590126487a14b103e434aea31205a4d1034d21",
+      "url": "https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.4.0/cfn-guard-v3-x86_64-linux-latest.tar.gz",
+      "sha256": "5be26bbd2a6be7459e698baad25a0a1bf81359383387be4658a97cce64d1be2e",
       "container_path": "/tmp/cfn-guard.tar.gz",
       "binary": false,
       "arms": [
@@ -78,8 +78,8 @@
     {
       "name": "jq-linux-amd64",
       "arch": "amd64",
-      "url": "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
-      "sha256": "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+      "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64",
+      "sha256": "b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f",
       "container_path": "/usr/local/bin/jq",
       "binary": true,
       "arms": [
@@ -92,8 +92,8 @@
     {
       "name": "jq-linux-arm64",
       "arch": "arm64",
-      "url": "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-arm64",
-      "sha256": "4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5",
+      "url": "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64",
+      "sha256": "8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309",
       "container_path": "/usr/local/bin/jq",
       "binary": true,
       "arms": [
@@ -106,8 +106,8 @@
     {
       "name": "opa_linux_amd64_static",
       "arch": "amd64",
-      "url": "https://github.com/open-policy-agent/opa/releases/download/v1.19.0/opa_linux_amd64_static",
-      "sha256": "1dd5c5591ff856f5e20a1d66bafae9511ddf3c5552ed3b5070c70b2b6580ee3f",
+      "url": "https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_linux_amd64_static",
+      "sha256": "28e00fd0db09f55ebed607fbb8b94071ade8a01b98827a8133657b576220e237",
       "container_path": "/usr/local/bin/opa",
       "binary": true,
       "arms": [
@@ -120,8 +120,8 @@
     {
       "name": "opa_linux_arm64_static",
       "arch": "arm64",
-      "url": "https://github.com/open-policy-agent/opa/releases/download/v1.19.0/opa_linux_arm64_static",
-      "sha256": "06680087ed236c8c6aaa021660d83178db829a2ad30bdb3482481fada6791b2a",
+      "url": "https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_linux_arm64_static",
+      "sha256": "6fa7e7d9b462956b8de01b2e9a309290651c8b2c3c92558b8e3ef2df6d9c16a3",
       "container_path": "/usr/local/bin/opa",
       "binary": true,
       "arms": [
@@ -132,10 +132,10 @@
       ]
     },
     {
-      "name": "terraform_1.15.8_linux_amd64.zip",
+      "name": "terraform_1.17.3_linux_amd64.zip",
       "arch": "amd64",
-      "url": "https://releases.hashicorp.com/terraform/1.15.8/terraform_1.15.8_linux_amd64.zip",
-      "sha256": "d25ce7b6902013ad905db3d2eab0be4cd905887fe88b81a6171b8d5503c31f3d",
+      "url": "https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip",
+      "sha256": "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510",
       "container_path": "/tmp/terraform.zip",
       "binary": false,
       "arms": [
@@ -144,10 +144,10 @@
       ]
     },
     {
-      "name": "terraform_1.15.8_linux_arm64.zip",
+      "name": "terraform_1.17.3_linux_arm64.zip",
       "arch": "arm64",
-      "url": "https://releases.hashicorp.com/terraform/1.15.8/terraform_1.15.8_linux_arm64.zip",
-      "sha256": "8891e9dcedc9e3b8950bc6af9d4d8af1f4cfade3062f53b9dc403a89f6ce8c9c",
+      "url": "https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_arm64.zip",
+      "sha256": "f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db",
       "container_path": "/tmp/terraform.zip",
       "binary": false,
       "arms": [
@@ -158,8 +158,8 @@
     {
       "name": "uv-aarch64-unknown-linux-gnu.tar.gz",
       "arch": "arm64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.12.18/uv-aarch64-unknown-linux-gnu.tar.gz",
-      "sha256": "afb6291f3f0a6b4521fc67b947822506c41dde5b60d2189dd8f3695b2ac8c9e7",
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e",
       "container_path": "/tmp/uv.tar.gz",
       "binary": false,
       "arms": [
@@ -171,8 +171,8 @@
     {
       "name": "uv-x86_64-unknown-linux-gnu.tar.gz",
       "arch": "amd64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.12.18/uv-x86_64-unknown-linux-gnu.tar.gz",
-      "sha256": "89eadd7c76fc063887959510d5ba0ab1264dfd5f1143b925ddb73021a40acf16",
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9",
       "container_path": "/tmp/uv.tar.gz",
       "binary": false,
       "arms": [

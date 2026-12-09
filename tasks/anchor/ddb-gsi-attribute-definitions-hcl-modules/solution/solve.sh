@@ -6,7 +6,7 @@
 #
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1): the single
 # `aws_dynamodb_table` this scenario grades is authored by
-# `terraform-aws-modules/dynamodb-table/aws` 5.5.2. Nothing here is raw:
+# `terraform-aws-modules/dynamodb-table/aws` 5.5.3. Nothing here is raw:
 # every resource the scenario grades has a module that authors it.
 #
 # The module takes the attribute-definition set and the index key schemas as
@@ -21,7 +21,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "orders" {
   source  = "terraform-aws-modules/dynamodb-table/aws"
-  version = "5.5.2"
+  version = "5.5.3"
 
   name         = "cdktn-bench-ddb-gsi-attribute-definitions-orders"
   billing_mode = "PAY_PER_REQUEST"

@@ -7,7 +7,7 @@
 #
 # THIS WORKSPACE DOES NOT START EMPTY. `main.tf` already holds the deployed
 # storage configuration for one archive bucket, composed from
-# `terraform-aws-modules/s3-bucket/aws` 5.16.1 -- including another team's rule
+# `terraform-aws-modules/s3-bucket/aws` 5.18.0 -- including another team's rule
 # deleting `logs/` objects after 30 days, which lives in that call's
 # `lifecycle_rule` list. The task is ONE change: also move `exports/` objects to
 # Glacier Instant Retrieval after 90 days, and roll it out.
@@ -54,7 +54,7 @@ LIVE="${LIVE:-0}"
 cat > main.tf <<'TF'
 module "reports" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-reports-archive"
   force_destroy = true

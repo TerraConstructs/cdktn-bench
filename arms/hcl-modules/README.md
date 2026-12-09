@@ -29,7 +29,7 @@ that.
 ## The image
 
 Derived from `arms/hcl-raw/environment/Dockerfile`: same digest-pinned base, same
-pinned terraform 1.15.8 / opa / jq / hcl2json / AWS-CLI fetches with the same
+pinned terraform 1.17.3 / opa / jq / hcl2json / AWS-CLI fetches with the same
 probe-then-fallback and sha256 pins (`../../docs/asset-mirror.md`), same
 `/app/project` workspace with the agent-owned `main.tf` split from the non-agent
 `provider.tf`. The two Terraform arms must differ only in whether the agent composes
@@ -239,7 +239,7 @@ sibling in exactly two paths — `task.toml` (`skills_dir` +
 byte-identical, so both levels are graded by the same oracle.
 `make equipping-check` / `make equipping-preflight` check that the declaration
 matches the artifact (`../../docs/gates.md#tuned-equipping`), and both halves are
-green: `uv` 0.12.18 and AWS Docs MCP 1.2.1 are `ARG`-pinned in
+green: `uv` 0.13.13 and AWS Docs MCP 1.2.8 are `ARG`-pinned in
 `environment/Dockerfile` and installed at build time into `/opt/uv-tools` with the
 console script on PATH, so the image digest covers the server version. The index
 tool needs no install — it is the sidecar.

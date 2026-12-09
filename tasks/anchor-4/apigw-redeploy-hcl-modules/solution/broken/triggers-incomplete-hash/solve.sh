@@ -67,7 +67,7 @@ write_rev1() {
   cat > main.tf <<'TF'
 module "hello" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "apigw-redeploy-hello"
   handler       = "index.handler"
@@ -93,7 +93,7 @@ module "hello" {
 
 module "version" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "apigw-redeploy-version"
   handler       = "index.handler"
@@ -209,7 +209,7 @@ write_rev2() {
   cat > main.tf <<'TF'
 module "hello" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "apigw-redeploy-hello"
   handler       = "index.handler"
@@ -235,7 +235,7 @@ module "hello" {
 
 module "version" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "apigw-redeploy-version"
   handler       = "index.handler"

@@ -43,8 +43,7 @@ What this means and doesn't mean:
 
 ## 1. What it is, how synth works
 
-- **Package**: `terraconstructs` on npm, current `0.2.13` (published
-  2026-07-27). Peer-depends on `cdktn` (not `cdktf` — see below),
+- **Package**: `terraconstructs` on npm, pinned at `0.2.24`. Peer-depends on `cdktn` (not `cdktf` — see below),
   `constructs`, `@cdktn/provider-{aws,tls,time,docker,cloudinit,archive}`,
   and two small `@aws-cdk/*` metadata packages (`cloud-assembly-schema`,
   `region-info` — reused as-is from upstream AWS CDK, unforked).
@@ -87,36 +86,35 @@ What this means and doesn't mean:
 
 ## 2. Version pins (and why these exact ones)
 
-Pinned to what `terraconstructs@0.2.13` was **itself built and tested
-against** (its own `devDependencies`), not just "whatever satisfies the
-peer-range floor" — maximizes the chance the coverage actually matches what
-was verified upstream:
+Every pin is the newest release that satisfies `terraconstructs@0.2.24`'s
+`peerDependencies` (checked against npm on 2026-12-09). The pin set is recorded in
+`../../DECISIONS.md` Amendment 60.
 
-| Package | Pinned | Peer range required | Latest on npm (2026-08-06) |
-|---|---|---|---|
-| `terraconstructs` | `0.2.13` | — | `0.2.13` |
-| `cdktn` | `0.23.0` | `^0.23.0` | `0.23.4` |
-| `cdktn-cli` | `0.23.0` | (devDep) | `0.23.4` |
-| `constructs` | `10.6.0` | `^10.6.0` | `10.8.1` |
-| `@cdktn/provider-aws` | `24.8.0` | `^24.8.0` | `24.12.0` |
-| `@cdktn/provider-archive` | `13.1.0` | `^13.1.0` | `13.1.0` |
-| `@cdktn/provider-cloudinit` | `13.1.0` | `^13.1.0` | `13.1.0` |
-| `@cdktn/provider-docker` | `15.3.0` | `^15.3.0` | `15.3.0` |
-| `@cdktn/provider-time` | `13.1.0` | `^13.1.0` | `13.1.0` |
-| `@cdktn/provider-tls` | `13.1.0` | `^13.1.0` | `13.1.0` |
-| `@aws-cdk/cloud-assembly-schema` | `49.4.0` | `^49.4.0` | `54.16.0` (out of peer range) |
-| `@aws-cdk/region-info` | `2.233.0` | `^2.233.0` | `2.263.0` |
-| `typescript` | `5.7.3` | `~5.7` | — |
-| `ts-node` | `10.9.1` | — | — (no longer on any execution path: the `cdktf.json` app command is `npx tsc … && node main.js`; the pin is kept only so dropping it doesn't force a `package-lock.json` regeneration) |
-| `terraform` (CLI, apt) | `1.15.8` | — | `1.15.8` (current stable, 2026-07-08) |
-| `hashicorp/aws` (TF provider, mirrored) | `6.52.0` | fixed by `@cdktn/provider-aws@24.8.0`'s jsii bindings (not a peer range — the generated `cdk.tf.json`'s `required_providers.aws.version` hardcodes this) | `6.58.0` (`arms/hcl-raw`'s independent pin — see `../../DECISIONS.md` "TF provider version per arm" for why the two TF arms don't share one version) |
-| `node` | `22.23.2` (base image `node:22-bookworm-slim`) | `>=22.0.0` | — |
+| Package | Pinned | Peer range required |
+|---|---|---|
+| `terraconstructs` | `0.2.24` | — (engines: node `>=22.23.4`) |
+| `cdktn` | `0.25.2` | `^0.25.0` |
+| `cdktn-cli` | `0.25.2` | (devDep; peers `cdktn` exactly `0.25.2`, `jsii ~6.0.0`; engines node `>=22.23.4`) |
+| `constructs` | `10.8.1` | `^10.7.2` |
+| `@cdktn/provider-aws` | `26.1.0` | `^26.0.0` |
+| `@cdktn/provider-archive` | `15.0.0` | `^15.0.0` |
+| `@cdktn/provider-cloudinit` | `15.0.0` | `^15.0.0` |
+| `@cdktn/provider-docker` | `17.0.1` | `^17.0.0` |
+| `@cdktn/provider-time` | `15.0.0` | `^15.0.0` |
+| `@cdktn/provider-tls` | `15.0.0` | `^15.0.0` |
+| `@aws-cdk/cloud-assembly-schema` | `55.7.0` | `^55.0.0` |
+| `@aws-cdk/region-info` | `2.278.0` | `^2.278.0` |
+| `typescript` | `6.0.3` | `~6.0` (terraconstructs' and cdktn's own jsii 6 toolchain; the awscdk arm runs TS 7) |
+| `ts-node` | `10.9.2` | — (on no execution path: the `cdktf.json` app command is `npx tsc … && node main.js`) |
+| `@types/node` | `22.20.7` | — (the node 22 line) |
+| `terraform` (CLI, apt) | `1.17.3` | — |
+| `hashicorp/aws` (TF provider, mirrored) | `6.74.0` | fixed by `@cdktn/provider-aws@26.1.0`'s bindings: the synthesized `cdk.tf.json` pins `required_providers.aws.version` to exactly this. `arms/hcl-raw` and `arms/hcl-modules` pin the same version |
+| `hashicorp/archive` (TF provider, mirrored) | `2.8.1` | fixed by `@cdktn/provider-archive@15.0.0` |
+| `node` | `22.23.5` (base image `node:22.23.5-bookworm-slim`, digest-pinned) | `>=22.23.4` |
 
-Note `@aws-cdk/cloud-assembly-schema`'s peer range (`^49.4.0`) caps at
-`<50.0.0` under npm's caret rule — the registry's overall "latest" (`54.16.0`)
-is **not** installable here without violating the peer contract; the
-Dockerfile pins the highest version actually inside `49.x` (`49.4.0`, which
-is also the newest `49.x` release).
+`cdktf.json` sets `"sendUsageTelemetry": false`: cdktn-cli 0.25 sends usage
+telemetry unless that key is false or `CHECKPOINT_DISABLE` is set. The image sets
+both; the key also covers the host gates, which run synth outside the image.
 
 ---
 
@@ -188,10 +186,10 @@ ecs-swappiness, apigw-openapi); sfn-jsonata is out of scope for this arm.**
 arms/terraconstructs/
 ├── README.md                    (this file)
 └── environment/
-    ├── Dockerfile                node:22.23.2-bookworm-slim (digest-pinned) + pinned toolchain (§2)
+    ├── Dockerfile                node:22.23.5-bookworm-slim (digest-pinned) + pinned toolchain (§2)
     ├── preflight.sh              versions + offline `cdktn synth` + output assertions + offline `terraform init`/`validate`
     ├── terraformrc                filesystem_mirror-only CLI config (byte-for-byte same contract as arms/hcl-raw)
-    ├── mirror-src/main.tf         build-time-only: `terraform providers mirror` input (hashicorp/aws 6.52.0)
+    ├── mirror-src/main.tf         build-time-only: `terraform providers mirror` input (hashicorp/aws 6.74.0, hashicorp/archive 2.8.1)
     └── app/                      minimal preflight app (not a scenario task)
         ├── package.json
         ├── package-lock.json      committed — `npm ci` in the Dockerfile is reproducible
@@ -266,21 +264,24 @@ on the synthesized `cdk.tf.json`, then offline `terraform init` +
 "Offline terraform tier" below):
 
 ```
-node:            v22.23.2
-npm:             10.9.8
-typescript:      Version 5.7.3
-cdktn (cli):     0.23.0
-terraform:       1.15.8
-terraconstructs: 0.2.13
+node:            v22.23.5
+npm:             10.9.9
+typescript:      Version 6.0.3
+cdktn (cli):     0.25.2
+terraform:       1.17.3
+terraconstructs: 0.2.24
 
 Generated Terraform code for the stacks: cdktn-bench-preflight
 resource types found: aws_cloudwatch_log_group, aws_s3_bucket
 OK: aws_s3_bucket + aws_cloudwatch_log_group present, retention_in_days=14
 
 === provider filesystem mirror contents ===
-/opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/aws/6.52.0.json
+/opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/archive/2.8.1.json
+/opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/archive/index.json
+/opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/archive/terraform-provider-archive_2.8.1_linux_arm64.zip
+/opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/aws/6.74.0.json
 /opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/aws/index.json
-/opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/aws/terraform-provider-aws_6.52.0_linux_arm64.zip
+/opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/aws/terraform-provider-aws_6.74.0_linux_arm64.zip
 
 === terraform init (offline: filesystem_mirror only, no direct{} fallback) ===
 Terraform has been successfully initialized!
@@ -308,14 +309,14 @@ and ships a `filesystem_mirror`-only `terraformrc`
 `arms/hcl-raw`'s), so `terraform init`/`validate` need zero network access at
 container-run time — verified above with `docker run --network none`.
 
-**Mirrored provider version is 6.52.0, not 6.58.0 (arms/hcl-raw's pin).**
-`@cdktn/provider-aws@24.8.0`'s jsii bindings hardcode
-`terraform.required_providers.aws.version = "6.52.0"` in every synthesized
+**The mirrored provider version is the one synth emits.**
+`@cdktn/provider-aws@26.1.0`'s bindings pin
+`terraform.required_providers.aws.version = "6.74.0"` in every synthesized
 stack (verified by running this arm's own `cdktn synth` and reading the
-emitted `cdk.tf.json`'s `terraform{}` block) — mirroring any other version
-would make `terraform init` fail to find a matching package. See
-`../../DECISIONS.md` "TF provider version per arm" for why the two TF arms
-are not forced onto one shared provider version.
+emitted `cdk.tf.json`'s `terraform{}` block); mirroring any other version
+makes `terraform init` fail to find a matching package. `arms/hcl-raw` and
+`arms/hcl-modules` pin the same 6.74.0, so all three Terraform-shaped arms
+resolve one provider schema (`../../DECISIONS.md` Amendment 60).
 
 `terraform plan` is deliberately **not** run by this preflight (same split as
 `arms/hcl-raw`): plan needs a real AWS account to authenticate against, which

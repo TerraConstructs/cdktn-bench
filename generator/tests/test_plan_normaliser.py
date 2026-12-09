@@ -61,7 +61,7 @@ def plan(root_resources, children=None, changes=None, configuration=None):
     root: dict = {"resources": list(root_resources)}
     if children is not None:
         root["child_modules"] = children
-    document: dict = {"format_version": "1.2", "terraform_version": "1.15.8",
+    document: dict = {"format_version": "1.2", "terraform_version": "1.17.3",
                       "planned_values": {"root_module": root}}
     if changes is not None:
         document["resource_changes"] = changes

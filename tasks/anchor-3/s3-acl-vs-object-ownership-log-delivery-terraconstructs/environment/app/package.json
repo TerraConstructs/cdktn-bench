@@ -7,22 +7,22 @@
     "synth": "cdktn synth"
   },
   "dependencies": {
-    "terraconstructs": "0.2.13",
-    "cdktn": "0.23.0",
-    "constructs": "10.6.0",
-    "@aws-cdk/cloud-assembly-schema": "49.4.0",
-    "@aws-cdk/region-info": "2.233.0",
-    "@cdktn/provider-aws": "24.8.0",
-    "@cdktn/provider-archive": "13.1.0",
-    "@cdktn/provider-cloudinit": "13.1.0",
-    "@cdktn/provider-docker": "15.3.0",
-    "@cdktn/provider-time": "13.1.0",
-    "@cdktn/provider-tls": "13.1.0"
+    "terraconstructs": "0.2.24",
+    "cdktn": "0.25.2",
+    "constructs": "10.8.1",
+    "@aws-cdk/cloud-assembly-schema": "55.7.0",
+    "@aws-cdk/region-info": "2.278.0",
+    "@cdktn/provider-aws": "26.1.0",
+    "@cdktn/provider-archive": "15.0.0",
+    "@cdktn/provider-cloudinit": "15.0.0",
+    "@cdktn/provider-docker": "17.0.1",
+    "@cdktn/provider-time": "15.0.0",
+    "@cdktn/provider-tls": "15.0.0"
   },
   "devDependencies": {
-    "cdktn-cli": "0.23.0",
-    "typescript": "5.7.3",
-    "ts-node": "10.9.1",
-    "@types/node": "20.19.9"
+    "cdktn-cli": "0.25.2",
+    "typescript": "6.0.3",
+    "ts-node": "10.9.2",
+    "@types/node": "22.20.7"
   }
 }

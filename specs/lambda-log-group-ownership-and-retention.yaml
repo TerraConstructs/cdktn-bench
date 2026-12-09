@@ -372,7 +372,7 @@ arms:
     reason: >
       docs/design/hcl-modules-spec-matrix.md §1 gives this scenario a full
       module fit, and the trap is a COMPOSITION trap: who OWNS the log group
-      a function writes to. `terraform-aws-modules/lambda/aws` 8.8.2 authors
+      a function writes to. `terraform-aws-modules/lambda/aws` 8.13.4 authors
       all three resources hcl_raw hand-wires -- the function, its execution
       role (`create_role`, iam.tf) and the log group
       (`aws_cloudwatch_log_group.lambda`, main.tf:274) -- and exposes the
@@ -458,7 +458,7 @@ catches:
 
       NOT hcl_modules, and for two separate reasons that both have to
       hold. The module creates `aws_cloudwatch_log_group.lambda`
-      unconditionally (lambda@8.8.2 main.tf:274-275), so the OMISSION
+      unconditionally (lambda@8.13.4 main.tf:277-278), so the OMISSION
       shape -- author the function, never think about logs -- cannot
       produce this mistake there at all. The one input that does,
       `use_existing_cloudwatch_log_group = true` (variables.tf:449),

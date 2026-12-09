@@ -81,7 +81,7 @@ arms:
       docs/design/hcl-modules-spec-matrix.md §1 gives this scenario a full
       module fit, and the trap is the COMPOSITION the ticket names: which
       principal the bucket's own policy grants to.
-      `terraform-aws-modules/s3-bucket/aws` 5.16.1 authors both graded
+      `terraform-aws-modules/s3-bucket/aws` 5.18.0 authors both graded
       resources -- the bucket and the `aws_s3_bucket_policy` attached to it
       (`attach_policy`, main.tf:713) -- while the two things that tie the
       grant to the deploying identity, the caller-identity and
@@ -220,7 +220,7 @@ catches:
 
       ON hcl_modules the mistake is unchanged and so is its tier. The
       module has no input that names a principal -- it takes the whole
-      document as `policy` (s3-bucket@5.16.1 variables.tf, folded into
+      document as `policy` (s3-bucket@5.18.0 variables.tf, folded into
       `combined` at main.tf:745) -- so the session ARN is reached
       exactly as on hcl_raw, in a document the root module writes.
       MEASURED: tier1 FAIL, with the resolved identifier printed as
@@ -392,7 +392,7 @@ oracle:
         `configuration.root_module.resources` is empty and one jsonpath
         cannot union the scopes the way the tier-1 policy does. Nothing is
         lost on that arm: the module attaches its own bucket policy to its
-        own bucket (s3-bucket@5.16.1 main.tf:713-718), so the edge is not a
+        own bucket (s3-bucket@5.18.0 main.tf:734-739), so the edge is not a
         thing a module call can state wrongly.
       tier: "0"
       applies_to: [hcl_raw, terraconstructs]

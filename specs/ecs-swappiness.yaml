@@ -40,7 +40,7 @@ arms:
       overruling this spec's earlier written refusal).
       The module fit is full and was MEASURED on a real plan through the
       loopback registry before the arm was enabled: one
-      `ecs//modules/service` 7.6.1 call with `create_service = false` composes
+      `ecs//modules/service` 7.8.0 call with `create_service = false` composes
       the `aws_ecs_task_definition`, its execution role, that role's policy and
       the task role, and the nested `container-definition` submodule authors the
       container JSON, so no raw resource is left. The measurement that gated

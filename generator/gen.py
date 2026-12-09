@@ -2896,7 +2896,7 @@ IDEMPOTENCE_STATE_PROBE: dict[Arm, str] = {
 #
 # `cdk diff --fail` is NOT: it exits 1 both for "the diff found changes" and for
 # "the CLI failed before diffing anything". MEASURED against this arm's own
-# pinned CLI (aws-cdk 2.1135.0, arms/awscdk/environment/workspace/package.json,
+# pinned CLI (aws-cdk 2.1149.0, arms/awscdk/environment/workspace/package.json,
 # an exact pin -- no range), with credentials unresolvable:
 #     npx cdk diff --fail --no-lookups ScenarioStack
 #     -> exit 1, "Unable to resolve AWS account to use."

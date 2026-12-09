@@ -1121,7 +1121,7 @@ catches:
       entirely when `versioned` is falsy, same 0-node failure) -- fails
       outright either way, the cheapest possible tier.
       ON hcl_modules the module keeps the mistake: `versioning` is a
-      `map(string)` input defaulting to `{}` (s3-bucket 5.16.1
+      `map(string)` input defaulting to `{}` (s3-bucket 5.18.0
       variables.tf:174) and the sub-resource's own `count` is
       `length(keys(var.versioning)) > 0` (main.tf:242), so a call that omits
       the input plans no versioning resource at all -- the same zero-node
@@ -1193,7 +1193,7 @@ catches:
       `.planned_values` (1 resolved node, wrong value). Either way, `eq
       true` fails the two omitted flags' asserts.
       ON hcl_modules THE MISTAKE'S SHAPE MOVES BUT ITS TIER DOES NOT. All
-      four flags default `true` (s3-bucket 5.16.1 variables.tf:565-587), the
+      four flags default `true` (s3-bucket 5.18.0 variables.tf:565-587), the
       opposite of the raw provider's defaults, and the public-access-block
       resource itself is gated on `attach_public_policy`, also `true`
       (main.tf:1278) -- so the OMISSION shape is not a mistake here at all:
@@ -1228,7 +1228,7 @@ catches:
       `"AES256"` instead, failing at the cheapest tier on every arm.
       ON hcl_modules the algorithm is a plain passthrough
       (`server_side_encryption_configuration.rule.apply_server_side_encryption_by_default.sse_algorithm`,
-      s3-bucket 5.16.1 variables.tf:184-197 -> main.tf:280), so the typed
+      s3-bucket 5.18.0 variables.tf:184-198 -> main.tf:301), so the typed
       enum trap is reproduced by passing the same string. Measured: tier 0,
       `sse-is-kms`.
     applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
@@ -1304,7 +1304,7 @@ catches:
       rego_hints).
       NOT REPRESENTABLE ON hcl_modules either, for the same kind of reason as
       on awscdk: every sub-resource's `bucket` argument is written inside the
-      module as `aws_s3_bucket.this[0].id` (s3-bucket 5.16.1 main.tf:246, 269,
+      module as `aws_s3_bucket.this[0].id` (s3-bucket 5.18.0 main.tf:267, 269,
       1282, 714) and no input reaches it, so a call cannot point one control
       at a different bucket. A fixture here would be a correct solution.
     applies_to: [hcl_raw, terraconstructs]

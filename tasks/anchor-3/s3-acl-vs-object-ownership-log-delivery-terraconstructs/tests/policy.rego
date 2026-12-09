@@ -276,7 +276,7 @@ readable_document(bp) := doc if {
 }
 
 # (b) If it is readable, it must name the logging service principal. A module
-# that hands its own policy resource a module-local value (s3-bucket 5.16.1's
+# that hands its own policy resource a module-local value (s3-bucket 5.18.0's
 # `policy = local.policy`) carries nothing readable in any plan document, so
 # this rule stays silent there and `tests/live_check.py` grades the grant.
 deny contains msg if {

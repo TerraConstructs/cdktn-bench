@@ -16,16 +16,16 @@
 //
 // Every version below is the newest published at pin time, which satisfies
 // every `>=` floor in the tree (the floors are recorded next to each entry).
-// `aws` is the exception: it is pinned to the SAME 6.66.0 arms/hcl-raw pins,
-// because the two Terraform arms must resolve identical provider schemas or a
+// `aws` is the exception: it is pinned to the SAME 6.74.0 arms/hcl-raw pins,
+// because the Terraform-shaped arms must resolve identical provider schemas or a
 // cross-arm score difference could be a provider difference (DECISIONS.md
-// Amendment 48).
+// Amendments 48 and 60).
 terraform {
   required_providers {
     // every module; also arms/hcl-raw's pin
     aws = {
       source  = "hashicorp/aws"
-      version = "6.66.0"
+      version = "6.74.0"
     }
     // lambda root (>= 1.0)
     external = {
@@ -51,7 +51,7 @@ terraform {
     // eks root (>= 4.0), iam//modules/iam-oidc-provider (>= 3.0)
     tls = {
       source  = "hashicorp/tls"
-      version = "4.4.1"
+      version = "4.4.2"
     }
     // eks root (>= 0.9), ecs//modules/cluster (>= 0.13)
     time = {
@@ -65,7 +65,7 @@ terraform {
     }
 
     // THE ONE EXCLUSION is `kreuzwerker/docker`, declared only by
-    // `lambda-8.8.2/modules/docker-build`. That submodule builds container
+    // `lambda-8.13.4/modules/docker-build`. That submodule builds container
     // images and needs a Docker daemon the agent container has not got, so it
     // cannot work here whatever the mirror holds — and mirroring it measured
     // 370s of a 415s mirror step (the other eight together take ~45s) against

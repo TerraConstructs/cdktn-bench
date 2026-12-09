@@ -17,7 +17,7 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 cat > main.tf <<'HCL'
 module "event_processor" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "event-processor"
   handler       = "index.handler"

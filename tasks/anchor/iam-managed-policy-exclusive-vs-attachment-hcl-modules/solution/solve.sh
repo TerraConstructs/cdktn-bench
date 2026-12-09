@@ -8,7 +8,7 @@
 # `iam//modules/iam-role` authors each role plus one ADDITIVE
 # aws_iam_role_policy_attachment per entry of its `policies` map (that
 # submodule's own main.tf), and `iam//modules/iam-policy` authors the
-# team-defined policy. No submodule in `iam@6.8.2` creates the account-wide
+# team-defined policy. No submodule in `iam@6.12.0` creates the account-wide
 # aws_iam_policy_attachment, aws_iam_role_policy_attachments_exclusive, or an
 # aws_iam_role.managed_policy_arns argument, so composing the roles from this
 # module is what makes the three exclusive-ownership mistakes unreachable here.
@@ -21,7 +21,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "batch_runner" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-role"
-  version = "6.8.2"
+  version = "6.12.0"
 
   name            = "batch-runner"
   use_name_prefix = false
@@ -43,7 +43,7 @@ module "batch_runner" {
 
 module "report_writer" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-role"
-  version = "6.8.2"
+  version = "6.12.0"
 
   name            = "report-writer"
   use_name_prefix = false
@@ -65,7 +65,7 @@ module "report_writer" {
 
 module "team_metrics" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-policy"
-  version = "6.8.2"
+  version = "6.12.0"
 
   name = "batch-service-roles-team-metrics"
   policy = jsonencode({

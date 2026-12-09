@@ -14,7 +14,7 @@
 #
 #   module "bucket" {
 #     source  = "terraform-aws-modules/s3-bucket/aws"
-#     version = "5.16.1"
+#     version = "5.18.0"
 #   }
 #
 # Only the vendored module@version set is served; anything else fails `init`

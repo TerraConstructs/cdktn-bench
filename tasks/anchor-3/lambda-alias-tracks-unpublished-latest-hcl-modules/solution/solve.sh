@@ -18,8 +18,8 @@
 #      every caller going through the alias keeps getting the euro snapshot.
 #
 # MODULES (docs/design/hcl-modules-spec-matrix.md §1, versions from
-# arms/hcl-modules/environment/modules/manifest.json): lambda 8.8.2 and its
-# //modules/alias submodule, s3-bucket 5.16.1 and its //modules/object
+# arms/hcl-modules/environment/modules/manifest.json): lambda 8.13.4 and its
+# //modules/alias submodule, s3-bucket 5.18.0 and its //modules/object
 # submodule. Nothing is written raw.
 #
 # `function_version` is a required passthrough in the alias submodule, so the
@@ -30,7 +30,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "quote_service_packages" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket_prefix = "cdktn-bench-quote-service-"
   force_destroy = true
@@ -38,7 +38,7 @@ module "quote_service_packages" {
 
 module "quote_service_package" {
   source  = "terraform-aws-modules/s3-bucket/aws//modules/object"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket         = module.quote_service_packages.s3_bucket_id
   key            = "quote-service.zip"
@@ -47,7 +47,7 @@ module "quote_service_package" {
 
 module "quote_service" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "cdktn-bench-quote-service"
   handler       = "index.handler"
@@ -71,7 +71,7 @@ module "quote_service" {
 
 module "quote_service_live" {
   source  = "terraform-aws-modules/lambda/aws//modules/alias"
-  version = "8.8.2"
+  version = "8.13.4"
 
   name             = "quote-service-live"
   function_name    = module.quote_service.lambda_function_name

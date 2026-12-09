@@ -210,9 +210,9 @@ arms:
       docs/design/hcl-modules-spec-matrix.md §1 gives this scenario a full
       module fit and the composition is the join the ticket is about: which
       version the alias's target resolves to. One
-      `terraform-aws-modules/lambda/aws` 8.8.2 call authors the function, the
+      `terraform-aws-modules/lambda/aws` 8.13.4 call authors the function, the
       execution role and its logs policy; its `//modules/alias` submodule
-      authors the alias; `terraform-aws-modules/s3-bucket/aws` 5.16.1 and its
+      authors the alias; `terraform-aws-modules/s3-bucket/aws` 5.18.0 and its
       `//modules/object` submodule author the package bucket and the archive.
       No resource is left raw, on the seed or on the reference.
       MEASURED against real plans through the loopback registry before the arm
@@ -311,7 +311,7 @@ workspace_seed:
     hcl_modules: |
       module "quote_service_packages" {
         source  = "terraform-aws-modules/s3-bucket/aws"
-        version = "5.16.1"
+        version = "5.18.0"
 
         bucket_prefix = "cdktn-bench-quote-service-"
         force_destroy = true
@@ -319,7 +319,7 @@ workspace_seed:
 
       module "quote_service_package" {
         source  = "terraform-aws-modules/s3-bucket/aws//modules/object"
-        version = "5.16.1"
+        version = "5.18.0"
 
         bucket         = module.quote_service_packages.s3_bucket_id
         key            = "quote-service.zip"
@@ -328,7 +328,7 @@ workspace_seed:
 
       module "quote_service" {
         source  = "terraform-aws-modules/lambda/aws"
-        version = "8.8.2"
+        version = "8.13.4"
 
         function_name = "cdktn-bench-quote-service"
         handler       = "index.handler"
@@ -355,7 +355,7 @@ workspace_seed:
 
       module "quote_service_live" {
         source  = "terraform-aws-modules/lambda/aws//modules/alias"
-        version = "8.8.2"
+        version = "8.13.4"
 
         name             = "quote-service-live"
         function_name    = module.quote_service.lambda_function_name
@@ -782,7 +782,7 @@ catches:
       the unqualified function, has satisfied the ticket, and the oracle is
       written so that it scores 1.0 (see `oracle.intent`).
       MODULE EXPOSURE, measured on real plans rather than read off the
-      interface: `lambda//modules/alias` 8.8.2 takes `function_version` as a
+      interface: `lambda//modules/alias` 8.13.4 takes `function_version` as a
       required passthrough and smooths nothing, so the mistake is written the
       same way (the literal stays in the call) and reaches the graded artifact
       the same way. The maintainable answer is

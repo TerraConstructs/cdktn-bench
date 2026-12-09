@@ -7,7 +7,7 @@
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1):
 # `terraform-aws-modules/apigateway-v2/aws` 6.1.1 authors the API, the route,
 # the integration and the stage from one `routes` map; `terraform-aws-modules/
-# lambda/aws` 8.8.2 authors the function and its execution role.
+# lambda/aws` 8.13.4 authors the function and its execution role.
 #
 # `stage_default_route_settings` is the only location that works here. The
 # module emits a `route_settings` block for EVERY route it creates, filling
@@ -30,7 +30,7 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 cat > main.tf <<'HCL'
 module "orders_fn" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "orders"
   handler       = "index.handler"

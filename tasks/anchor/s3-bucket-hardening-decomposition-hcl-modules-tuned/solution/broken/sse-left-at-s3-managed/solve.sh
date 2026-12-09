@@ -3,7 +3,7 @@
 #
 # `sse_algorithm` is S3's own default key instead of the KMS key this
 # configuration creates. The module passes the algorithm straight through
-# (s3-bucket 5.16.1 main.tf:280), so this is the identical typed-value trap
+# (s3-bucket 5.18.0 main.tf:301), so this is the identical typed-value trap
 # hcl_raw carries, and the key module is left in place and unused -- the
 # bucket is encrypted, just not with a key we control.
 #
@@ -21,7 +21,7 @@ module "archive_key" {
 
 module "archive" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-document-archive"
 

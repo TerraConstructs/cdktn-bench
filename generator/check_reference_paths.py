@@ -118,6 +118,11 @@ def _prepare_project(
     # task's config, ops.py + tier0.py the tier-0 driver the config names.
     for driver in ("ops.py", "tier0.py", "tiers.py", "verify.py"):
         shutil.copy2(task / "tests" / driver, tests_dst / driver)
+    # A `verifier.neighbours` spec's verify.py imports neighbours.py at load,
+    # which imports _live_lib.py.
+    for helper in ("neighbours.py", "_live_lib.py"):
+        if (task / "tests" / helper).exists():
+            shutil.copy2(task / "tests" / helper, tests_dst / helper)
     # The compiled tier-0 Rego, for a spec whose `oracle.tier0_engine` is
     # `rego`: static_tiers.sh loads it from its own directory, and without it
     # `opa eval` ABORTS -- no per-assert line is printed at all, and the script

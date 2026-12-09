@@ -25,16 +25,16 @@ file: a **multi-step** task has no root `instruction.md` at all — one per step
 
 | Component | Version | Source |
 | --- | --- | --- |
-| `terraform` CLI | **1.15.8** | direct download from `releases.hashicorp.com`, sha256-verified against hardcoded checksums (linux\_amd64 and linux\_arm64) from the published `terraform_1.15.8_SHA256SUMS`, not fetched-and-trusted at build time |
-| `hashicorp/aws` provider | **6.66.0** | mirrored into the image via `terraform providers mirror`, which itself verifies HashiCorp's registry signature at build time (`Package authenticated: signed by HashiCorp` in the build log) — not the same version `arms/terraconstructs` mirrors (6.52.0); see `../../DECISIONS.md` "TF provider version per arm" |
-| `uv` | **0.12.18** | pinned tarball from `github.com/astral-sh/uv`, sha256-verified against the checksum astral-sh publishes beside the asset; installs the MCP server below at build time |
-| AWS Docs MCP | **1.2.1** | `awslabs.aws-documentation-mcp-server` from PyPI via `uv tool install` into `/opt/uv-tools`, console script on PATH. Tuned equipping only, no grading path — `../../equipping/MANIFEST.json` |
+| `terraform` CLI | **1.17.3** | direct download from `releases.hashicorp.com`, sha256-verified against hardcoded checksums (linux\_amd64 and linux\_arm64) from the published `terraform_1.17.3_SHA256SUMS`, not fetched-and-trusted at build time |
+| `hashicorp/aws` provider | **6.74.0** | mirrored into the image via `terraform providers mirror`, which itself verifies HashiCorp's registry signature at build time (`Package authenticated: signed by HashiCorp` in the build log) — the same version `arms/terraconstructs` and `arms/hcl-modules` mirror, so the Terraform-shaped arms resolve one provider schema (`../../DECISIONS.md` Amendment 60) |
+| `uv` | **0.13.13** | pinned tarball from `github.com/astral-sh/uv`, sha256-verified against the checksum astral-sh publishes beside the asset; installs the MCP server below at build time |
+| AWS Docs MCP | **1.2.8** | `awslabs.aws-documentation-mcp-server` from PyPI via `uv tool install` into `/opt/uv-tools`, console script on PATH. Tuned equipping only, no grading path — `../../equipping/MANIFEST.json` |
 | base image | `debian:bookworm-slim` | **digest-pinned** (`@sha256:abd67ffcfa541b485a3dff59865ab629aa048a6c613e639d36e7456b0b229241`), not just tag-pinned — see `../../DECISIONS.md` "Pinning standard". Also carries the common agent-container baseline: `bash`, `git`, `curl`, `jq`, `unzip`, `ca-certificates`, AWS CLI v2 (see `../../DECISIONS.md` "Agent-container baseline contract") |
 
-The `terraform` pin was current-stable as of 2026-08-06
-(`checkpoint-api.hashicorp.com`); the provider pin moved off 6.58.0 to satisfy the
-`terraform-aws-modules/eks` constraint the `hcl-modules` arm inherits from this
-mirror (`../../DECISIONS.md` Amendment 48). Re-run `preflight.sh` before merging a
+Both pins are the toolchain freeze of `../../DECISIONS.md` Amendment 60: the
+`hashicorp/aws` version is the one `@cdktn/provider-aws` 26.1.0 synthesizes, which
+also satisfies every vendored `terraform-aws-modules` floor the `hcl-modules` arm
+inherits from this mirror (tightest: `ecs` 7.8.0, `>= 6.71`). Re-run `preflight.sh` before merging a
 version bump; a Dockerfile change also moves the equipping hash, so the arm images
 must be rebuilt and `env setup` re-run before the next live run.
 
@@ -192,7 +192,7 @@ ambient credentials.
   reason for hand-written HCL to preserve boilerplate it never authored and the
   instruction never mentions.
 - `provider.tf` — the provider bootstrap: just `terraform {}` (pinned
-  `hashicorp/aws` 6.66.0) and a bare `provider "aws" { region = "us-east-1"
+  `hashicorp/aws` 6.74.0) and a bare `provider "aws" { region = "us-east-1"
   default_tags {...} }`, no explicit credentials of any kind — the AWS provider's
   own default credential chain resolves the ambient credentials aws-bench stages
   for the trial. **Not** agent-owned: byte-copied unmodified into every generated
@@ -260,7 +260,7 @@ cost: the same material at a pin whose version-specific facts no longer hold).
 - **`tuned-stale`**: the same skill at v1.0.0 — no feature-guard/version-floor
   table, `dynamodb_table` state locking with no `use_lockfile`, and no
   "validate schemas before asserting" guard.
-- **Installed, not resolved at trial time.** `uv` 0.12.18 and AWS Docs MCP 1.2.1
+- **Installed, not resolved at trial time.** `uv` 0.13.13 and AWS Docs MCP 1.2.8
   are pinned in `environment/Dockerfile` by `ARG`, installed at build time into
   `/opt/uv-tools` with the console script on PATH, so the image digest — which is
   in the equipping hash — covers the server version. `make equipping-preflight`

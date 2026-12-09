@@ -151,7 +151,7 @@ def test_a_submodule_called_by_relative_path_is_exempt(
         {
             "Key": "service",
             "Source": REGISTRY_PREFIX + "ecs/aws",
-            "Version": "7.6.1",
+            "Version": "7.8.0",
             "Dir": ".terraform/modules/service",
         },
         {

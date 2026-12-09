@@ -237,9 +237,9 @@ arms:
       The trap is composition: a bucket, one function, an invoke permission
       and a notification, with both graded tier-1 facts being edges between
       them. docs/design/hcl-modules-spec-matrix.md §1 gives a full fit --
-      `terraform-aws-modules/lambda/aws` 8.8.2 authors the function, its role
+      `terraform-aws-modules/lambda/aws` 8.13.4 authors the function, its role
       and (through `allowed_triggers`, variables.tf:429) the permission;
-      `terraform-aws-modules/s3-bucket/aws` 5.16.1 the bucket and its
+      `terraform-aws-modules/s3-bucket/aws` 5.18.0 the bucket and its
       `//modules/notification` submodule the notification. Neither edge closes
       itself: `lambda_notifications[*].function_arn` and
       `allowed_triggers[*].source_arn` are both arguments the agent writes, so
@@ -401,7 +401,7 @@ catches:
       MATRIX PREDICTS, at the same tier, exactly as in the sibling scenario:
       s3-bucket//modules/notification computes `source_arn` from its own
       `local.bucket_arn` (modules/notification/main.tf:73) and exposes no
-      override, but lambda@8.8.2's `allowed_triggers` (variables.tf:429)
+      override, but lambda@8.13.4's `allowed_triggers` (variables.tf:435)
       lands `source_arn` on the permission verbatim (main.tf:347,369), so
       omitting that key is the hcl_raw mistake expressed as a module input.
       The submodule-authored permission is a CORRECT solution and is graded
@@ -618,7 +618,7 @@ oracle:
         concern below.
         `set_eq` rather than `eq` because `eq` additionally requires exactly
         ONE resolved node, and on hcl_modules a single `allowed_triggers`
-        entry plans TWO correct permissions -- lambda@8.8.2 creates one for
+        entry plans TWO correct permissions -- lambda@8.13.4 creates one for
         the current version and one for the unqualified alias (main.tf:335,
         358), both with this principal. `set_eq` keeps every other reading:
         zero permissions still fails, and a second permission carrying a

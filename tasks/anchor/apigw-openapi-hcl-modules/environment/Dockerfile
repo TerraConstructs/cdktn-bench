@@ -26,8 +26,8 @@
 # .RepoDigests 0}}' debian:bookworm-slim` and updating both the tag and the
 # digest together.
 FROM debian:bookworm-slim@sha256:abd67ffcfa541b485a3dff59865ab629aa048a6c613e639d36e7456b0b229241
-ARG TERRAFORM_VERSION=1.15.8
-ARG AWS_PROVIDER_VERSION=6.66.0
+ARG TERRAFORM_VERSION=1.17.3
+ARG AWS_PROVIDER_VERSION=6.74.0
 # NOTE: deliberately no default value here. TARGETARCH is one of BuildKit's
 # predefined platform ARGs, auto-populated from --platform (or the builder's
 # native platform if --platform is omitted). Giving it a literal default
@@ -93,8 +93,8 @@ RUN ARCH=$(uname -m) && \
 # --- would be caught rather than trusted).
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) TF_SHA256="d25ce7b6902013ad905db3d2eab0be4cd905887fe88b81a6171b8d5503c31f3d" ;; \
-      arm64) TF_SHA256="8891e9dcedc9e3b8950bc6af9d4d8af1f4cfade3062f53b9dc403a89f6ce8c9c" ;; \
+      amd64) TF_SHA256="c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510" ;; \
+      arm64) TF_SHA256="f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db" ;; \
       *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     URL="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${TARGETARCH}.zip"; \
@@ -106,7 +106,7 @@ RUN set -eu; \
     chmod 0755 /usr/local/bin/terraform; \
     rm -f /tmp/terraform.zip
 
-# --- opa (Open Policy Agent) 1.19.0: static pinned binary, sha256-verified
+# --- opa (Open Policy Agent) 1.23.1: static pinned binary, sha256-verified
 # --- against what was actually downloaded at pin time (opa doesn't publish
 # --- a signed SHA256SUMS file the way terraform does, so this hash is
 # --- pinned from a verified-good download rather than cross-checked against
@@ -116,11 +116,11 @@ RUN set -eu; \
 # --- tier-1 (`opa eval -d policy.rego 'data.<pkg>.deny' < plan.json`).
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) OPA_SHA256="1dd5c5591ff856f5e20a1d66bafae9511ddf3c5552ed3b5070c70b2b6580ee3f" ;; \
-      arm64) OPA_SHA256="06680087ed236c8c6aaa021660d83178db829a2ad30bdb3482481fada6791b2a" ;; \
+      amd64) OPA_SHA256="28e00fd0db09f55ebed607fbb8b94071ade8a01b98827a8133657b576220e237" ;; \
+      arm64) OPA_SHA256="6fa7e7d9b462956b8de01b2e9a309290651c8b2c3c92558b8e3ef2df6d9c16a3" ;; \
       *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    URL="https://github.com/open-policy-agent/opa/releases/download/v1.19.0/opa_linux_${TARGETARCH}_static"; \
+    URL="https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_linux_${TARGETARCH}_static"; \
     ASSET_MIRROR_URL="$ASSET_MIRROR/opa_linux_${TARGETARCH}_static"; \
     if curl -fsI --connect-timeout 2 --max-time 5 "$ASSET_MIRROR_URL" >/dev/null 2>&1; then URL="$ASSET_MIRROR_URL"; fi; \
     curl -fsSL --http1.1 --retry 5 --retry-all-errors -o /usr/local/bin/opa "$URL"; \
@@ -128,20 +128,20 @@ RUN set -eu; \
     chmod 0755 /usr/local/bin/opa; \
     opa version
 
-# --- jq 1.7.1: pinned prebuilt binary, sha256-verified against the release's
+# --- jq 1.8.2: pinned prebuilt binary, sha256-verified against the release's
 # --- own sha256sum.txt. jq is a GRADING ENGINE, not a convenience: the
 # --- generated tests/ops.py runs every tier-0 structural assert through it,
 # --- so it is pinned exactly like opa. Debian bookworm's apt jq is 1.6,
-# --- whose behaviour differs from the 1.7.x the host gates run
+# --- whose behaviour differs from the 1.8.x the host gates run
 # --- (../../../docs/gates.md). Same version, URL and checksums in all three
 # --- arms, so one jq behaviour grades tier 0 everywhere.
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) JQ_SHA256="5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5" ;; \
-      arm64) JQ_SHA256="4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5" ;; \
+      amd64) JQ_SHA256="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f" ;; \
+      arm64) JQ_SHA256="8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309" ;; \
       *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    URL="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-${TARGETARCH}"; \
+    URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-${TARGETARCH}"; \
     ASSET_MIRROR_URL="$ASSET_MIRROR/jq-linux-${TARGETARCH}"; \
     if curl -fsI --connect-timeout 2 --max-time 5 "$ASSET_MIRROR_URL" >/dev/null 2>&1; then URL="$ASSET_MIRROR_URL"; fi; \
     curl -fsSL --http1.1 --retry 5 --retry-all-errors -o /usr/local/bin/jq "$URL"; \
@@ -194,11 +194,11 @@ RUN set -eu; \
 # --- (uv-<triple>-unknown-linux-gnu.tar.gz.sha256), re-verified against the
 # --- bytes downloaded, so this pin is cross-checked upstream the way terraform's
 # --- and hcl2json's are and unlike opa's.
-ARG UV_VERSION=0.12.18
+ARG UV_VERSION=0.13.13
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) UV_TRIPLE="x86_64-unknown-linux-gnu"; UV_SHA256="89eadd7c76fc063887959510d5ba0ab1264dfd5f1143b925ddb73021a40acf16" ;; \
-      arm64) UV_TRIPLE="aarch64-unknown-linux-gnu"; UV_SHA256="afb6291f3f0a6b4521fc67b947822506c41dde5b60d2189dd8f3695b2ac8c9e7" ;; \
+      amd64) UV_TRIPLE="x86_64-unknown-linux-gnu"; UV_SHA256="f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9" ;; \
+      arm64) UV_TRIPLE="aarch64-unknown-linux-gnu"; UV_SHA256="0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e" ;; \
       *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     URL="https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${UV_TRIPLE}.tar.gz"; \
@@ -228,7 +228,7 @@ ENV UV_TOOL_DIR=/opt/uv-tools \
 # --- version; never resolved by `uvx` at launch, because claude-code logs an MCP
 # --- server it cannot start and carries on, so a trial-time fetch failure would
 # --- publish a tuned row whose container had no server.
-ARG AWS_DOCUMENTATION_MCP_VERSION=1.2.1
+ARG AWS_DOCUMENTATION_MCP_VERSION=1.2.8
 RUN set -eu; \
     uv tool install --no-cache --python /usr/bin/python3 \
       "awslabs.aws-documentation-mcp-server==${AWS_DOCUMENTATION_MCP_VERSION}"; \

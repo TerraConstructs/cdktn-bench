@@ -39,7 +39,7 @@ resource "aws_iam_role_policy_attachment" "batch_runner_metrics" {
 
 module "report_writer" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-role"
-  version = "6.8.2"
+  version = "6.12.0"
 
   name            = "report-writer"
   use_name_prefix = false
@@ -61,7 +61,7 @@ module "report_writer" {
 
 module "team_metrics" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-policy"
-  version = "6.8.2"
+  version = "6.12.0"
 
   name = "batch-service-roles-team-metrics"
   policy = jsonencode({

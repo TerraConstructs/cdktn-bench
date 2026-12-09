@@ -205,7 +205,7 @@ arms:
       SUPPORTED, and the arm where this scenario's headline mistake is MORE
       available than on hcl_raw rather than less.
       docs/design/hcl-modules-spec-matrix.md §1 gives the two seeded resources a
-      full module fit: `terraform-aws-modules/s3-bucket/aws` 5.16.1 authors the
+      full module fit: `terraform-aws-modules/s3-bucket/aws` 5.18.0 authors the
       bucket AND the one storage-rule document, from a single `lifecycle_rule`
       list input rendered through a `dynamic "rule"` block (main.tf:352-366,
       variables.tf:247-287), so the seed is module-composed and the correct
@@ -272,7 +272,7 @@ workspace_seed:
     hcl_modules: |
       module "reports" {
         source  = "terraform-aws-modules/s3-bucket/aws"
-        version = "5.16.1"
+        version = "5.18.0"
 
         bucket        = "cdktn-bench-reports-archive"
         force_destroy = true
@@ -778,7 +778,7 @@ catches:
       value cannot soundly express; hence tier 1 on every arm, graded by
       oracles/rego/singleton-child-resource-clobber/policy.rego (TF arms) and
       oracles/cfn-guard/singleton-child-resource-clobber/policy.guard (awscdk).
-      Unchanged on hcl_modules: `s3-bucket@5.16.1` main.tf:366 maps the
+      Unchanged on hcl_modules: `s3-bucket@5.18.0` main.tf:387 maps the
       `lifecycle_rule` element's own `enabled` boolean to the same `status`
       string the two other TF-shaped arms plan, with no module-side default that
       would force it true, so `enabled = false` on one element reproduces the
@@ -919,7 +919,7 @@ oracle:
         to `{"logs/"}` and fails. `set_eq` is safe from its own `unique`
         collapse here in a way it is not on a region-wide live query: the two
         expected values are DIFFERENT, so no duplicate can masquerade as the
-        pair. Resolves unchanged on hcl_modules: `s3-bucket@5.16.1`'s
+        pair. Resolves unchanged on hcl_modules: `s3-bucket@5.18.0`'s
         `dynamic "filter"` blocks (main.tf:422-460) emit `filter { prefix = ... }`
         for a rule whose filter names exactly one key, which is the shape this
         path reads.
@@ -998,7 +998,7 @@ oracle:
         §4.2 requires, and `make check-paths` resolves it — it documents the
         node set the policy quantifies over; the policy is the thing that runs.
         On hcl_modules that node set is the module's own hoisted document and the
-        path is the same: `s3-bucket@5.16.1` main.tf:366 turns the
+        path is the same: `s3-bucket@5.18.0` main.tf:387 turns the
         `lifecycle_rule` element's `enabled` boolean into this exact `status`
         string, so the policy reads a plan-time-known literal there too.
       tier: "1"

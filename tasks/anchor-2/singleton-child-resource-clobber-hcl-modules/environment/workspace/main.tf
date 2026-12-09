@@ -1,6 +1,6 @@
 module "reports" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-reports-archive"
   force_destroy = true

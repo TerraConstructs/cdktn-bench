@@ -311,7 +311,7 @@ def test_preflight_asserts_the_negative_case() -> None:
     """An unlisted version must fail, AND fail for that reason: a container with
     no route to the sidecar also fails `init`."""
     assert "the responder is answering outside its allowlist" in PREFLIGHT
-    assert "the newest available version is 5.16.1" in PREFLIGHT
+    assert "the newest available version is 5.18.0" in PREFLIGHT
 
 
 def test_preflight_asserts_no_service_discovery_request() -> None:

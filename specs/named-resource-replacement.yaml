@@ -135,11 +135,11 @@ arms:
       SUPPORTED, and it is the one arm where a MODULE DEFAULT decides this
       scenario's headline catch rather than a language surface.
       docs/design/hcl-modules-spec-matrix.md §1 gives the seeded resources a
-      full module fit — `terraform-aws-modules/vpc/aws` 6.7.3 for the VPC and
+      full module fit — `terraform-aws-modules/vpc/aws` 6.9.0 for the VPC and
       its private subnet, that module's `//modules/vpc-endpoints` submodule for
       the interface endpoint — and the seed composes both. The security group
       stays a ROOT resource on this arm, and that is a measurement, not a
-      convenience: `vpc//modules/vpc-endpoints@6.7.3` main.tf:88-105 writes
+      convenience: `vpc//modules/vpc-endpoints@6.9.0` main.tf:88-105 writes
       `lifecycle { create_before_destroy = true }` into its own
       `aws_security_group.this`, so a group this module owns is renamed
       create-before-destroy WHATEVER the caller does, and a module-composed
@@ -245,7 +245,7 @@ workspace_seed:
     hcl_modules: |
       module "internal_services" {
         source  = "terraform-aws-modules/vpc/aws"
-        version = "6.7.3"
+        version = "6.9.0"
 
         name = "internal-services"
         cidr = "10.20.0.0/16"
@@ -285,7 +285,7 @@ workspace_seed:
 
       module "ssm_endpoint" {
         source  = "terraform-aws-modules/vpc/aws//modules/vpc-endpoints"
-        version = "6.7.3"
+        version = "6.9.0"
 
         region = "us-east-1"
 
@@ -758,7 +758,7 @@ catches:
       REACHABLE UNCHANGED ON hcl_modules, and the module default that could
       have removed it is the reason the seed's security group is a root
       resource there (see this spec's `arms.hcl_modules.reason`):
-      `vpc//modules/vpc-endpoints@6.7.3` main.tf:88-105 hard-codes
+      `vpc//modules/vpc-endpoints@6.9.0` main.tf:88-105 hard-codes
       `create_before_destroy = true` on the group IT creates, so an agent who
       moves the group into that call is renamed create-before-destroy for
       free — a second correct answer this arm has and no other does. MEASURED

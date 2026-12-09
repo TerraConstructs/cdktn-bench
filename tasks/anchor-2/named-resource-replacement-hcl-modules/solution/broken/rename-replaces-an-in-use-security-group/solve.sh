@@ -60,7 +60,7 @@ write_common() {
   cat > main.tf <<TF
 module "internal_services" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "6.7.3"
+  version = "6.9.0"
 
   name = "internal-services"
   cidr = "10.20.0.0/16"
@@ -101,7 +101,7 @@ ${1}
 
 module "ssm_endpoint" {
   source  = "terraform-aws-modules/vpc/aws//modules/vpc-endpoints"
-  version = "6.7.3"
+  version = "6.9.0"
 
   region = "us-east-1"
 

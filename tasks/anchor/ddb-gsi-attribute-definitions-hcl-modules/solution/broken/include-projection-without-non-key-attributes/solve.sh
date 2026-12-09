@@ -5,7 +5,7 @@
 # As on hcl_raw this is NOT a toolchain rejection -- the provider accepts
 # it and resolves the projected list to `[]` -- and the module adds no
 # check of its own (`lookup(..., "non_key_attributes", null)`,
-# dynamodb-table@5.5.2 main.tf:64).
+# dynamodb-table@5.5.3 main.tf:76).
 # Caught at tier 1 by oracles/rego/ddb-gsi-attribute-definitions/policy.rego:
 # an empty projected set can never equal {status, totalAmount}.
 set -euo pipefail
@@ -13,7 +13,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "orders" {
   source  = "terraform-aws-modules/dynamodb-table/aws"
-  version = "5.5.2"
+  version = "5.5.3"
 
   name         = "cdktn-bench-ddb-gsi-attribute-definitions-orders"
   billing_mode = "PAY_PER_REQUEST"

@@ -27,7 +27,7 @@ resource "aws_api_gateway_resource" "widget" {
 
 module "list_widgets" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "list-widgets"
   handler       = "index.handler"
@@ -50,7 +50,7 @@ module "list_widgets" {
 
 module "create_widget" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "create-widget"
   handler       = "index.handler"
@@ -71,7 +71,7 @@ module "create_widget" {
 
 module "get_widget" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "get-widget"
   handler       = "index.handler"
@@ -142,7 +142,7 @@ resource "aws_api_gateway_integration" "get_widget" {
 # aws_api_gateway_method count to 4.
 module "delete_widget" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "delete-widget"
   handler       = "index.handler"

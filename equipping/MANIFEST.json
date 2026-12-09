@@ -64,7 +64,7 @@
     {
       "name": "aws-documentation-mcp-server",
       "distribution": "PyPI awslabs.aws-documentation-mcp-server",
-      "version": "1.2.1",
+      "version": "1.2.8",
       "licence": "Apache-2.0",
       "transport": "stdio"
     },

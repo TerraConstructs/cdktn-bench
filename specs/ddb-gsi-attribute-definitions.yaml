@@ -583,7 +583,7 @@ arms:
     enabled: true
     reason: >
       docs/design/hcl-modules-spec-matrix.md §1 gives this scenario a full
-      module fit: `terraform-aws-modules/dynamodb-table/aws` 5.5.2 authors
+      module fit: `terraform-aws-modules/dynamodb-table/aws` 5.5.3 authors
       the one `aws_dynamodb_table` the whole scenario grades, and it takes
       the two things this scenario is built on as two SEPARATE structural
       passthroughs -- `attributes` (list(map(string)), variables.tf:13) and
@@ -703,7 +703,7 @@ catches:
       likewise unchanged.
 
       ON hcl_modules the mistake is unchanged and so is its tier. The
-      module's `attributes` input (dynamodb-table@5.5.2 variables.tf:13,
+      module's `attributes` input (dynamodb-table@5.5.3 variables.tf:13,
       default `[]`) renders straight into `dynamic "attribute"` with no
       module-side validation, so an over-declared list reaches the same
       provider check: MEASURED, `terraform plan` fails with "all

@@ -7,7 +7,7 @@
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1): both resources
 # the trap lives across are authored by one call. `terraform-aws-modules/
 # autoscaling/aws` 9.3.2 creates the launch template and the Auto Scaling
-# group together; `terraform-aws-modules/vpc/aws` 6.7.3 creates the VPC and
+# group together; `terraform-aws-modules/vpc/aws` 6.9.0 creates the VPC and
 # its two private subnets and publishes their ids as `private_subnets`. No
 # resource is written raw.
 #
@@ -22,7 +22,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "worker_vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "6.7.3"
+  version = "6.9.0"
 
   name            = "cdktn-bench-worker-fleet"
   cidr            = "10.0.0.0/16"

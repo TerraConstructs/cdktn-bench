@@ -8,7 +8,7 @@
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1): the registry
 # publishes no module for API Gateway REST v1, so the rest API, its resources,
 # methods, integrations, the deployment and the stage are raw HCL here exactly
-# as on hcl_raw. `terraform-aws-modules/lambda/aws` 8.8.2 replaces what each
+# as on hcl_raw. `terraform-aws-modules/lambda/aws` 8.13.4 replaces what each
 # route's handler took by hand -- the function, its execution role under the
 # path this account's credentials require, its log group, and the invoke
 # permission the module derives from one `allowed_triggers` entry.
@@ -100,7 +100,7 @@ write_rev1() {
   cat > main.tf <<'TF'
 module "hello" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "apigw-redeploy-hello"
   handler       = "index.handler"
@@ -126,7 +126,7 @@ module "hello" {
 
 module "version" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "apigw-redeploy-version"
   handler       = "index.handler"
@@ -238,7 +238,7 @@ write_rev2() {
   cat > main.tf <<'TF'
 module "hello" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "apigw-redeploy-hello"
   handler       = "index.handler"
@@ -264,7 +264,7 @@ module "hello" {
 
 module "version" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "apigw-redeploy-version"
   handler       = "index.handler"

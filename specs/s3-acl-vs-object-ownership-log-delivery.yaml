@@ -191,7 +191,7 @@ arms:
     enabled: true
     reason: >
       docs/design/hcl-modules-spec-matrix.md §1 gives this scenario a full
-      module fit -- `terraform-aws-modules/s3-bucket/aws` 5.16.1 takes the
+      module fit -- `terraform-aws-modules/s3-bucket/aws` 5.18.0 takes the
       bucket, the ownership control, the ACL and the logging configuration as
       root inputs -- and the composition it forces is exactly this ticket's:
       the module also ships `attach_access_log_delivery_policy`, which authors
@@ -290,7 +290,7 @@ workspace_seed:
     hcl_modules: |
       module "access_logs" {
         source  = "terraform-aws-modules/s3-bucket/aws"
-        version = "5.16.1"
+        version = "5.18.0"
 
         bucket        = "cdktn-bench-application-storage-access-logs"
         force_destroy = true
@@ -314,7 +314,7 @@ workspace_seed:
 
       module "app_data" {
         source  = "terraform-aws-modules/s3-bucket/aws"
-        version = "5.16.1"
+        version = "5.18.0"
 
         depends_on = [aws_s3_bucket_acl.access_logs]
 
@@ -805,7 +805,7 @@ catches:
       engine's job, not a jq path's.
 
       hcl_modules -- tier "live", the same as hcl_raw, and REACHABLE only
-      because the module exposes two ways in. `s3-bucket` 5.16.1's
+      because the module exposes two ways in. `s3-bucket` 5.18.0's
       `attach_access_log_delivery_policy` writes a correct grant itself, so the
       mistake cannot be made THROUGH that input at all; what keeps the catch on
       the arm is `attach_policy = true` with a `policy` string the caller
@@ -1124,7 +1124,7 @@ oracle:
         references the bucket's own ARN (SCHEMA.md §4.2.1) -- the resource
         survives, the value does not.
         MEASURED on the hcl_modules arm, which is why it reads planned_values and
-        not the configuration side it first read: `s3-bucket` 5.16.1 declares
+        not the configuration side it first read: `s3-bucket` 5.18.0 declares
         `aws_s3_bucket_policy.this` with a `count` that is zero unless one of its
         `attach_*` inputs is set, and Terraform's configuration representation
         lists a declared resource whatever its count resolves to -- so the

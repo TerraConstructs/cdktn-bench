@@ -4,7 +4,7 @@
 #
 # The four public-access flags are omitted entirely. On hcl_raw that is the
 # `bpa-partially-set` mistake -- the provider resolves every omitted flag to
-# `false`. Here the module defaults all four to `true` (s3-bucket 5.16.1
+# `false`. Here the module defaults all four to `true` (s3-bucket 5.18.0
 # variables.tf:565-587), so the omission plans a fully blocked bucket and the
 # four tier-0 asserts pass. Kept under solution/ rather than solution/broken/
 # because a fixture that scores 1.0 is not a broken fixture; what it holds is
@@ -23,7 +23,7 @@ module "archive_key" {
 
 module "archive" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-document-archive"
 

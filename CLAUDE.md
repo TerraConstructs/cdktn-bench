@@ -138,18 +138,24 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
   (`grading-proof` accepts a live-tier proof), 40 (the gate stub is an
   assumed-role identity answering `iam:GetRole`), 41 (a catch may be
   predicted at the teardown tier; first gating teardown), 43 (tier 0 is
-  graded by a generated Python driver over the jq filters; jq pinned at 1.7.1),
+  graded by a generated Python driver over the jq filters; jq pinned by sha256),
   44 (the whole per-task verifier is generated Python; the two `.sh`
   files are shims), 45 (OPA/Rego grades tier 1 on every arm; cfn-guard is
   retired from the oracle and kept as an arm capability) and 47 (equipping hash
   scheme 2: Harbor's own `task.toml [environment]` MCP/skills declarations and
   `environment/docker-compose.yaml` are in the hash), 48 (`arms/hcl-raw`
-  mirrors `hashicorp/aws` 6.66.0) and 46 (the `hcl_modules` arm, per-spec
+  mirrors one pinned `hashicorp/aws`) and 46 (the `hcl_modules` arm, per-spec
   gated, served by the loopback registry sidecar) are ACCEPTED** (promotion
   runs for the harness-changing ones under `jobs/amend3*-promotion`).
   Rows produced under them are publishable within
   their own stratum. Any new amendment that changes the harness re-enters
   DRAFT until its own first live run.
+- **Toolchain pins (Amendment 60, DRAFT):** terraform 1.17.3 and
+  `hashicorp/aws` 6.74.0 on all three Terraform-shaped arms (the version
+  `@cdktn/provider-aws` 26.1.0 synthesizes, so no per-arm provider split),
+  aws-cdk 2.1149.0 / aws-cdk-lib 2.278.0, terraconstructs 0.2.24 on cdktn
+  0.25.2, node 22.23.5, opa 1.23.1, jq 1.8.2. The arm Dockerfiles are the
+  source of truth; a bump is a new amendment and `make build-arms`.
 - Mutating scenarios run the agent as **`QALocalInvocationApplicationAdmin`**
   (`AdministratorAccess`) — aws-bench's own mutation-task model (Amendment 24).
   Both arms deploy with equal (admin) authority: hcl-raw via terraform, awscdk

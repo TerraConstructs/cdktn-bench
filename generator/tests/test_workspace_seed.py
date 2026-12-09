@@ -589,7 +589,7 @@ class TestIdempotenceEmission:
         deployed state still differs from the configuration" for a run that
         never reached AWS.
 
-        MEASURED against the arm's exact pin (aws-cdk 2.1135.0, an exact
+        MEASURED against the arm's exact pin (aws-cdk 2.1149.0, an exact
         version in arms/awscdk/environment/workspace/package.json) with
         credentials unresolvable: exit 1, "no credentials have been
         configured", and NO marker on stdout. `cdk-toolkit.js` prints the

@@ -6,7 +6,7 @@
 # rule).
 #
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1): one call to
-# `terraform-aws-modules/lambda/aws` 8.8.2 authors all three resources the
+# `terraform-aws-modules/lambda/aws` 8.13.4 authors all three resources the
 # hcl_raw reference hand-wires -- the function, its execution role
 # (`create_role`, on by default) and the log group
 # (`aws_cloudwatch_log_group.lambda`, main.tf:274, named
@@ -32,7 +32,7 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 cat > main.tf <<'HCL'
 module "event_processor" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "event-processor"
   handler       = "index.handler"

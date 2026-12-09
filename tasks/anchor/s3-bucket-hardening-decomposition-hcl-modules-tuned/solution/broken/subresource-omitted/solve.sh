@@ -2,7 +2,7 @@
 # BROKEN FIXTURE -- catch `subresource-omitted`.
 #
 # The `versioning` input is left out. The module's versioning sub-resource is
-# gated on `length(keys(var.versioning)) > 0` (s3-bucket 5.16.1 main.tf:242)
+# gated on `length(keys(var.versioning)) > 0` (s3-bucket 5.18.0 main.tf:263)
 # over a `{}` default (variables.tf:174), so omitting the input plans no
 # versioning resource at all -- the same end state as dropping the
 # `aws_s3_bucket_versioning` block on hcl_raw, reached by leaving an argument
@@ -22,7 +22,7 @@ module "archive_key" {
 
 module "archive" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-document-archive"
 

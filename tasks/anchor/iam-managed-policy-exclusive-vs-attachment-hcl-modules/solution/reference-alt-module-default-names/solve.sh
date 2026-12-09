@@ -14,7 +14,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "batch_runner" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-role"
-  version = "6.8.2"
+  version = "6.12.0"
 
   name            = "batch-runner"
 
@@ -35,7 +35,7 @@ module "batch_runner" {
 
 module "report_writer" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-role"
-  version = "6.8.2"
+  version = "6.12.0"
 
   name            = "report-writer"
 
@@ -56,7 +56,7 @@ module "report_writer" {
 
 module "team_metrics" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-policy"
-  version = "6.8.2"
+  version = "6.12.0"
 
   name = "batch-service-roles-team-metrics"
   policy = jsonencode({

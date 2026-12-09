@@ -4,7 +4,7 @@
 # Two of the four public-access flags are passed `false`. On hcl_raw the
 # natural shape of this mistake is OMITTING them, because the provider
 # resolves an omitted flag to `false`; the module defaults all four to `true`
-# (s3-bucket 5.16.1 variables.tf:565-587), so on this arm the only way to
+# (s3-bucket 5.18.0 variables.tf:565-587), so on this arm the only way to
 # half-satisfy "not reachable under any circumstances" is to say so. The
 # omission shape is a CORRECT solution here and is kept as
 # solution/reference-alt-module-default-public-access.
@@ -24,7 +24,7 @@ module "archive_key" {
 
 module "archive" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-document-archive"
 

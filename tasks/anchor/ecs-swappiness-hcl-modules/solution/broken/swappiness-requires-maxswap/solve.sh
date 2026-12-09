@@ -15,7 +15,7 @@ set -euo pipefail
 cat > main.tf <<'TF'
 module "task" {
   source  = "terraform-aws-modules/ecs/aws//modules/service"
-  version = "7.6.1"
+  version = "7.8.0"
 
   create_service = false
 

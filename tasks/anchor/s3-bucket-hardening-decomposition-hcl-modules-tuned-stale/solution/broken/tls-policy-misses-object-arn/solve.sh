@@ -5,7 +5,7 @@
 # The deny-on-non-TLS statement names only the bucket ARN, leaving every
 # object-level request over plain HTTP allowed. The module's own
 # `attach_deny_insecure_transport_policy` input cannot express this -- it
-# emits both ARNs unconditionally (s3-bucket 5.16.1 main.tf:1110-1113) -- so
+# emits both ARNs unconditionally (s3-bucket 5.18.0 main.tf:1131-1134) -- so
 # the fixture reaches the mistake through the module's other policy input,
 # `attach_policy` + a hand-written `policy` document (variables.tf:438), which
 # is the raw passthrough an agent reaches for when it wants to write the
@@ -28,7 +28,7 @@ module "archive_key" {
 
 module "archive" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-document-archive"
 

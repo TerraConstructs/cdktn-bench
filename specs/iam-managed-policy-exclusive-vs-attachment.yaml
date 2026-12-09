@@ -910,10 +910,10 @@ arms:
       Composition trap, and one of the three M3 phase-5 pilots
       (docs/design/tf-modules-arm.md §3): the whole scenario is WHICH
       attachment surface wires two policies onto two roles, which is exactly
-      the decision `iam//modules/iam-role@6.8.2` makes for the author -- its
+      the decision `iam//modules/iam-role@6.12.0` makes for the author -- its
       `policies` map emits one `aws_iam_role_policy_attachment` per entry
       (that submodule's own `main.tf:300-301`) and no submodule anywhere in
-      `iam@6.8.2` creates `aws_iam_role_policy_attachments_exclusive`, the
+      `iam@6.12.0` creates `aws_iam_role_policy_attachments_exclusive`, the
       deprecated global `aws_iam_policy_attachment`, or an
       `aws_iam_role.managed_policy_arns` argument
       (docs/design/hcl-modules-spec-matrix.md §1 and §2's iam//modules/iam-role
@@ -1005,7 +1005,7 @@ catches:
       managedPolicyArns path -- see this spec's header comment's
       "terraconstructs immunity" evidence) through ordinary use.
       REACHABLE BUT MODULE-LESS on hcl_modules: no submodule anywhere in
-      `iam@6.8.2` creates this resource type (docs/design/
+      `iam@6.12.0` creates this resource type (docs/design/
       hcl-modules-spec-matrix.md §2, the iam//modules/iam-role entry), so
       reaching the mistake means abandoning the role module for raw HCL --
       which this arm permits and this catch's own fixture does. The module
@@ -1095,7 +1095,7 @@ catches:
       the pinned 0.2.13 package's `lib/aws/iam/**` tree, 2026-08-22, see
       this spec's own header comment's terraconstructs-immunity note)
       through ordinary use. Module-less but reachable on hcl_modules, for the
-      same reason account-exclusive-policy-attachment is: `iam@6.8.2` creates
+      same reason account-exclusive-policy-attachment is: `iam@6.12.0` creates
       this resource type in no submodule, so the fixture writes it raw
       alongside the two role modules.
     predicted_tier_caught:
@@ -1413,7 +1413,7 @@ oracle:
         description) -- FAILS, as required.
 
         ON hcl_modules this path stays ROOT-ONLY and that is not a blind
-        spot: no submodule of `iam@6.8.2` takes `managed_policy_arns` as an
+        spot: no submodule of `iam@6.12.0` takes `managed_policy_arns` as an
         input, so a role carrying the deprecated attribute can only be a raw
         `aws_iam_role` the agent wrote in its own root configuration, which
         is the only place this path looks. The normaliser guarantees

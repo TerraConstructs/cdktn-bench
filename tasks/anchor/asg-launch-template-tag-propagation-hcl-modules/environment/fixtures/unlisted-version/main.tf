@@ -1,6 +1,6 @@
 # Preflight fixture 3 of 3: the NEGATIVE one. `init` here must FAIL.
 #
-# 5.16.1 is the only s3-bucket version in the allowlist. A responder that
+# 5.18.0 is the only s3-bucket version in the allowlist. A responder that
 # proxied, guessed, or fell through to the public registry would install
 # 9.9.9 and the arm's version-selection skill would stop being measured —
 # and it would do so silently, because a module that installs is a module

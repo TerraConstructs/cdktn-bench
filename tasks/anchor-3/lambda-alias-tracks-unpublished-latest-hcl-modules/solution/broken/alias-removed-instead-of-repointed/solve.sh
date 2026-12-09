@@ -22,7 +22,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "quote_service_packages" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket_prefix = "cdktn-bench-quote-service-"
   force_destroy = true
@@ -30,7 +30,7 @@ module "quote_service_packages" {
 
 module "quote_service_package" {
   source  = "terraform-aws-modules/s3-bucket/aws//modules/object"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket         = module.quote_service_packages.s3_bucket_id
   key            = "quote-service.zip"
@@ -39,7 +39,7 @@ module "quote_service_package" {
 
 module "quote_service" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "cdktn-bench-quote-service"
   handler       = "index.handler"

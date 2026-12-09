@@ -28,7 +28,7 @@ credential-free tools are `CDKGeneralGuidance`, `ExplainCDKNagRule`,
 the substitution and DECISIONS.md Amendment 51 registers it. The power's *prose*
 is not taken: `SKILL.md` beside this file is written here, from
 the public CDK documentation and from this arm's own pinned versions
-(`aws-cdk-lib` 2.263.0, `constructs` 10.8.1, CDK CLI 2.1135.0 —
+(`aws-cdk-lib` 2.278.0, `constructs` 10.8.1, CDK CLI 2.1149.0 —
 `arms/awscdk/environment/Dockerfile`).
 
 **The consequence for the result.** The AWSCDK tuned cell is therefore

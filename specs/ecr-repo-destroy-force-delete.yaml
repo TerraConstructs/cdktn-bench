@@ -67,7 +67,7 @@ arms:
     enabled: true
     reason: >
       FULL FIT (docs/design/hcl-modules-spec-matrix.md §1): one
-      `terraform-aws-modules/ecr/aws` 3.2.0 call composes the repository, its
+      `terraform-aws-modules/ecr/aws` 3.2.1 call composes the repository, its
       lifecycle policy and its repository policy, so no raw resource is left.
       The measurements that had to precede enabling, all taken on a real plan
       through the loopback registry with gates/aws_stub.py answering the
@@ -228,7 +228,7 @@ catches:
       tier 0 on that same arm.
       ON hcl_modules the mistake is reachable by the same omission and the tier
       does not move, measured before the arm was enabled:
-      `terraform-aws-modules/ecr/aws` 3.2.0 exposes the attribute as
+      `terraform-aws-modules/ecr/aws` 3.2.1 exposes the attribute as
       `repository_force_delete` (variables.tf:71) with default `null`, so a call
       that does not state it plans a repository whose `force_delete` is absent
       from the plan — the module supplies no value of its own and smooths

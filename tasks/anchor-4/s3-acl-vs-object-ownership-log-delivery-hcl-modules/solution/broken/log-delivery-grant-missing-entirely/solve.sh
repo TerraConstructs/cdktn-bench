@@ -23,7 +23,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-application-storage-access-logs"
   force_destroy = true
@@ -40,7 +40,7 @@ module "access_logs" {
 
 module "app_data" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   depends_on = [module.access_logs]
 

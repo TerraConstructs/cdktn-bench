@@ -18,7 +18,7 @@ data "aws_iam_role" "pipeline" {
 
 module "artifacts" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = local.bucket_name
 

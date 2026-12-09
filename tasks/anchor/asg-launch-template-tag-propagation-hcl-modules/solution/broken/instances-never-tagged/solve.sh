@@ -12,7 +12,7 @@ set -euo pipefail
 cat > main.tf <<'HCL'
 module "worker_vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "6.7.3"
+  version = "6.9.0"
 
   name            = "cdktn-bench-worker-fleet"
   cidr            = "10.0.0.0/16"

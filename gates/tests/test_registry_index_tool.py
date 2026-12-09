@@ -209,14 +209,14 @@ class TestModuleGoldens:
     def test_a_submodule_address_answers_for_that_submodule(self, index):
         """The `iam` module's root declares nothing at all, so a caller that can
         only ask about roots gets an empty answer for the module it would write."""
-        root = document(index, "get_module_details", module_id="terraform-aws-modules/iam/aws/6.8.2")
+        root = document(index, "get_module_details", module_id="terraform-aws-modules/iam/aws/6.12.0")
         assert root["inputs"] == [] and root["outputs"] == []
         assert "called through one of its submodules" in root["notes"][0]
         assert {"path": "modules/iam-policy",
                 "source": "terraform-aws-modules/iam/aws//modules/iam-policy"} in root["submodules"]
         sub = document(index, "get_module_details",
-                       module_id="terraform-aws-modules/iam/aws/6.8.2//modules/iam-policy")
-        assert sub["id"] == "terraform-aws-modules/iam/aws/6.8.2//modules/iam-policy"
+                       module_id="terraform-aws-modules/iam/aws/6.12.0//modules/iam-policy")
+        assert sub["id"] == "terraform-aws-modules/iam/aws/6.12.0//modules/iam-policy"
         assert {row["name"] for row in sub["inputs"]} >= {"name", "policy"}
 
     def test_latest_module_version_is_the_latest_available_here(self, index):
@@ -410,7 +410,7 @@ class TestDeterminism:
     def test_two_calls_are_byte_identical(self, index):
         for tool, arguments in (
             ("search_modules", {"module_query": "bucket"}),
-            ("get_module_details", {"module_id": "terraform-aws-modules/s3-bucket/aws/5.16.1"}),
+            ("get_module_details", {"module_id": "terraform-aws-modules/s3-bucket/aws/5.18.0"}),
             ("get_provider_capabilities", {"namespace": "hashicorp", "name": "tls"}),
         ):
             assert index.call(tool, arguments) == index.call(tool, arguments)
@@ -422,7 +422,7 @@ class TestDeterminism:
         fresh = responder.Index(responder.Manifest(VENDORED), responder.ProviderMirror(mirror_root))
         for tool, arguments in (
             ("search_modules", {"module_query": ""}),
-            ("get_module_details", {"module_id": "terraform-aws-modules/eks/aws/21.25.1"}),
+            ("get_module_details", {"module_id": "terraform-aws-modules/eks/aws/21.30.2"}),
             ("get_latest_provider_version", {"namespace": "hashicorp", "name": "aws"}),
         ):
             assert fresh.call(tool, arguments) == index.call(tool, arguments)
@@ -480,9 +480,9 @@ class TestOverMcp:
 
     def test_the_wire_answer_is_the_in_process_answer(self, served, index):
         result = tool_call(served, "get_module_details",
-                           {"module_id": "terraform-aws-modules/s3-bucket/aws/5.16.1"})
+                           {"module_id": "terraform-aws-modules/s3-bucket/aws/5.18.0"})
         assert result["content"][0]["text"] == call(
-            index, "get_module_details", module_id="terraform-aws-modules/s3-bucket/aws/5.16.1"
+            index, "get_module_details", module_id="terraform-aws-modules/s3-bucket/aws/5.18.0"
         )
 
     def test_a_malformed_argument_is_the_one_error_result(self, served):

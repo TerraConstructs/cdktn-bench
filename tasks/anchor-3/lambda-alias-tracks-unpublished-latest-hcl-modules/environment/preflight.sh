@@ -109,7 +109,7 @@ assert_root_calls_are_registry_sources() {
 }
 
 echo
-echo "== fixture 1/4: module s3-bucket 5.16.1 — init (offline) =="
+echo "== fixture 1/4: module s3-bucket 5.18.0 — init (offline) =="
 run_fixture s3-bucket
 terraform init -input=false
 echo
@@ -147,7 +147,7 @@ echo "== fixture 2/4: terraform validate (offline) =="
 terraform validate
 
 echo
-echo "== fixture 3/4: module ecs 7.6.1, whose own submodules are relative — init =="
+echo "== fixture 3/4: module ecs 7.8.0, whose own submodules are relative — init =="
 run_fixture nested-submodules
 terraform init -input=false
 echo
@@ -158,7 +158,7 @@ assert_root_calls_are_registry_sources
 # because it DOES install entries whose Source is a relative path.
 jq -e '[.Modules[] | select(.Source != "" and (.Source | startswith("registry.terraform.io/") | not))] | length >= 3' \
   .terraform/modules/modules.json >/dev/null \
-  || fail "ecs 7.6.1 installed no relative-source submodule, so the scoped registry-source rule was not exercised"
+  || fail "ecs 7.8.0 installed no relative-source submodule, so the scoped registry-source rule was not exercised"
 echo
 echo "== fixture 3/4: terraform validate (offline) =="
 terraform validate
@@ -177,7 +177,7 @@ unlisted_body="$(curl -s -o /tmp/unlisted.txt -w '%{http_code}' \
   || fail "download of an unlisted version answered HTTP ${unlisted_body}, not 404"
 cat /tmp/unlisted.txt
 echo
-grep -q 'the newest available version is 5.16.1' /tmp/unlisted.txt \
+grep -q 'the newest available version is 5.18.0' /tmp/unlisted.txt \
   || fail "the 404 body does not name the newest allowlisted version"
 
 echo
@@ -192,8 +192,8 @@ fi
 if grep -q 'tarballs/s3-bucket-9.9.9' "$REGISTRY_LOG"; then
   fail "the responder served a tarball for an unlisted version"
 fi
-grep -q 'tarballs/s3-bucket-5.16.1.tar.gz 200' "$REGISTRY_LOG" \
-  || fail "no 200 for the s3-bucket 5.16.1 tarball — the module did not come from this responder"
+grep -q 'tarballs/s3-bucket-5.18.0.tar.gz 200' "$REGISTRY_LOG" \
+  || fail "no 200 for the s3-bucket 5.18.0 tarball — the module did not come from this responder"
 grep -q 'tarballs/kms-4.0.0.tar.gz 200' "$REGISTRY_LOG" \
   || fail "no 200 for the kms 4.0.0 tarball — the transitive hop did not come from this responder"
 

@@ -15,12 +15,12 @@
     "node": ">=20.0.0"
   },
   "devDependencies": {
-    "@types/node": "22.15.30",
-    "aws-cdk": "2.1135.0",
+    "@types/node": "22.20.7",
+    "aws-cdk": "2.1149.0",
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "aws-cdk-lib": "2.263.0",
+    "aws-cdk-lib": "2.278.0",
     "constructs": "10.8.1",
     "source-map-support": "0.5.21"
   }

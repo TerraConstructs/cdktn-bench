@@ -1,6 +1,6 @@
 module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-application-storage-access-logs"
   force_destroy = true
@@ -24,7 +24,7 @@ resource "aws_s3_bucket_acl" "access_logs" {
 
 module "app_data" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   depends_on = [aws_s3_bucket_acl.access_logs]
 

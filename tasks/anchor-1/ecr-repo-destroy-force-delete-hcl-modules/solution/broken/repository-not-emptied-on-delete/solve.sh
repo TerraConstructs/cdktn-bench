@@ -23,7 +23,7 @@ write_reference() {
   cat > main.tf <<'TF'
 module "registry" {
   source  = "terraform-aws-modules/ecr/aws"
-  version = "3.2.0"
+  version = "3.2.1"
 
   repository_name               = "service-image-registry"
   repository_image_scan_on_push = true
@@ -53,7 +53,7 @@ write_broken() {
   cat > main.tf <<'TF'
 module "registry" {
   source  = "terraform-aws-modules/ecr/aws"
-  version = "3.2.0"
+  version = "3.2.1"
 
   repository_name               = "service-image-registry"
   repository_image_scan_on_push = true

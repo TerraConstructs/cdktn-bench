@@ -379,7 +379,7 @@ arms:
       docs/design/hcl-modules-spec-matrix.md §1 gives this scenario a full
       module fit: `terraform-aws-modules/autoscaling/aws` 9.3.2 authors BOTH
       resources the trap lives across -- the launch template and the Auto
-      Scaling group -- and `terraform-aws-modules/vpc/aws` 6.7.3 authors the
+      Scaling group -- and `terraform-aws-modules/vpc/aws` 6.9.0 authors the
       VPC and its two private subnets, so the four-resource wiring the hcl_raw
       agent assembles by hand becomes two module calls plus the subnet-id
       output that joins them. The composition this rung measures is the

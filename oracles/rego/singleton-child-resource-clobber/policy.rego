@@ -25,7 +25,7 @@
 # an agent-authored literal on every TF arm -- on terraconstructs it is what
 # `LifecycleConfigurationRule.enabled: boolean` is mapped to by
 # `lib/aws/storage/bucket.js`, and on hcl_modules what `lifecycle_rule[].enabled`
-# is mapped to by s3-bucket@5.16.1 main.tf:366 -- so it is plan-time-KNOWN.
+# is mapped to by s3-bucket@5.18.0 main.tf:387 -- so it is plan-time-KNOWN.
 # Nothing in this scenario is laundered through `jsonencode(...)` or a
 # `data "aws_iam_policy_document"` hop, so §4.2.1's contagious-unknown case and
 # s3-bucket-hardening-decomposition's one-hop-indirection helper are both

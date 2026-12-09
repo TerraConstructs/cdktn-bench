@@ -7,7 +7,7 @@
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1): the six resources
 # hcl_raw assembles by hand are two calls here. `terraform-aws-modules/kms/aws`
 # 4.2.2 authors the customer-managed key and publishes its ARN as the `key_arn`
-# output; `terraform-aws-modules/s3-bucket/aws` 5.16.1 authors the bucket and
+# output; `terraform-aws-modules/s3-bucket/aws` 5.18.0 authors the bucket and
 # all four decomposed sub-resources, each already wired to its own bucket. No
 # resource is written raw: every resource this scenario grades has a module
 # that authors it.
@@ -37,7 +37,7 @@ module "archive_key" {
 
 module "archive" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-document-archive"
 

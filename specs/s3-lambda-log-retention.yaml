@@ -89,11 +89,11 @@ arms:
       a log group, a permission and a notification by hand, and the fact graded
       at tier 1 is an edge between two of them.
       docs/design/hcl-modules-spec-matrix.md §1 gives a full fit --
-      `terraform-aws-modules/lambda/aws` 8.8.2 authors the function, its role,
+      `terraform-aws-modules/lambda/aws` 8.13.4 authors the function, its role,
       its log group (`cloudwatch_logs_retention_in_days`, variables.tf:455, a
       plain passthrough that keeps the retention catch exactly where hcl_raw
       has it) and, through `allowed_triggers` (variables.tf:429), the invoke
-      permission; `terraform-aws-modules/s3-bucket/aws` 5.16.1 authors the
+      permission; `terraform-aws-modules/s3-bucket/aws` 5.18.0 authors the
       bucket and its `//modules/notification` submodule the notification. What
       the agent still composes is the wiring no single module closes over:
       which bucket ARN scopes the permission and which function the
@@ -219,7 +219,7 @@ catches:
       to reach a valid value, not a cheaper oracle tier -- this is a
       genuine, evidence-checked correction to the original design
       hypothesis, not an illustrative catch with an assumed tier.
-      ON hcl_modules nothing about the catch moves: lambda@8.8.2 passes
+      ON hcl_modules nothing about the catch moves: lambda@8.13.4 passes
       `cloudwatch_logs_retention_in_days` (variables.tf:455, default null)
       straight into `aws_cloudwatch_log_group.retention_in_days`
       (main.tf:280) with no module-side validation of its own, so the
@@ -284,7 +284,7 @@ catches:
       5.16.1 computes `source_arn` from its own `local.bucket_arn`
       (modules/notification/main.tf:73) and exposes no override, so through
       THAT submodule the mistake is unreachable -- which is what
-      docs/design/hcl-modules-spec-matrix.md §2 records. But lambda@8.8.2's
+      docs/design/hcl-modules-spec-matrix.md §2 records. But lambda@8.13.4's
       `allowed_triggers` (variables.tf:429) is a raw passthrough whose
       `source_arn` key lands on the permission verbatim (main.tf:347,369),
       and omitting that key is exactly the hcl_raw mistake expressed as a
@@ -416,7 +416,7 @@ oracle:
         right bucket is the tier-1 concern below.
         `set_eq` rather than `eq` because `eq` additionally requires exactly
         ONE resolved node, and on hcl_modules a single `allowed_triggers`
-        entry plans TWO correct permissions -- lambda@8.8.2 creates one for
+        entry plans TWO correct permissions -- lambda@8.13.4 creates one for
         the current version and one for the unqualified alias (main.tf:335,
         358), both with this principal. `set_eq` keeps every other reading:
         zero permissions still fails, and a second permission carrying a

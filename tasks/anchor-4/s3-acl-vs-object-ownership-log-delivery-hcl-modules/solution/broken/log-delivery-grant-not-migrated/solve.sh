@@ -13,7 +13,7 @@
 #
 # WHY THIS FIXTURE USES THE CALLER-WRITTEN POLICY SHAPE
 # =====================================================
-# `s3-bucket` 5.16.1's `attach_access_log_delivery_policy` builds the grant
+# `s3-bucket` 5.18.0's `attach_access_log_delivery_policy` builds the grant
 # itself, so the mistake cannot be made THROUGH that input at all -- which is
 # the module removing a mistake, not hiding one. What keeps the catch on this arm
 # is the caller-written shape, a root-level `aws_s3_bucket_policy` whose
@@ -67,7 +67,7 @@ FIXTURE_PRINCIPAL="delivery.logs.amazonaws.com"
 APP_DATA='
 module "app_data" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   depends_on = [module.access_logs]
 
@@ -94,7 +94,7 @@ access_logs_call() {
   cat <<TF
 module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-application-storage-access-logs"
   force_destroy = true

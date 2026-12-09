@@ -50,7 +50,7 @@ arms:
       three resources/methods/integrations, the deployment and its dependency
       edge, the stage) stays raw HCL on this arm, exactly as acm's hosted zone
       does on the ACM pilot. What the arm does buy is the Lambda side:
-      `terraform-aws-modules/lambda/aws` 8.8.2 authors each route's function,
+      `terraform-aws-modules/lambda/aws` 8.13.4 authors each route's function,
       its execution role and its API-Gateway invoke permission
       (`allowed_triggers`) from one call, which is where the module rung's
       claimed advantage -- fewer resources to wire by hand -- is measurable

@@ -190,8 +190,11 @@ _SUMMARY_RE = re.compile(
 # asserts run prints "<LABEL> FAILED" and writes reward 0.0 immediately
 # (generator/gen.py's toolchain_block). That is tier-"0"-equivalent: caught by
 # the compiler/synthesizer itself, the bucket predicted_tier_caught's "0"
-# denotes.
-_TOOLCHAIN_FAILED_RE = re.compile(r"^[A-Z][A-Z0-9_ ]* FAILED$", re.MULTILINE)
+# denotes. Leading SGR codes are allowed: terraform can end its error output
+# with a colour reset and no newline, which then prefixes the label's line.
+_TOOLCHAIN_FAILED_RE = re.compile(
+    r"^(?:\x1b\[[0-9;]*m)*[A-Z][A-Z0-9_ ]* FAILED$", re.MULTILINE
+)
 
 
 def toolchain_failure_context(stdout: str, keep: int = 6) -> list[str]:

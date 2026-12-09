@@ -332,7 +332,7 @@ def _write_residual_rest_api_state(project: Path, schema_path: Path) -> None:
     )
     state = {
         "version": 4,
-        "terraform_version": "1.15.8",
+        "terraform_version": "1.17.3",
         "serial": 1,
         "lineage": "gates-tests-b3-regression-fixture",
         "outputs": {},

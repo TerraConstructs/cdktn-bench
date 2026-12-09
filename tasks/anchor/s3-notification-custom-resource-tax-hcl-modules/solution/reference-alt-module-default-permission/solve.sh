@@ -15,14 +15,14 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 cat > main.tf <<'HCL'
 module "claims" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-s3-notification-custom-resource-tax-claims"
 }
 
 module "processor" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "cdktn-bench-s3-notification-custom-resource-tax-processor"
   handler       = "index.handler"
@@ -34,7 +34,7 @@ module "processor" {
 
 module "claims_notification" {
   source  = "terraform-aws-modules/s3-bucket/aws//modules/notification"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket     = module.claims.s3_bucket_id
   bucket_arn = module.claims.s3_bucket_arn

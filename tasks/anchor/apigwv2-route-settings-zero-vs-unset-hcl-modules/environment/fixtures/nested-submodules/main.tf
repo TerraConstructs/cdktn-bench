@@ -1,7 +1,7 @@
 # Preflight fixture 3 of 4: a registry module that calls its OWN submodules by
 # relative path.
 #
-# ecs 7.6.1's root main.tf calls `./modules/cluster` and `./modules/service`,
+# ecs 7.8.0's root main.tf calls `./modules/cluster` and `./modules/service`,
 # and the latter calls `../container-definition`, so `.terraform/modules/
 # modules.json` records three entries whose `Source` is a RELATIVE PATH and not
 # a registry address. That is what this fixture exists to put on the record:
@@ -20,7 +20,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "6.66.0"
+      version = "6.74.0"
     }
   }
 }
@@ -49,7 +49,7 @@ provider "aws" {
 
 module "preflight_cluster" {
   source  = "terraform-aws-modules/ecs/aws"
-  version = "7.6.1"
+  version = "7.8.0"
 
   cluster_name = "cdktn-bench-hcl-modules-preflight"
 }

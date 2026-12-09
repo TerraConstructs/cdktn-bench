@@ -20,7 +20,7 @@ LIVE="${LIVE:-0}"
 APP_DATA='
 module "app_data" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   depends_on = [module.access_logs]
 
@@ -47,7 +47,7 @@ access_logs_call() {
   cat <<TF
 module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-application-storage-access-logs"
   force_destroy = true

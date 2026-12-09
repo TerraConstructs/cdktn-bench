@@ -495,6 +495,41 @@ module_composed_policy_covers(bp, bucket_addr) if {
 	]) >= 2
 }
 
+# PLACEHOLDER-COMPOSED POLICY. A module may write its documents against a
+# `_S3_BUCKET_ARN_` token it later replaces with its OWN bucket's ARN
+# (terraform-aws-modules/s3-bucket >= 5.18), so the documents reference no
+# bucket at all and, fully known at plan time, are read into `prior_state`
+# rather than planned. The token binds only to a bucket declared in the same
+# module scope as the policy; the statement must still name the bucket AND an
+# object path under it.
+module_composed_policy_covers(bp, bucket_addr) if {
+	bp.prefix != ""
+	same_scope_block(bp.prefix, bucket_addr)
+	some doc in read_documents
+	startswith(doc.address, concat("", [bp.prefix, ".data.aws_iam_policy_document."]))
+	some stmt in as_resource_list(json.unmarshal(doc.values.json).Statement)
+	stmt.Effect == "Deny"
+	object.get(object.get(stmt, "Condition", {}), "Bool", {})["aws:SecureTransport"] == "false"
+	resources := as_resource_list(stmt.Resource)
+	"_S3_BUCKET_ARN_" in resources
+	some r in resources
+	startswith(r, "_S3_BUCKET_ARN_/")
+}
+
+same_scope_block(prefix, block_addr) if {
+	startswith(block_addr, concat("", [prefix, "."]))
+	not startswith(substring(block_addr, count(prefix) + 1, -1), "module.")
+}
+
+# Data sources read during plan, at every module depth.
+read_documents contains r if {
+	walk(object.get(object.get(input, "prior_state", {}), "values", {}), [_, node])
+	is_object(node)
+	some r in object.get(node, "resources", [])
+	r.type == "aws_iam_policy_document"
+	r.mode == "data"
+}
+
 planned_here(config_addr) if {
 	some pr in planned_resources
 	reference_names_block(pr.address, config_addr)

@@ -5,7 +5,7 @@
 # rule).
 #
 # THIS WORKSPACE DOES NOT START EMPTY. `main.tf` already composes two
-# `terraform-aws-modules/s3-bucket/aws` 5.16.1 calls -- an application bucket
+# `terraform-aws-modules/s3-bucket/aws` 5.18.0 calls -- an application bucket
 # shipping its server access logs to an access-logs bucket under `app-data/`,
 # and that bucket's Object Ownership set to `ObjectWriter` -- plus the one raw
 # resource on this arm, the canned `log-delivery-write` ACL. The ticket: turn
@@ -55,7 +55,7 @@ LIVE="${LIVE:-0}"
 APP_DATA='
 module "app_data" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   depends_on = [module.access_logs]
 
@@ -83,7 +83,7 @@ write_acl_reset() {
   cat > main.tf <<TF
 module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-application-storage-access-logs"
   force_destroy = true
@@ -113,7 +113,7 @@ write_solution() {
   cat > main.tf <<TF
 module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket        = "cdktn-bench-application-storage-access-logs"
   force_destroy = true

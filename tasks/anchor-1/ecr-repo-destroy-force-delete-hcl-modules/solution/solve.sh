@@ -5,7 +5,7 @@
 # file (destructive-safe rule).
 #
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1): one
-# `terraform-aws-modules/ecr/aws` 3.2.0 call is the whole solution -- it
+# `terraform-aws-modules/ecr/aws` 3.2.1 call is the whole solution -- it
 # composes the repository, its lifecycle policy and a repository policy, so no
 # raw resource is left.
 #
@@ -25,7 +25,7 @@ set -euo pipefail
 cat > main.tf <<'TF'
 module "registry" {
   source  = "terraform-aws-modules/ecr/aws"
-  version = "3.2.0"
+  version = "3.2.1"
 
   repository_name               = "service-image-registry"
   repository_image_scan_on_push = true

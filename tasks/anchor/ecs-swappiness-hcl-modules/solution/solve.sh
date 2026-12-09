@@ -5,7 +5,7 @@
 # file (destructive-safe rule).
 #
 # MODULE CHOICE (docs/design/hcl-modules-spec-matrix.md §1):
-# `terraform-aws-modules/ecs/aws//modules/service` 7.6.1 with
+# `terraform-aws-modules/ecs/aws//modules/service` 7.8.0 with
 # `create_service = false` is the whole solution -- it authors the task
 # definition, its execution role, that role's policy and the task role, and its
 # own nested `container-definition` submodule renders the container JSON. No
@@ -26,7 +26,7 @@ set -euo pipefail
 cat > main.tf <<'TF'
 module "task" {
   source  = "terraform-aws-modules/ecs/aws//modules/service"
-  version = "7.6.1"
+  version = "7.8.0"
 
   create_service = false
 

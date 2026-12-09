@@ -6,7 +6,7 @@
 #
 # THIS WORKSPACE DOES NOT START EMPTY. `main.tf` already holds the deployed
 # configuration for a small internal-service network, composed from
-# `terraform-aws-modules`: a `vpc` 6.7.3 call for the VPC and its private
+# `terraform-aws-modules`: a `vpc` 6.9.0 call for the VPC and its private
 # subnet, that module's `//modules/vpc-endpoints` submodule for the SSM
 # interface endpoint, and a root `aws_security_group` named
 # `internal-services-ssm-endpoint` that the endpoint call consumes. The task is
@@ -27,7 +27,7 @@
 #
 # WHY THE SECURITY GROUP STAYS A ROOT RESOURCE HERE, while everything else is
 # module-composed: no module block accepts a `lifecycle` meta-argument, so a
-# group a module owns cannot be handed one. `vpc//modules/vpc-endpoints@6.7.3`
+# group a module owns cannot be handed one. `vpc//modules/vpc-endpoints@6.9.0`
 # main.tf:88-105 writes `create_before_destroy = true` into its own
 # `aws_security_group` instead, which means moving the group into that call is
 # a SECOND correct answer on this arm and no other -- and also the reason the
@@ -55,7 +55,7 @@ write_solution() {
   cat > main.tf <<'TF'
 module "internal_services" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "6.7.3"
+  version = "6.9.0"
 
   name = "internal-services"
   cidr = "10.20.0.0/16"
@@ -102,7 +102,7 @@ resource "aws_security_group" "ssm_endpoint" {
 
 module "ssm_endpoint" {
   source  = "terraform-aws-modules/vpc/aws//modules/vpc-endpoints"
-  version = "6.7.3"
+  version = "6.9.0"
 
   region = "us-east-1"
 

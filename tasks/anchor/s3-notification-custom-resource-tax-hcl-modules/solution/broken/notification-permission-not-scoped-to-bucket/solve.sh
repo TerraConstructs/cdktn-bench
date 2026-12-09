@@ -3,7 +3,7 @@
 # 8). Violates the notification-permission-not-scoped-to-bucket catch: the
 # `allowed_triggers` entry names the principal and omits `source_arn`, so the
 # module plans a permission granting s3.amazonaws.com account-wide rather than
-# this bucket (lambda 8.8.2 main.tf:347,369 -- `try(each.value.source_arn,
+# this bucket (lambda 8.13.4 main.tf:350,373 -- `try(each.value.source_arn,
 # null)`). Every tier-0 check still passes; reward must be 0.0 from tier 1
 # (policy.rego) alone.
 set -euo pipefail
@@ -13,14 +13,14 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 cat > main.tf <<'HCL'
 module "claims" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket = "cdktn-bench-s3-notification-custom-resource-tax-claims"
 }
 
 module "processor" {
   source  = "terraform-aws-modules/lambda/aws"
-  version = "8.8.2"
+  version = "8.13.4"
 
   function_name = "cdktn-bench-s3-notification-custom-resource-tax-processor"
   handler       = "index.handler"
@@ -38,7 +38,7 @@ module "processor" {
 
 module "claims_notification" {
   source  = "terraform-aws-modules/s3-bucket/aws//modules/notification"
-  version = "5.16.1"
+  version = "5.18.0"
 
   bucket     = module.claims.s3_bucket_id
   bucket_arn = module.claims.s3_bucket_arn

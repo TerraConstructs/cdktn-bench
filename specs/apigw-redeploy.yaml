@@ -131,7 +131,7 @@ arms:
       `apigateway-v2`, HTTP/WebSocket), so every resource this scenario's
       catches live on — the rest API, the routes, the deployment with its
       dependency edge and its `triggers` hash, the stage — stays raw HCL here.
-      `terraform-aws-modules/lambda/aws` 8.8.2 authors each route's function,
+      `terraform-aws-modules/lambda/aws` 8.13.4 authors each route's function,
       its execution role (`role_path = "/cdktn-bench-task/"`, which the
       standing constraint requires and the module exposes at variables.tf:507),
       its log group and its API-Gateway invoke permission from one call, which

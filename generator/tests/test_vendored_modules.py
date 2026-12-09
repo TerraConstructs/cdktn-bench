@@ -51,10 +51,10 @@ MODULES_ROOT = REPO_ROOT / "arms" / "hcl-modules" / "environment" / "modules"
 MANIFEST_PATH = MODULES_ROOT / "manifest.json"
 VENDOR_SCRIPT = REPO_ROOT / "scripts" / "vendor_modules.py"
 
-# The arm inherits `arms/hcl-raw`'s image and therefore its pins
-# (DECISIONS.md Amendment 48: the mirror moved to 6.66.0 so `eks` 21.25.1's
-# `>= 6.59` floor is satisfiable). Read from the Dockerfile rather than
-# restated, so a bump cannot leave this file asserting the old pair.
+# The arm shares `arms/hcl-raw`'s terraform and hashicorp/aws pins (one
+# provider schema across the Terraform-shaped arms, DECISIONS.md Amendment 60).
+# Read from the Dockerfile rather than restated, so a bump cannot leave this
+# file asserting the old pair.
 DOCKERFILE = REPO_ROOT / "arms" / "hcl-raw" / "environment" / "Dockerfile"
 
 ALL_SPEC_PATHS = sorted(
@@ -97,7 +97,7 @@ TERRAFORM_VERSION = _arg("TERRAFORM_VERSION")
 
 def _semver(text: str) -> tuple[int, ...]:
     """A dotted version as a comparable tuple, padded to three parts so
-    `>= 6.29` and `6.66.0` compare as the same shape terraform gives them."""
+    `>= 6.29` and `6.74.0` compare as the same shape terraform gives them."""
     parts = [int(p) for p in re.findall(r"\d+", text)][:3]
     return tuple(parts + [0] * (3 - len(parts)))
 
@@ -258,7 +258,7 @@ def test_the_known_transitive_calls_are_the_ones_found() -> None:
                 found.add((entry["dir"], match["name"], version["v"] if version else None))
     assert found == {
         ("apigateway-v2-6.1.1", "acm", "6.2.0"),
-        ("eks-21.25.1", "kms", "4.0.0"),
+        ("eks-21.30.2", "kms", "4.0.0"),
         ("route53-6.5.1", "kms", "4.0.0"),
     }
 
@@ -293,8 +293,8 @@ def test_provider_and_terraform_floors_are_satisfiable(entry: dict) -> None:
 def test_the_pinned_pair_is_the_arm_image_pair() -> None:
     """The floors above are only meaningful against the versions the image
     installs; this pins that the pair was read, not guessed."""
-    assert _semver(AWS_PROVIDER_VERSION) >= (6, 59, 0), (
-        "eks 21.25.1 constrains hashicorp/aws >= 6.59 (Amendment 48)"
+    assert _semver(AWS_PROVIDER_VERSION) >= (6, 71, 0), (
+        "ecs 7.8.0 constrains hashicorp/aws >= 6.71"
     )
     assert _semver(TERRAFORM_VERSION) >= (1, 11, 1), (
         "rds 7.2.2 constrains terraform >= 1.11.1"

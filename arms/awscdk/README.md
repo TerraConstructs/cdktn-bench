@@ -45,9 +45,10 @@ could foreshadow (`specs/SCHEMA.md` §0.1, `DECISIONS.md` Amendments 27 §5.1 /
 
 ## Image contract
 
-- **Base**: `node:22.23.2-bookworm-slim`, pinned by tag *and* digest
-  (`sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0`).
-  Node ≥ 20 is CDK 2.x's minimum (`aws-cdk-lib@2.263.0` `engines.node` = `>=20.0.0`).
+- **Base**: `node:22.23.5-bookworm-slim`, pinned by tag *and* digest
+  (`sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb`, the
+  multi-arch index). Node ≥ 20 is CDK 2.x's minimum; the node line is shared with
+  `arms/terraconstructs`, whose toolchain needs node ≥ 22.23.4.
 - **WORKDIR**: `/app/project` — the agent's working directory, a ready CDK
   TypeScript project (`workspace/` baked in via `COPY` + `npm ci` at build time).
   The Slice C generator overwrites `lib/` here per scenario; `bin/app.ts` and
@@ -57,7 +58,7 @@ could foreshadow (`specs/SCHEMA.md` §0.1, `DECISIONS.md` Amendments 27 §5.1 /
   time (the only point at which the build needs network access); no trial or
   `preflight.sh` run ever calls `npm install`. This is what makes offline synth
   possible — see "No network required" below.
-- **`cdk` CLI is on `PATH` globally** (`npm install -g aws-cdk@2.1135.0`), pinned
+- **`cdk` CLI is on `PATH` globally** (`npm install -g aws-cdk@2.1149.0`), pinned
   to the exact same version as the workspace's local `aws-cdk` devDependency, so
   `cdk ...` and `npx cdk ...` resolve to identical behavior.
 - **AWS CLI v2** is installed (`/usr/local/bin/aws`) for parity with the upstream
@@ -80,12 +81,12 @@ inside `environment/workspace/`) and re-run `preflight.sh`.
 
 | Package | Version | Where pinned |
 | --- | --- | --- |
-| `node` (base image) | `22.23.2` | `environment/Dockerfile` `FROM` (tag + digest) |
+| `node` (base image) | `22.23.5` | `environment/Dockerfile` `FROM` (tag + digest) |
 | `typescript` | `7.0.2` | `workspace/package.json` devDependencies |
-| `aws-cdk-lib` | `2.263.0` | `workspace/package.json` dependencies |
+| `aws-cdk-lib` | `2.278.0` | `workspace/package.json` dependencies |
 | `constructs` | `10.8.1` | `workspace/package.json` dependencies (satisfies `aws-cdk-lib`'s peer range `^10.5.0`) |
-| `aws-cdk` (CLI) | `2.1135.0` | `workspace/package.json` devDependencies **and** global install in `environment/Dockerfile` |
-| `@types/node` | `22.15.30` | `workspace/package.json` devDependencies |
+| `aws-cdk` (CLI) | `2.1149.0` | `workspace/package.json` devDependencies **and** global install in `environment/Dockerfile` |
+| `@types/node` | `22.20.7` | `workspace/package.json` devDependencies |
 | `source-map-support` | `0.5.21` | `workspace/package.json` dependencies (used by `bin/app.ts` for readable stack traces) |
 
 ### Why not ts-node
@@ -116,13 +117,13 @@ pristine state the Slice C generator expects to find it in.
 
 ### Known, unfixable advisory
 
-`npm audit` reports one **high**-severity advisory (`GHSA-rgw5-rvv9-x895`,
-`brace-expansion` DoS) nested at
-`node_modules/aws-cdk-lib/node_modules/brace-expansion` — a dependency **bundled
-inside** the `aws-cdk-lib@2.263.0` package itself, not something this workspace's
-`package.json` can override. `npm audit fix` confirms: "It cannot be fixed
-automatically... Check for updates to the aws-cdk-lib package" — `2.263.0` is
-already the latest published version as of the pin date. Re-check on every
+`npm audit` reports one **low**-severity advisory (`GHSA-3924-r96c-gp9w`,
+`minimatch` cache-key bypass) nested at
+`node_modules/aws-cdk-lib/node_modules/minimatch` — a dependency **bundled
+inside** the `aws-cdk-lib@2.278.0` package itself, not something this workspace's
+`package.json` can override. `npm audit fix --force` offers only a downgrade to
+`aws-cdk-lib@2.277.0`; `2.278.0` is the latest published version as of the
+pin date. Re-check on every
 version bump; not a blocker (dev-time-only glob usage, no network-facing surface
 in a synth-only container).
 
@@ -195,9 +196,9 @@ cost: the same material at a pin whose version-specific facts no longer hold).
   use-licence for Kiro users), so the skill is bench-written and cites it in
   `../../equipping/bench/cdk-authoring.UPSTREAM.md`.
 - **`tuned-stale`**: the same skill with v1-era facts — `@aws-cdk/aws-*` and
-  `@aws-cdk/core` imports (this arm pins `aws-cdk-lib` 2.263.0, so they do not
+  `@aws-cdk/core` imports (this arm pins `aws-cdk-lib` 2.278.0, so they do not
   compile), `CDK_NEW_BOOTSTRAP=1`, `cdk synth` without `--no-lookups`.
-- **Both servers are installed at build time.** `uv` 0.12.18, AWS Docs MCP 1.2.1
+- **Both servers are installed at build time.** `uv` 0.13.13, AWS Docs MCP 1.2.8
   and AWS CDK MCP 1.0.15 are `ARG`-pinned in `environment/Dockerfile` and
   `uv tool install`ed into `/opt/uv-tools` with the console scripts on PATH, so
   the image digest — which is in the equipping hash — covers the pins, and

@@ -1399,7 +1399,7 @@
 #     in `not_verifiable` naming the local. It is NOT a silent pass in either
 #     direction, and it is NOT full strictness either.
 #
-#   * A KNOWN LOUD FALSE FAIL, refused rather than closed. `sns@7.1.1`'s
+#   * A KNOWN LOUD FALSE FAIL, refused rather than closed. `sns@7.2.0`'s
 #     `topic_policy_statements` writes the caller's statements into a
 #     `dynamic "statement"` block inside the module's own
 #     `data "aws_iam_policy_document"`, which the configuration representation
@@ -1451,11 +1451,11 @@ arms:
       The trap is composition -- one authoritative child resource per
       parent, with two graded edges out of it -- and
       docs/design/hcl-modules-spec-matrix.md §1 gives a full fit:
-      `terraform-aws-modules/s3-bucket/aws` 5.16.1 for the bucket, its
+      `terraform-aws-modules/s3-bucket/aws` 5.18.0 for the bucket, its
       `//modules/notification` submodule for the single
-      `aws_s3_bucket_notification`, `lambda/aws` 8.8.2 for the function and
+      `aws_s3_bucket_notification`, `lambda/aws` 8.13.4 for the function and
       (through `allowed_triggers`, variables.tf:429 -> main.tf:347,369) the
-      invoke permission, and `sns/aws` 7.1.1 for the audit topic and its
+      invoke permission, and `sns/aws` 7.2.0 for the audit topic and its
       policy. The headline catch is if anything MORE exposed here than on
       hcl_raw: two `//modules/notification` calls against one bucket plan
       two `aws_s3_bucket_notification` resources, which the flat tier-0
@@ -1464,8 +1464,8 @@ arms:
       MEASURED, because the matrix says the notification submodule "has no
       `source_arn` override" and that is only half the story: BOTH scoping
       catches survive on this arm through a DIFFERENT published input at the
-      SAME tier. `lambda@8.8.2`'s `allowed_triggers[*].source_arn` is a
-      plain exposed input, and `sns@7.1.1`'s `topic_policy` (main.tf:47)
+      SAME tier. `lambda@8.13.4`'s `allowed_triggers[*].source_arn` is a
+      plain exposed input, and `sns@7.2.0`'s `topic_policy` (main.tf:49)
       lands a caller-authored document on `aws_sns_topic.policy` -- the
       provider's own inline shape, which this oracle already grades. Through
       the notification submodule instead, `source_arn` and the SNS policy's
@@ -2576,7 +2576,7 @@ oracle:
     # lambda-permission-principal-is-s3-modules -- the SAME fact on the
     # hcl_modules arm, with `set_eq` instead of `eq`, and the op difference is
     # forced by the module rather than chosen. ONE `allowed_triggers` entry
-    # (lambda@8.8.2 variables.tf:429) plans TWO permissions -- the
+    # (lambda@8.13.4 variables.tf:435) plans TWO permissions -- the
     # current-version and unqualified-alias triggers, main.tf:347,369 --
     # measured on this scenario's own reference plan, so `eq`'s "0 or >1
     # resolved nodes FAILS outright" rule would fail every correct solution on
@@ -3966,7 +3966,7 @@ catches:
       fail-closed rule (denies when BOTH `topic_policy_configs` and
       `inline_policy_topics` are empty -- see policy.rego's own header).
       ON hcl_modules the shape is `create_topic_policy = false` on
-      `sns@7.1.1` with no `topic_policy` passed AND `create_sns_policy =
+      `sns@7.2.0` with no `topic_policy` passed AND `create_sns_policy =
       false` on the notification submodule -- the topic is wired and nothing
       grants it anything. Caught at tier 1 by the same per-wired-topic rule,
       which reads the topic instance out of the notification call's
@@ -4065,7 +4065,7 @@ catches:
       docs/design/hcl-modules-spec-matrix.md records
       `s3-bucket//modules/notification` as having no `source_arn` override
       (variables.tf:39-58; it computes the scope from `local.bucket_arn`,
-      main.tf:5,73) -- but `lambda@8.8.2`'s `allowed_triggers[*].source_arn`
+      main.tf:5,73) -- but `lambda@8.13.4`'s `allowed_triggers[*].source_arn`
       (variables.tf:429 -> main.tf:347,369) is a published input that lands on
       the permission verbatim, so the fixture points it at a decoy bucket
       module with no raw resource anywhere. It is resolved through the call's
@@ -4187,7 +4187,7 @@ catches:
       `predicted_tier_caught` already carries for terraconstructs on this
       row, where the inline shape is equally unreachable.
       ON hcl_modules this IS the module-composed topic-policy shape rather
-      than an alternative to it: `sns@7.1.1` sets `policy = var.topic_policy`
+      than an alternative to it: `sns@7.2.0` sets `policy = var.topic_policy`
       directly on `aws_sns_topic` (main.tf:47) whenever the caller passes
       `create_topic_policy = false` plus a document, which is the provider's
       own inline shape and what this scenario's own hcl_modules reference
