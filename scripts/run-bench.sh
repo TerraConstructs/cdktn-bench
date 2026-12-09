@@ -451,7 +451,11 @@ try:
 except FileNotFoundError:
     g = None
 print(g or "")
-' "$_spec_id" 2>/dev/null)"
+' "$_spec_id" 2>/dev/null)" || {
+        echo "REFUSED: could not classify scenario '$_spec_id' against specs/split.yaml" >&2
+        echo "(the uv lookup failed), so equipping it cannot be shown to be off holdout." >&2
+        exit 1
+      }
       if [ "$_group" = "holdout" ]; then
         echo "REFUSED: --skill/--mcp-config equipping (${CLI_EQUIP_FLAGS[*]}) targets" >&2
         echo "scenario '$_spec_id', which is assigned to the HOLDOUT split" >&2

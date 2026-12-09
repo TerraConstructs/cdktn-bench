@@ -31,7 +31,12 @@ def run_dry(
     env: dict[str, str],
     tmp_path: Path,
 ) -> subprocess.CompletedProcess[str]:
-    base_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
+    base_env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(tmp_path),
+        # A mise-shimmed uv refuses to run when HOME hides its trust records.
+        "MISE_TRUSTED_CONFIG_PATHS": str(Path.home()),
+    }
     full_env = {**base_env, **env}
     return subprocess.run(
         ["bash", str(RUN_BENCH), "--dry-run", *args],
