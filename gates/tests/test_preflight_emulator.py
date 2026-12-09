@@ -255,3 +255,115 @@ def test_a_multi_step_fixture_is_ok_only_when_every_planned_step_matched():
     assert not pe.FixtureResult(fx, reward="0.0", steps=[pe.StepOutcome("01-a", reward="0.0")]).ok
     assert not pe.FixtureResult(fx, reward="0.0", steps=[pe.StepOutcome("01-a", reward="VOID"),
                                                          pe.StepOutcome("02-b", reward="0.0")]).ok
+
+
+# Seeded files: the generator appends one COPY block to the task Dockerfile.
+
+SEEDED_TASK = next(REPO.glob("tasks/*/apigw-openapi-hcl-raw"))
+
+
+def _copy_env(task, tmp_path):
+    fake = tmp_path / task.name
+    src = task / "environment"
+    for p in src.rglob("*"):
+        if p.is_file() and not {"node_modules", ".terraform"} & set(p.parts):
+            dest = fake / "environment" / p.relative_to(src)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(p.read_bytes())
+    return fake
+
+
+def test_a_seeded_files_task_matches_its_arm_plus_the_generator_block():
+    spec = pe.load_spec(pe.spec_path("apigw-openapi"))
+    assert spec.seeded_files
+    pe.check_environment_matches_arm(SEEDED_TASK, "hcl_raw", spec)
+    with pytest.raises(pe.PreflightError, match="Dockerfile"):
+        pe.check_environment_matches_arm(SEEDED_TASK, "hcl_raw")
+
+
+@pytest.mark.parametrize("edit", [
+    lambda t: t.replace("COPY workspace/openapi/widgets-api.json ./openapi/widgets-api.json\n", ""),
+    lambda t: t.replace("WORKDIR /app/project\nCOPY workspace/", "WORKDIR /app/project\nRUN true\nCOPY workspace/"),
+    lambda t: t + "RUN true\n",
+])
+def test_anything_beyond_the_seeded_files_block_is_refused(tmp_path, edit):
+    spec = pe.load_spec(pe.spec_path("apigw-openapi"))
+    fake = _copy_env(SEEDED_TASK, tmp_path)
+    dockerfile = fake / "environment" / "Dockerfile"
+    edited = edit(dockerfile.read_text())
+    assert edited != dockerfile.read_text()
+    dockerfile.write_text(edited)
+    with pytest.raises(pe.PreflightError, match="seeded-files"):
+        pe.check_environment_matches_arm(fake, "hcl_raw", spec)
+
+
+def test_a_spec_without_seeded_files_still_needs_a_byte_identical_dockerfile(tmp_path):
+    spec = pe.load_spec(pe.spec_path("lambda-alias-tracks-unpublished-latest"))
+    pe.check_environment_matches_arm(AWSCDK_TASK, "awscdk", spec)
+    fake = _copy_env(AWSCDK_TASK, tmp_path)
+    dockerfile = fake / "environment" / "Dockerfile"
+    dockerfile.write_text(dockerfile.read_text() + "RUN true\n")
+    with pytest.raises(pe.PreflightError, match="Dockerfile"):
+        pe.check_environment_matches_arm(fake, "awscdk", spec)
+
+
+# Static-only tasks: the live trial plans from empty state, so nothing deploys.
+
+STATIC_SPEC = "iam-managed-policy-exclusive-vs-attachment"
+STATIC_TASK = next(REPO.glob(f"tasks/*/{STATIC_SPEC}-hcl-raw"))
+
+
+def test_live_tiers_come_from_the_spec_model():
+    spec = pe.load_spec(pe.spec_path(STATIC_SPEC))
+    assert not pe.has_live_tier(spec)
+    assert pe.has_live_tier(pe.load_spec(pe.spec_path("lambda-alias-tracks-unpublished-latest")))
+    spec.verifier.neighbours.enabled = True
+    assert pe.has_live_tier(spec)
+
+
+class FakeSandbox(FakeBox):
+    """Sandbox as run_fixture drives it on a seed-free single-step task."""
+
+    made: list = []
+
+    def __init__(self, name, arm, ca_dir, log_dir):
+        super().__init__({}, log_dir)
+        FakeSandbox.made.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def provision_roles(self, roles):
+        pass
+
+    def copy_in(self, src, dest):
+        pass
+
+    def exec(self, script, *, role=None, env=None, log):
+        rc = super().exec(script, role=role, env=env, log=log)
+        if log in ("solve.log", "verifier.log"):
+            self.reward = "1.0"
+        return rc
+
+
+def _single_step(tmp_path, monkeypatch, deploy_before_verify):
+    monkeypatch.setattr(pe, "Sandbox", FakeSandbox)
+    FakeSandbox.made = []
+    ctx = {"out": tmp_path, "run_id": "t", "seq": 0, "ca_dir": tmp_path, "toml": {}, "stage": tmp_path,
+           "deploy": "deploy-cmd", "deploy_before_verify": deploy_before_verify}
+    res = pe.run_fixture(STATIC_TASK, STATIC_SPEC, "hcl_raw", pe.enumerate_fixtures(STATIC_TASK)[0], ctx)
+    return [c[1] for c in FakeSandbox.made[0].calls], res
+
+
+def test_a_static_only_task_is_verified_without_a_deploy(tmp_path, monkeypatch):
+    logs, res = _single_step(tmp_path, monkeypatch, False)
+    assert "deploy.log" not in logs and "route" not in logs and "verifier.log" in logs
+    assert res.deploy_rc == pe.NOT_RUN and res.reward == "1.0" and res.ok
+
+
+def test_a_task_with_a_live_tier_deploys_before_its_verifier(tmp_path, monkeypatch):
+    logs, res = _single_step(tmp_path, monkeypatch, True)
+    assert logs.index("deploy.log") < logs.index("verifier.log") and res.deploy_rc == "0" and res.ok

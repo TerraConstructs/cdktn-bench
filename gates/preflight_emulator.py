@@ -3,9 +3,10 @@ against a local AWS emulator before any live battery is spent.
 
 Per fixture: a fresh emulator, a fresh arm container, the seed
 (pre_invoke/pre_invoke.sh), the fixture's solve.sh, the arm's own deploy
-command, then the real tests/test.sh. Expected: every non-broken solution
-scores 1.0 and every solution/broken/* scores 0.0 -- the offline
-falsifiability gate's contract, here with the live tiers running too.
+command (only on a spec with a live tier, as in the live trial), then the real
+tests/test.sh. Expected: every non-broken solution scores 1.0 and every
+solution/broken/* scores 0.0 -- the offline falsifiability gate's contract,
+here with the live tiers running too.
 A multi-step task runs that sequence once per step in the same containers,
 grading each step with its own steps/<name>/tests/.
 
@@ -27,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import uuid
@@ -40,9 +42,12 @@ from gen import (
     ARM_DIRNAME,
     ARM_WORKSPACE_SUBDIR,
     SOLVE_STUB_MARKER,
+    patch_dockerfile_workspace_copies,
     task_dir,
+    workspace_files_missing_from_dockerfile,
+    write_environment,
 )
-from spec_model import Arm, load_spec
+from spec_model import Arm, Spec, load_spec
 
 # The only place the emulator image is pinned. Bumping it invalidates every
 # allowlist entry's evidence: re-prove before trusting the list again.
@@ -118,6 +123,8 @@ class PreflightError(Exception):
 # The neighbours tier's generator-owned negative (specs/SCHEMA.md §5.3).
 NEIGHBOUR_DESTROYED = "broken/neighbour-destroyed"
 NEIGHBOURS_RECORD = "/logs/neighbours-record.json"
+# The deploy column of a static-only task, which the live trial never deploys.
+NOT_RUN = "not run"
 
 
 @dataclass(frozen=True)
@@ -246,14 +253,37 @@ def identify(task: Path) -> tuple[str, Arm]:
     return spec_id, arm
 
 
-def check_environment_matches_arm(task: Path, arm: Arm) -> None:
+def expected_task_dockerfile(spec: Spec, arm: Arm, scratch: Path) -> str:
+    """The arm's Dockerfile plus exactly the seeded-files COPY block the
+    generator appends for this spec: its own workspace, generated into
+    `scratch`, measured against the arm's own Dockerfile."""
+    arm_text = (REPO_ROOT / "arms" / ARM_DIRNAME[arm] / "environment" / "Dockerfile").read_text()
+    ws = ARM_WORKSPACE_SUBDIR[arm]
+    env = scratch / "environment"
+    write_environment(spec, arm, env)
+    (env / "Dockerfile").write_text(arm_text)
+    return patch_dockerfile_workspace_copies(arm_text, ws, workspace_files_missing_from_dockerfile(env, ws))
+
+
+def check_environment_matches_arm(task: Path, arm: Arm, spec: Spec | None = None) -> None:
     """The arm image stands in for the task image, which is sound only when
     every byte the task's Dockerfile builds from equals the arm's, except the
-    workspace sources copied in per fixture (lockfiles included in the check)."""
+    workspace sources copied in per fixture (lockfiles included in the check).
+    With `spec`, the Dockerfile may also carry the generator's seeded-files
+    COPY block for it: those files are workspace sources too."""
     task_env = task / "environment"
     arm_env = REPO_ROOT / "arms" / ARM_DIRNAME[arm] / "environment"
     ws = ARM_WORKSPACE_SUBDIR[arm]
     exempt_top = {ws, "preflight.sh"}
+    if spec is not None and spec.seeded_files:
+        exempt_top.add("Dockerfile")
+        with tempfile.TemporaryDirectory() as scratch:
+            expected = expected_task_dockerfile(spec, arm, Path(scratch))
+        if (task_env / "Dockerfile").read_text() != expected:
+            raise PreflightError(
+                "task environment/Dockerfile is not the arm's plus the generator's seeded-files "
+                "COPY block for this spec; the arm image would not be this task's image"
+            )
     lockfiles = {"package.json", "package-lock.json"}
     diffs: list[str] = []
     for root, other in ((task_env, arm_env), (arm_env, task_env)):
@@ -546,6 +576,13 @@ class Sandbox:
         sh(["docker", "cp", f"{self.box}:{src}", str(dest)], check=False, timeout=600)
 
 
+def has_live_tier(spec: Spec) -> bool:
+    """Whether the live trial deploys before grading. Idempotence and teardown
+    require the live check (spec_model); neighbours is listed on its own."""
+    v = spec.verifier
+    return v.live_check.enabled or v.idempotence.enabled or v.teardown.enabled or v.neighbours.enabled
+
+
 def deploy_command(spec_id: str, arm: Arm) -> str:
     spec = load_spec(spec_path(spec_id))
     declared = getattr(spec.instruction.per_arm, arm).output_contract.deploy_command
@@ -632,8 +669,14 @@ def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict)
             )
             res.static = box.read("/logs/verifier/reward.txt") or f"rc{rc}"
             box.exec("rm -rf ./tests ./solution /logs/verifier && mkdir -p /logs/verifier", log=None)
-            res.deploy_rc = str(box.exec(ctx["deploy"], role=roles["agent"], log="deploy.log"))
-            box.route_execute_api()
+            # A static-only task is graded by planning from empty state: deployed
+            # state would move module-body data sources into prior_state and
+            # resolve attachment ARNs, shapes tier-1 Rego reads at plan time.
+            if ctx["deploy_before_verify"]:
+                res.deploy_rc = str(box.exec(ctx["deploy"], role=roles["agent"], log="deploy.log"))
+                box.route_execute_api()
+            else:
+                res.deploy_rc = NOT_RUN
             box.exec("bash /tests/test.sh", role=roles["verifier"], env=verifier_env, log="verifier.log")
             res.reward = box.read("/logs/verifier/reward.txt") or "VOID"
             nb = box.read("/logs/verifier/neighbours-result.json")
@@ -717,7 +760,7 @@ def run_task(task: Path, ctx: dict) -> TaskRun:
         spec = load_spec(spec_path(spec_id))
         if task.resolve() != task_dir(spec, arm).resolve():
             raise PreflightError("not where the generator places this spec/arm (stale shard copy?)")
-        check_environment_matches_arm(task, arm)
+        check_environment_matches_arm(task, arm, spec)
         image = f"cdktn-bench/{ARM_DIRNAME[arm]}:dev"
         ctx["images"][image] = image_id(image)
         if not ctx["images"][image]:
@@ -726,6 +769,8 @@ def run_task(task: Path, ctx: dict) -> TaskRun:
         ctx["steps"] = task_steps(ctx["toml"])
         check_steps(task, ctx["toml"], ctx["steps"])
         ctx["deploy"] = deploy_command(spec_id, arm)
+        # The multi-step path always deploys: its agent phase carries state to the next step.
+        ctx["deploy_before_verify"] = bool(ctx["steps"]) or has_live_tier(spec)
         ctx["stage"] = ctx["out"] / task.name / "stage"
         stage_task(task, ctx["stage"])
         nb = spec.verifier.neighbours

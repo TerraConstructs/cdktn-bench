@@ -45,7 +45,37 @@ the task's `environment/` differs from the arm's beyond the workspace sources),
 the module registry sidecar on `hcl_modules`, then `cdk bootstrap` (awscdk) →
 `pre_invoke/pre_invoke.sh` → the fixture's `solve.sh` with `LIVE=1` (its
 author's live rollout, where it has one) → the spec's
-`output_contract.deploy_command` → `tests/test.sh` with `[verifier].env`.
+`output_contract.deploy_command` (only on a task with a live tier, below) →
+`tests/test.sh` with `[verifier].env`.
+
+**The pre-flight does to the account what the live trial does.** A spec with
+no live tier (`verifier.live_check`, `idempotence`, `teardown` and
+`neighbours` all disabled; idempotence and teardown require the live check) is
+graded live by planning from empty state: nobody deploys. So the pre-flight
+skips the deploy and the table's deploy column says `not run`; expectations
+stay 1.0 for the reference and alternatives, 0.0 for broken fixtures.
+Deploying first would put the plan on deployed state, where module-body `data`
+sources move from `planned_values` to `prior_state` and attachment ARNs become
+known, and tier-1 Rego written against the plan-time shape wrongly fails
+correct solutions. The decision reads the spec model, never the task's files.
+The multi-step path always deploys, as its agent phase does live.
+
+**What a static-only task gains here.** Only the arm image: its static tiers
+(plan or synth, then the Rego) run inside `cdktn-bench/<arm>:dev`, with that
+image's toolchain, provider mirror and module registry, under an assumed-role
+session from the emulator instead of the host gates' stub. Nothing reaches the
+emulator's resources, so it says nothing about AWS that the offline
+falsifiability gate does not; it catches fixtures that only work with host
+tools or host-side state.
+
+**Seeded files.** A spec with `seeded_files` gets a generator-appended block
+at the end of its task Dockerfile (a comment header, `WORKDIR`, one `COPY
+<workspace>/<rel> ./<rel>` per seeded file). The check accepts the task
+Dockerfile only when it equals what the generator emits for that spec on the
+arm's Dockerfile (`expected_task_dockerfile`, which reruns the generator's own
+`write_environment` and `patch_dockerfile_workspace_copies`). Those files are
+workspace sources, copied in per fixture with the rest, so the arm image still
+stands in. Any other difference is refused.
 On a task with the neighbours tier (`docs/out-of-band-neighbours.md`) the seed
 step must leave `/logs/neighbours-record.json` saying `neighbours_recorded`
 (or, with a §2.7.1 seed deploy, the seed receipt saying `seed_deployed`), every
