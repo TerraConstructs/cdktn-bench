@@ -790,6 +790,70 @@ def read_cli_version(trial_dir: str | Path) -> tuple[str | None, str | None]:
     return ran, requested
 
 
+# --- runner version ----------------------------------------------------------
+#
+# Written into each trial dir at trial creation by
+# cdktn_bench.trial.write_runner_record; TestReadRunner pins the two names equal.
+RUNNER_RECORD_NAME = "runner.json"
+# Harbor's own job lock, one level up from the trial dir, written at job start.
+HARBOR_LOCK_NAME = "lock.json"
+_GIT_REV_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+class RunnerUndeterminable(ValueError):
+    """The trial's runner records are unreadable or disagree."""
+
+
+def _str_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def read_runner(trial_dir: str | Path) -> dict[str, str | None] | None:
+    """The aws-bench release and git rev, and the Harbor release, that ran the
+    trial, read only from what was written at trial time.
+
+    aws-bench comes from ``<trial>/runner.json``. Harbor comes from it and from
+    the job's ``lock.json`` ``harbor.version``; both present and different
+    raises ``RunnerUndeterminable``, as does an unreadable ``runner.json`` or a
+    rev that is not a full commit id. Each value no record names is ``None``,
+    and a trial with neither file returns ``None``: never the emitting install.
+    """
+    trial_dir = Path(trial_dir)
+    record_path = trial_dir / RUNNER_RECORD_NAME
+    record: dict[str, Any] = {}
+    if record_path.is_file():
+        try:
+            record = json.loads(record_path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RunnerUndeterminable(f"read_runner: {record_path} unreadable: {exc}") from exc
+        if not isinstance(record, dict):
+            raise RunnerUndeterminable(f"read_runner: {record_path} is not an object")
+    aws_bench = record.get("aws_bench") if isinstance(record.get("aws_bench"), dict) else {}
+    harbor = record.get("harbor") if isinstance(record.get("harbor"), dict) else {}
+    aws_bench_rev = _str_or_none(aws_bench.get("rev"))
+    if aws_bench_rev is not None and not _GIT_REV_RE.match(aws_bench_rev):
+        raise RunnerUndeterminable(
+            f"read_runner: {record_path} aws_bench.rev {aws_bench_rev!r} is not a full git commit id"
+        )
+    harbor_version = _str_or_none(harbor.get("version"))
+
+    lock = _json_or_none(trial_dir.parent / HARBOR_LOCK_NAME)
+    lock_harbor = lock.get("harbor") if isinstance(lock, dict) else None
+    lock_version = _str_or_none(lock_harbor.get("version")) if isinstance(lock_harbor, dict) else None
+    if harbor_version is not None and lock_version is not None and harbor_version != lock_version:
+        raise RunnerUndeterminable(
+            f"read_runner: {RUNNER_RECORD_NAME} harbor.version={harbor_version!r} but the "
+            f"job's {HARBOR_LOCK_NAME} harbor.version={lock_version!r}"
+        )
+
+    runner = {
+        "aws_bench_version": _str_or_none(aws_bench.get("version")),
+        "aws_bench_rev": aws_bench_rev,
+        "harbor_version": harbor_version or lock_version,
+    }
+    return runner if any(v is not None for v in runner.values()) else None
+
+
 def _as_number(value: Any) -> float | None:
     """Mirrors ``aws_bench/metrics/run_data.py``'s own ``_as_number`` exactly
     (bool excluded even though ``bool`` is an ``int`` subclass; NaN rejected)
@@ -1366,6 +1430,15 @@ def build_result_record(
         cli_version, cli_version_requested = None, None
         cli_version_error = str(exc)
 
+    # Same null-plus-error discipline: runner records that disagree are refused
+    # by to_result_row; a trial that recorded no runner emits `runner: null`.
+    try:
+        runner = read_runner(trial_dir)
+        runner_error = None
+    except RunnerUndeterminable as exc:
+        runner = None
+        runner_error = str(exc)
+
     tier1_not_verifiable, tier1_not_verifiable_detail = read_tier1_not_verifiable(trial_dir)
     tier_evidence = read_tier_evidence(trial_dir)
     blast_radius, blast_radius_unavailable = read_blast_radius(trial_dir)
@@ -1384,6 +1457,7 @@ def build_result_record(
         "effort": effort,
         "cli_version": cli_version,
         "cli_version_requested": cli_version_requested,
+        "runner": runner,
         "audit": audit,
         "infra": infra,
         # Always attached regardless of validity_class (same reasoning as
@@ -1424,6 +1498,8 @@ def build_result_record(
         record["effort_error"] = effort_error
     if cli_version_error is not None:
         record["cli_version_error"] = cli_version_error
+    if runner_error is not None:
+        record["runner_error"] = runner_error
 
     # Multi-step only, attached regardless of validity_class -- an aborted or
     # infra-invalid trial is when "how far did it get" matters most. The
@@ -1527,6 +1603,11 @@ def to_result_row(
             f"to_result_row: {record['cli_version_error']} -- a row must name the "
             "one CLI version its agent ran, and that must be the one requested."
         )
+    if record.get("runner_error") is not None:
+        raise ValueError(
+            f"to_result_row: {record['runner_error']} -- a row names the one runner "
+            "that ran its trial, or none."
+        )
 
     # The equipping axis is DERIVED, never taken on trust: `harness_for_task`
     # reads the same `task.toml [environment]` channel the equipping hash folds in
@@ -1606,6 +1687,10 @@ def to_result_row(
         row["cli_version"] = record["cli_version"]
     if record.get("cli_version_requested") is not None:
         row["cli_version_requested"] = record["cli_version_requested"]
+    # Absent only on a record built before the field existed; null means the
+    # trial dir recorded no runner.
+    if "runner" in record:
+        row["runner"] = record["runner"]
     if tokens_cached is not None:
         row["tokens_cached"] = tokens_cached
     if record.get("tier1_not_verifiable_detail"):

@@ -10063,3 +10063,52 @@ produced them. A post-bump row is one from a job started after this pin landed.
 a mutating multi-step task. The trial must finish with its row emitted, and the
 reset must land in `scenario-reset-<trial name>/` and leave the shard
 uncontaminated.
+
+## Amendment 59 — every row records the runner that ran its trial — DRAFT
+
+**Decision.** The result row gains one optional, nullable field, `runner`, with
+three nullable parts: `aws_bench_version`, `aws_bench_rev` (the full git
+commit) and `harbor_version`. `CdktnTrial.create` writes the running process's
+own install to `<trial>/runner.json` before every trial, single- or multi-step:
+the package versions from installed metadata, and the rev from aws-bench's
+PEP 610 `direct_url.json` (`vcs_info.commit_id`), so it is the commit `uv.lock`
+installed. The file is outside the dirs Harbor mounts into the container, so
+the agent never sees it. `gates/emit_result.py::read_runner` reads it back,
+and takes `harbor_version` also from the job's own `lock.json`
+(`harbor.version`), which Harbor writes at job start.
+`metrics/tokens_to_green.py` does not key cells on the runner. Each cell reports
+its set of runners (`runners`, `runners_mixed`), and a cell holding more than one
+is warned about in `benchmark.json` (`runner_warnings`), in the table and on
+stderr, the same way as the CLI version (Amendment 57, the pinned Claude Code
+CLI).
+
+**Why.** Amendment 58 (the aws-bench runner moves to current main) changes what
+the agent sees and which long trials can finish, and left the strata separable
+only by the job that produced them. Nothing in a trial dir named the aws-bench
+release or rev: `config.json`, `lock.json`, `result.json` and `job.log` carry
+none. Writing it per trial rather than per job keeps it right for a job resumed
+under a newer runner.
+
+**The rule.** The runner is read only from what the trial wrote at trial time,
+never from the install at emit time. A part no record names is null; a trial
+dir with neither file emits `runner: null`. `runner.json` and `lock.json`
+naming different Harbor releases, an unreadable `runner.json`, or a rev that is
+not a full commit id put `runner_error` on the record, and `to_result_row`
+refuses it. A rev is null for a runner not installed from git.
+
+**The existing stratum.** No trial before this amendment wrote `runner.json`.
+`read_runner` over each of the 115 trial dirs archived under `jobs/` in the
+main checkout returns `aws_bench_version: null`, `aws_bench_rev: null`,
+`harbor_version: "0.9.0"` from its job's `lock.json`. Their aws-bench rev is
+not recoverable from the trial, so the aggregator shows them as
+`aws-bench unknown@unknown` and warns on a cell that mixes them with recorded
+rows. No `schema_version` bump: the field is optional and additive.
+
+**What promotes this.** One live trial whose emitted row carries `runner` with
+all three parts set, `aws_bench_rev` equal to the rev `pyproject.toml` pins,
+read back from that trial's own `runner.json` and its job's `lock.json`. Until
+then the record has been exercised offline only
+(`cdktn_bench/tests/test_runner_record.py`,
+`gates/tests/test_emit_result.py::TestReadRunner`,
+`metrics/test_tokens_to_green.py::TestRunnerReporting`,
+`metrics/test_validate_result.py`).

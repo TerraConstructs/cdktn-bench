@@ -29,6 +29,7 @@ from tokens_to_green import (
     DEFAULT_EFFORT,
     FRONTIER_CSV_COLUMNS,
     UNKNOWN_CLI_VERSION,
+    UNKNOWN_RUNNER,
     build_effort_frontier,
     build_report,
     build_catch_attribution,
@@ -1164,6 +1165,65 @@ class TestCliVersionReporting:
         )
         assert main([str(tmp_path)]) == 0
         assert "mixed Claude Code CLI versions" in capsys.readouterr().err
+
+
+REV_A = "ee12faa4435a0da5dd8dcef0041642039edbc9c3"
+REV_B = "6450cb56c4552934a37feff492a6fd4eb84d1108"
+
+
+def _runner(rev: str | None = REV_A, version: str | None = "1.0.0", harbor: str | None = "0.9.0") -> dict:
+    return {"aws_bench_version": version, "aws_bench_rev": rev, "harbor_version": harbor}
+
+
+class TestRunnerReporting:
+    """The runner (aws-bench release and rev, Harbor release) is reported per
+    cell, never keyed on (DECISIONS.md Amendment 59, the runner version on
+    every row), the same way as the CLI version."""
+
+    def test_runner_is_not_in_the_cell_key(self):
+        assert cell_key(make_row(runner=_runner())) == cell_key(make_row())
+
+    def test_cell_lists_its_runner(self):
+        report = build_report([make_row(runner=_runner()), make_row(runner=_runner())], [])
+        (cell,) = report["headline_cells"]
+        assert cell["runners"] == ["aws-bench 1.0.0@ee12faa4435a harbor 0.9.0"]
+        assert cell["runners_mixed"] is False
+        assert report["runner_warnings"] == []
+
+    def test_absent_and_null_runner_are_both_unknown(self, tmp_path: Path):
+        (tmp_path / "rows.json").write_text(json.dumps([make_row(), make_row(runner=None)]))
+        rows, errors = load_rows(tmp_path)
+        assert errors == []
+        (cell,) = build_report(rows, [])["headline_cells"]
+        assert cell["runners"] == [UNKNOWN_RUNNER]
+        assert cell["runners_mixed"] is False
+
+    def test_unrecorded_parts_read_unknown(self):
+        row = make_row(runner=_runner(rev=None, version=None))
+        (cell,) = build_report([row], [])["headline_cells"]
+        assert cell["runners"] == ["aws-bench unknown@unknown harbor 0.9.0"]
+
+    def test_a_rev_change_alone_mixes_the_cell_without_splitting_it(self):
+        rows = [make_row(runner=_runner(REV_A)), make_row(runner=_runner(REV_B)), make_row()]
+        report = build_report(rows, [])
+        (cell,) = report["headline_cells"]
+        assert cell["n_valid"] == 3
+        assert cell["runners_mixed"] is True
+        assert len(cell["runners"]) == 3
+        (warning,) = report["runner_warnings"]
+        assert "@ee12faa4435a" in warning and "@6450cb56c455" in warning and "unknown" in warning
+        assert report["cli_version_warnings"] == []
+        md = render_markdown(report)
+        assert "cells mixing runner versions" in md
+        assert "| Claude Code CLI | Runner |" in md
+        assert f"{', '.join(cell['runners'])} (mixed) |" in md
+
+    def test_cli_prints_the_warning(self, tmp_path: Path, capsys):
+        (tmp_path / "rows.json").write_text(
+            json.dumps([make_row(runner=_runner(REV_A)), make_row(runner=_runner(REV_B))])
+        )
+        assert main([str(tmp_path)]) == 0
+        assert "mixed runner versions" in capsys.readouterr().err
 
 
 class TestEffortFrontier:

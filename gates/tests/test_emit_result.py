@@ -34,6 +34,8 @@ from gates.emit_result import (
     MULTI_STEP_BROWNFIELD,
     PRE_CONFIGURED_ACCOUNT,
     PRE_CONFIGURED_ACCOUNT_BROWNFIELD,
+    RUNNER_RECORD_NAME,
+    RunnerUndeterminable,
     ScenarioFormUndeterminable,
     VALID,
     build_result_record,
@@ -42,6 +44,7 @@ from gates.emit_result import (
     read_budget,
     read_cli_version,
     read_effort,
+    read_runner,
     read_tier1_not_verifiable,
     derive_scenario_form,
     read_tier_evidence,
@@ -1565,3 +1568,124 @@ class TestReadCliVersion:
         )
         row["cli_version"] = "latest"
         assert validate_result(row) != []
+
+
+REV = "ee12faa4435a0da5dd8dcef0041642039edbc9c3"
+
+
+class TestReadRunner:
+    """`runner` names the aws-bench release and git rev, and the Harbor release,
+    that ran the trial, from what the trial wrote at trial time (DECISIONS.md
+    Amendment 59, the runner version on every row). Never the emitting install."""
+
+    def _trial(
+        self,
+        tmp_path: Path,
+        *,
+        record: dict | str | None = None,
+        lock_harbor: str | None = None,
+    ) -> Path:
+        job = tmp_path / "job"
+        d = job / "trial"
+        shutil.copytree(trial_dir("awscdk", "genuine"), d)
+        if record is not None:
+            text = record if isinstance(record, str) else json.dumps(record)
+            (d / RUNNER_RECORD_NAME).write_text(text, encoding="utf-8")
+        if lock_harbor is not None:
+            (job / "lock.json").write_text(
+                json.dumps({"schema_version": 1, "harbor": {"version": lock_harbor, "is_editable": False}}),
+                encoding="utf-8",
+            )
+        return d
+
+    @staticmethod
+    def _record(version="1.0.0", rev=REV, harbor="0.9.0") -> dict:
+        return {"aws_bench": {"version": version, "rev": rev}, "harbor": {"version": harbor}}
+
+    def test_record_name_matches_the_writer(self) -> None:
+        from cdktn_bench.trial import RUNNER_RECORD_NAME as written
+
+        assert RUNNER_RECORD_NAME == written
+
+    def test_a_trial_with_no_record_is_null(self, tmp_path: Path) -> None:
+        assert read_runner(self._trial(tmp_path)) is None
+
+    def test_the_writers_own_output_reads_back(self, tmp_path: Path) -> None:
+        from cdktn_bench.trial import write_runner_record
+
+        d = self._trial(tmp_path)
+        written = write_runner_record(d)
+        assert read_runner(d) == {
+            "aws_bench_version": written["aws_bench"]["version"],
+            "aws_bench_rev": written["aws_bench"]["rev"],
+            "harbor_version": written["harbor"]["version"],
+        }
+
+    def test_full_record(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, record=self._record(), lock_harbor="0.9.0")
+        assert read_runner(d) == {"aws_bench_version": "1.0.0", "aws_bench_rev": REV, "harbor_version": "0.9.0"}
+
+    def test_an_older_trial_reads_harbor_from_the_job_lock(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, lock_harbor="0.9.0")
+        assert read_runner(d) == {"aws_bench_version": None, "aws_bench_rev": None, "harbor_version": "0.9.0"}
+
+    def test_a_non_git_install_has_no_rev(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, record=self._record(rev=None))
+        assert read_runner(d)["aws_bench_rev"] is None
+
+    def test_harbor_disagreeing_with_the_job_lock_is_refused(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, record=self._record(harbor="0.9.0"), lock_harbor="0.10.0")
+        with pytest.raises(RunnerUndeterminable, match="'0.10.0'"):
+            read_runner(d)
+
+    def test_an_abbreviated_rev_is_refused(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, record=self._record(rev="ee12faa"))
+        with pytest.raises(RunnerUndeterminable, match="full git commit"):
+            read_runner(d)
+
+    def test_an_unreadable_record_is_refused(self, tmp_path: Path) -> None:
+        d = self._trial(tmp_path, record="{not json")
+        with pytest.raises(RunnerUndeterminable, match="unreadable"):
+            read_runner(d)
+
+    def test_the_emitting_install_is_never_read(self, tmp_path: Path, monkeypatch) -> None:
+        import importlib.metadata
+
+        def _refuse(name: str):
+            raise AssertionError(f"read_runner consulted the installed {name}")
+
+        monkeypatch.setattr(importlib.metadata, "distribution", _refuse)
+        monkeypatch.setattr(importlib.metadata, "version", _refuse)
+        assert read_runner(self._trial(tmp_path)) is None
+
+    def test_row_carries_the_runner(self, tmp_path: Path, task_dir) -> None:
+        d = self._trial(tmp_path, record=self._record(), lock_harbor="0.9.0")
+        record = build_result_record(d, "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {})
+        row = to_result_row(record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture")
+        assert row["runner"] == {"aws_bench_version": "1.0.0", "aws_bench_rev": REV, "harbor_version": "0.9.0"}
+        assert validate_result(row) == []
+
+    def test_a_trial_without_the_record_emits_null_and_validates(self, task_dir) -> None:
+        record = build_result_record(
+            trial_dir("awscdk", "genuine"), "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {}
+        )
+        row = to_result_row(record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture")
+        assert row["runner"] is None
+        assert validate_result(row) == []
+
+    def test_record_from_before_the_field_still_emits(self, task_dir) -> None:
+        record = build_result_record(
+            trial_dir("awscdk", "genuine"), "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {}
+        )
+        del record["runner"]
+        row = to_result_row(record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture")
+        assert "runner" not in row
+        assert validate_result(row) == []
+
+    def test_disagreement_is_on_the_record_and_refuses_the_row(self, tmp_path: Path, task_dir) -> None:
+        d = self._trial(tmp_path, record=self._record(harbor="0.9.0"), lock_harbor="0.10.0")
+        record = build_result_record(d, "awscdk", task_dir, FAKE_DIGEST_IMAGE_REF, {})
+        assert record["runner"] is None
+        assert "lock.json" in record["runner_error"]
+        with pytest.raises(ValueError, match="harbor.version"):
+            to_result_row(record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture")

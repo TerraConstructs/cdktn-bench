@@ -476,6 +476,15 @@ trial, or a version other than the request, put `cli_version_error` on the
 record and `to_result_row` refuses it. A trial with no recorded version emits
 without `cli_version`.
 
+Every record also carries `runner`: `aws_bench_version`, `aws_bench_rev` and
+`harbor_version` (`read_runner`, DECISIONS.md Amendment 59). `CdktnTrial.create`
+writes the running process's own install (PEP 610 `direct_url.json` for the
+rev) to `<trial>/runner.json` before the trial runs; Harbor's job `lock.json`
+also records `harbor.version`. The two Harbor sources must agree, or
+`runner_error` goes on the record and `to_result_row` refuses it. Each part no
+record names is null, and a trial dir with neither file emits `runner: null`.
+The emitting install is never read.
+
 The hash manifest is, under `HASH_SCHEME_VERSION = 2` (Amendment 47): the
 instruction (or every `steps/<name>/instruction.md`), the discovered
 skill/MCP/plugin files, the resolved image digest, `extra_cfg` (with

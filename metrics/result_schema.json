@@ -105,6 +105,45 @@
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][^\\s]+)?$",
       "description": "OPTIONAL, ABSENT means the trial did not pin the CLI and Harbor installed the release that was latest at trial time. The version scripts/run-bench.sh asked Harbor to install (`--ak version=`), read from the trial's config.json agent.kwargs.version. When present together with `cli_version` the two are equal; emit_result refuses the row otherwise. DECISIONS.md Amendment 57."
     },
+    "runner": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "aws_bench_version",
+        "aws_bench_rev",
+        "harbor_version"
+      ],
+      "properties": {
+        "aws_bench_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The aws-bench package version, from the trial dir's runner.json. Null when the trial recorded none."
+        },
+        "aws_bench_rev": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The aws-bench git commit the runner was installed from (PEP 610 direct_url.json), from the trial dir's runner.json. Null for a trial that recorded none, or a runner not installed from git."
+        },
+        "harbor_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The Harbor package version, from the trial dir's runner.json and the job's lock.json harbor.version; the two must agree. Null when neither recorded one."
+        }
+      },
+      "description": "OPTIONAL, ABSENT means the row was emitted before the field existed; NULL means the trial dir recorded no runner. The runner that ran the trial, read by gates/emit_result.py::read_runner from what the trial wrote at trial time (cdktn_bench.trial.write_runner_record writes runner.json into every trial dir), never from the install at emit time. Records that disagree refuse the row. Not a cell-key dimension: metrics/tokens_to_green.py reports each cell's set of runners and flags a cell that mixes them. DECISIONS.md Amendment 59, the runner version on every row."
+    },
     "validity_class": {
       "type": "string",
       "enum": [

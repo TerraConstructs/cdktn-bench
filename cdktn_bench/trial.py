@@ -21,8 +21,11 @@ See docs/runner.md#trial-composition-mro.
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
+import json
 import logging
 import time
+from pathlib import Path
 
 from aws_bench.account_management.manager import AccountManager
 from aws_bench.dataset.models import RoleType, ScriptType
@@ -64,10 +67,13 @@ from cdktn_bench.aws_transient import (
 __all__ = [
     "CDKTN_DEFAULT_MULTI_STEP_REWARD_STRATEGY",
     "RESET_TRIAL_NAME_PREFIX",
+    "RUNNER_RECORD_NAME",
     "CdktnMultiStepTrial",
     "CdktnSingleStepTrial",
     "CdktnTrial",
     "TransientResetRetryMixin",
+    "runner_versions",
+    "write_runner_record",
 ]
 
 
@@ -91,6 +97,53 @@ RESET_ROLE_LABEL = {"awsbench.role": "scenario-reset"}
 # reported failure flags the account; a pass that raised may not have.
 RESET_RAISED = "raised"
 RESET_REPORTED = "reported"
+
+
+# Host-side, outside the dirs Harbor mounts into the container, so the agent
+# never sees it. gates/emit_result.py::read_runner reads it back by this name.
+RUNNER_RECORD_NAME = "runner.json"
+
+
+def _dist_version_and_rev(name: str) -> tuple[str | None, str | None]:
+    """``(version, git commit)`` of the installed distribution ``name``; the
+    commit comes from PEP 610 ``direct_url.json`` and is ``None`` for a
+    registry or local-directory install."""
+    try:
+        dist = importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None, None
+    rev = None
+    try:
+        direct_url = json.loads(dist.read_text("direct_url.json") or "null")
+    except json.JSONDecodeError:
+        direct_url = None
+    if isinstance(direct_url, dict):
+        vcs_info = direct_url.get("vcs_info")
+        if isinstance(vcs_info, dict) and isinstance(vcs_info.get("commit_id"), str):
+            rev = vcs_info["commit_id"]
+    return dist.version, rev
+
+
+def runner_versions() -> dict[str, dict[str, str | None]]:
+    """The aws-bench and Harbor releases this process is running."""
+    aws_bench_version, aws_bench_rev = _dist_version_and_rev("aws-bench")
+    harbor_version, _ = _dist_version_and_rev("harbor")
+    return {
+        "aws_bench": {"version": aws_bench_version, "rev": aws_bench_rev},
+        "harbor": {"version": harbor_version},
+    }
+
+
+def write_runner_record(trial_dir: Path) -> dict[str, dict[str, str | None]]:
+    """Write :func:`runner_versions` to ``<trial_dir>/runner.json`` and return it.
+
+    Written per trial, not per job: a resumed job may run its remaining trials
+    under a newer runner, and each row must name the one that ran it.
+    """
+    record = runner_versions()
+    trial_dir.mkdir(parents=True, exist_ok=True)
+    (trial_dir / RUNNER_RECORD_NAME).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return record
 
 
 class TransientResetRetryMixin:
@@ -428,6 +481,7 @@ class CdktnTrial:
     single-step trial plus the transient reset retry, and nothing else; a
     ``[[steps]]`` task — which upstream's own ``AwsBenchTrial.create`` refuses
     outright with ``NotImplementedError`` — returns a ``CdktnMultiStepTrial``.
+    Either way the trial dir gets its ``runner.json`` before the trial runs.
     """
 
     @classmethod
@@ -438,5 +492,8 @@ class CdktnTrial:
         )
         if task.has_steps:
             validate_multi_step_layout(task)
-            return CdktnMultiStepTrial(config, _task=task)
-        return CdktnSingleStepTrial(config, _task=task)
+            trial = CdktnMultiStepTrial(config, _task=task)
+        else:
+            trial = CdktnSingleStepTrial(config, _task=task)
+        write_runner_record(trial.paths.trial_dir)
+        return trial

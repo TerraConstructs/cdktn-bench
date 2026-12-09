@@ -87,6 +87,22 @@ def row_cli_version(row: dict[str, Any]) -> str:
     return row.get("cli_version") or UNKNOWN_CLI_VERSION
 
 
+# A row whose `runner` is absent or null names no runner (Amendment 59, the
+# runner version on every row); a part its trial did not record reads unknown.
+UNKNOWN_RUNNER = "unknown"
+_RUNNER_REV_CHARS = 12
+
+
+def row_runner(row: dict[str, Any]) -> str:
+    runner = row.get("runner")
+    if not runner:
+        return UNKNOWN_RUNNER
+    version = runner.get("aws_bench_version") or UNKNOWN_RUNNER
+    rev = (runner.get("aws_bench_rev") or UNKNOWN_RUNNER)[:_RUNNER_REV_CHARS]
+    harbor = runner.get("harbor_version") or UNKNOWN_RUNNER
+    return f"aws-bench {version}@{rev} harbor {harbor}"
+
+
 # Where load_rows records which file an unlabelled row came from, so the
 # refusal below can name it: a published row carries no job or trial id.
 SOURCE_LABEL_KEY = "__source_label"
@@ -936,6 +952,9 @@ def _cell_report(
     cli_versions = sorted({row_cli_version(r) for r in cell_rows})
     summary["cli_versions"] = cli_versions
     summary["cli_versions_mixed"] = len(cli_versions) > 1
+    runners = sorted({row_runner(r) for r in cell_rows})
+    summary["runners"] = runners
+    summary["runners_mixed"] = len(runners) > 1
     scenario_groups = _group_by_scenario(cell_rows)
     summary["scenario_coverage"] = {s: len(srows) for s, srows in sorted(scenario_groups.items())}
     summary["by_scenario"] = {
@@ -1144,6 +1163,13 @@ def build_report(
         for c in by_form[form]["cells"]
         if c["cli_versions_mixed"]
     ]
+    runner_warnings = [
+        f"{c['scenario_form']} / {c['arm']} / {c['model']} / {c['harness']} / "
+        f"{c['effort']}: rows ran runners {', '.join(c['runners'])}"
+        for form in forms
+        for c in by_form[form]["cells"]
+        if c["runners_mixed"]
+    ]
 
     report: dict[str, Any] = {
         "schema_version": "1.1",
@@ -1155,6 +1181,7 @@ def build_report(
         "scenario_forms": forms,
         "by_scenario_form": by_form,
         "cli_version_warnings": cli_version_warnings,
+        "runner_warnings": runner_warnings,
     }
 
     # The refusal, made structural: top-level `cells`/`headline_cells`/
@@ -1250,9 +1277,9 @@ def _render_cell_table(lines: list[str], cells: list[dict[str, Any]]) -> None:
         "(Wilson 95% CI) | Tokens-to-green median [IQR] (KM, admin-censored) | "
         "Iterations-to-green median [IQR] | Tokens mean±stddev (uncensored) | "
         "n tier1_not_verifiable | rbw% mean (n) | Escape hatch y/n/na (unk) | "
-        "Blast radius mean per source | Claude Code CLI |"
+        "Blast radius mean per source | Claude Code CLI | Runner |"
     )
-    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for c in cells:
         sr = c["success_rate"]
         tkm = c["tokens_to_green_km"]
@@ -1289,7 +1316,8 @@ def _render_cell_table(lines: list[str], cells: list[dict[str, Any]]) -> None:
             f"{c['n_excluded_invalid']} | {success_cell} | {tokens_cell} | "
             f"{iters_cell} | {mean_cell} | {c['n_tier1_not_verifiable']} | "
             f"{_rbw_cell(prof)} | {_escape_cell(prof)} | {_blast_cell(prof)} | "
-            f"{', '.join(c['cli_versions'])}{' (mixed)' if c['cli_versions_mixed'] else ''} |"
+            f"{', '.join(c['cli_versions'])}{' (mixed)' if c['cli_versions_mixed'] else ''} | "
+            f"{', '.join(c['runners'])}{' (mixed)' if c['runners_mixed'] else ''} |"
         )
 
 
@@ -1467,6 +1495,15 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append("")
         for warning in report["cli_version_warnings"]:
             lines.append(f"- {warning}")
+    if report["runner_warnings"]:
+        lines.append("")
+        lines.append(
+            "**Warning: cells mixing runner versions** (aws-bench and Harbor; the "
+            "runner is not a cell dimension; DECISIONS.md Amendment 59):"
+        )
+        lines.append("")
+        for warning in report["runner_warnings"]:
+            lines.append(f"- {warning}")
     lines.append("")
 
     if not forms:
@@ -1573,6 +1610,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"wrote {out_dir / 'effort_frontier.csv'}")
     for warning in report["cli_version_warnings"]:
         print(f"warning: mixed Claude Code CLI versions in a cell: {warning}", file=sys.stderr)
+    for warning in report["runner_warnings"]:
+        print(f"warning: mixed runner versions in a cell: {warning}", file=sys.stderr)
     return 0 if not errors else 1
 
 

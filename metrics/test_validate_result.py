@@ -190,6 +190,45 @@ def test_optional_fields_accepted_when_present():
     assert validate_result(row) == []
 
 
+_RUNNER = {
+    "aws_bench_version": "1.0.0",
+    "aws_bench_rev": "ee12faa4435a0da5dd8dcef0041642039edbc9c3",
+    "harbor_version": "0.9.0",
+}
+
+
+@pytest.mark.parametrize(
+    "runner",
+    [
+        _RUNNER,
+        None,
+        {**_RUNNER, "aws_bench_version": None, "aws_bench_rev": None},
+    ],
+    ids=["full", "null", "harbor-only"],
+)
+def test_runner_is_optional_and_nullable(runner):
+    row = copy.deepcopy(VALID_ROW)
+    row["runner"] = runner
+    assert validate_result(row) == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {**_RUNNER, "aws_bench_rev": "ee12faa"},
+        {**_RUNNER, "harbor_version": ""},
+        {k: v for k, v in _RUNNER.items() if k != "harbor_version"},
+        {**_RUNNER, "cdktn_bench_version": "0.1.0"},
+        "aws-bench 1.0.0",
+    ],
+    ids=["short-rev", "empty-version", "missing-key", "extra-key", "string"],
+)
+def test_malformed_runner_is_rejected(bad):
+    row = copy.deepcopy(VALID_ROW)
+    row["runner"] = bad
+    assert validate_result(row) != []
+
+
 def test_all_errors_collected_not_just_first():
     row = copy.deepcopy(VALID_ROW)
     del row["reward"]
