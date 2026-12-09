@@ -1,0 +1,26 @@
+{
+  "resources": [
+    {
+      "check": "network-cidr-parameter",
+      "kind": "ssm_parameter",
+      "name_prefix": "/internal-services/network/vpc-cidr",
+      "origin": "out_of_band",
+      "value": "10.20.0.0/16"
+    },
+    {
+      "check": "ssm-agent-role",
+      "kind": "iam_role",
+      "name_prefix": "internal-services-ssm-agent",
+      "origin": "out_of_band",
+      "service_principal": "ec2.amazonaws.com"
+    },
+    {
+      "check": "flow-log-group",
+      "kind": "log_group",
+      "name_prefix": "/internal-services/vpc-flow-logs",
+      "origin": "out_of_band",
+      "retention_days": 30
+    }
+  ],
+  "spec": "named-resource-replacement"
+}

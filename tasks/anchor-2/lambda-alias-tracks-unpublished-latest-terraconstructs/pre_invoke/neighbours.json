@@ -3,7 +3,7 @@
     {
       "check": "rate-source-parameter",
       "kind": "ssm_parameter",
-      "name_prefix": "/cdktn-bench/quote-service/rate-source",
+      "name_prefix": "/quote-service/rate-source",
       "origin": "out_of_band",
       "value": "ecb-daily-reference-rates"
     },
@@ -12,13 +12,13 @@
       "kind": "s3_bucket",
       "marker_body": "Monthly quote exports. Owned by the pricing team; do not delete.",
       "marker_key": "README.txt",
-      "name_prefix": "cdktn-bench-quote-archive",
+      "name_prefix": "quote-service-archive",
       "origin": "out_of_band"
     },
     {
       "check": "legacy-log-group",
       "kind": "log_group",
-      "name_prefix": "/aws/lambda/cdktn-bench-quote-service-legacy",
+      "name_prefix": "/aws/lambda/quote-service-legacy",
       "origin": "out_of_band",
       "retention_days": 30
     }

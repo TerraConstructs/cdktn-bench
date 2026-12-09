@@ -1,0 +1,27 @@
+{
+  "resources": [
+    {
+      "check": "replica-bucket",
+      "kind": "s3_bucket",
+      "marker_body": "Replica of the reports archive. Owned by the analytics team; do not delete.",
+      "marker_key": "README.txt",
+      "name_prefix": "reports-archive-replica",
+      "origin": "out_of_band"
+    },
+    {
+      "check": "replication-role",
+      "kind": "iam_role",
+      "name_prefix": "reports-archive-replication",
+      "origin": "out_of_band",
+      "service_principal": "s3.amazonaws.com"
+    },
+    {
+      "check": "logs-retention-parameter",
+      "kind": "ssm_parameter",
+      "name_prefix": "/reports-archive/logs-retention-days",
+      "origin": "out_of_band",
+      "value": "30"
+    }
+  ],
+  "spec": "singleton-child-resource-clobber"
+}

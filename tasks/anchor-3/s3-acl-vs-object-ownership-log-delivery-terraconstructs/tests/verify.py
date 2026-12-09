@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import tiers
+import neighbours
 
 CONFIG = {'spec_id': 's3-acl-vs-object-ownership-log-delivery',
  'arm': 'terraconstructs',
@@ -54,6 +54,25 @@ CONFIG = {'spec_id': 's3-acl-vs-object-ownership-log-delivery',
                             'ENGINE_ERROR']},
  'idempotence': None,
  'teardown': None,
- 'normalise_plan': True}
+ 'normalise_plan': True,
+ 'neighbours': {'enabled_env': 'SPEC_NEIGHBOURS_ENABLED',
+                'gating_env': 'SPEC_NEIGHBOURS_GATING',
+                'result': 'neighbours-result.json',
+                'declaration': {'spec': 's3-acl-vs-object-ownership-log-delivery',
+                                'resources': [{'check': 'access-logs-archive-bucket',
+                                               'kind': 's3_bucket',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': 'application-storage-access-logs-archive',
+                                               'marker_key': 'README.txt',
+                                               'marker_body': 'Access logs older '
+                                                              'than 90 days. Owned '
+                                                              'by the storage '
+                                                              'team; do not '
+                                                              'delete.'},
+                                              {'check': 'log-prefix-parameter',
+                                               'kind': 'ssm_parameter',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': '/application-storage/access-logs/target-prefix',
+                                               'value': 'app-data/'}]}}}
 
-raise SystemExit(tiers.main(CONFIG, sys.argv[1:]))
+raise SystemExit(neighbours.main(CONFIG, sys.argv[1:]))

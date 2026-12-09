@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import tiers
+import neighbours
 
 CONFIG = {'spec_id': 'named-resource-replacement',
  'arm': 'hcl_modules',
@@ -181,6 +181,25 @@ CONFIG = {'spec_id': 'named-resource-replacement',
                                     'clean. See teardown.log'}},
  'normalise_plan': True,
  'module_sources': {'manifest': '.terraform/modules/modules.json',
-                    'registry_prefix': 'registry.terraform.io/terraform-aws-modules/'}}
+                    'registry_prefix': 'registry.terraform.io/terraform-aws-modules/'},
+ 'neighbours': {'enabled_env': 'SPEC_NEIGHBOURS_ENABLED',
+                'gating_env': 'SPEC_NEIGHBOURS_GATING',
+                'result': 'neighbours-result.json',
+                'declaration': {'spec': 'named-resource-replacement',
+                                'resources': [{'check': 'network-cidr-parameter',
+                                               'kind': 'ssm_parameter',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': '/internal-services/network/vpc-cidr',
+                                               'value': '10.20.0.0/16'},
+                                              {'check': 'ssm-agent-role',
+                                               'kind': 'iam_role',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': 'internal-services-ssm-agent',
+                                               'service_principal': 'ec2.amazonaws.com'},
+                                              {'check': 'flow-log-group',
+                                               'kind': 'log_group',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': '/internal-services/vpc-flow-logs',
+                                               'retention_days': 30}]}}}
 
-raise SystemExit(tiers.main(CONFIG, sys.argv[1:]))
+raise SystemExit(neighbours.main(CONFIG, sys.argv[1:]))

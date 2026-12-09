@@ -90,11 +90,17 @@ def _seed_deploying_specs() -> list:
 
 @pytest.fixture(scope="module")
 def spec() -> Spec:
-    return load_spec(SPEC_PATH)
+    return Spec.model_validate(_raw())
 
 
 def _raw() -> dict:
-    return copy.deepcopy(yaml.safe_load(SPEC_PATH.read_text()))
+    """The spec with its neighbours tier removed, so the seed deploy is tested
+    alone: every seed-deploying spec also opts into the tier, which
+    generator/tests/test_neighbours.py covers on its own."""
+    raw = copy.deepcopy(yaml.safe_load(SPEC_PATH.read_text()))
+    raw.pop("out_of_band", None)
+    raw["verifier"].pop("neighbours", None)
+    return raw
 
 
 # ---------------------------------------------------------------------------
@@ -1337,8 +1343,8 @@ _SEED_STATE_JSON = '{"version": 4, "lineage": "1f3c0a5e-seed", "serial": 7}'
 
 
 def _seed_sandbox(tmp_path: Path, arm: str) -> dict:
-    """Copy the REAL emitted pre_invoke.sh into a sandbox with only its
-    absolute container paths moved.
+    """Copy the generator's pre_invoke.sh, without the neighbours block, into
+    a sandbox with only its absolute container paths moved.
 
     The rewrite order matters: `/logs/pre_invoke` is a substring of neither
     `/pre_invoke/` nor `/logs/` once it has been parked behind a token first,
@@ -1359,7 +1365,7 @@ def _seed_sandbox(tmp_path: Path, arm: str) -> dict:
     for d in (pre, logs / "pre_invoke", project, bins, stub):
         d.mkdir(parents=True, exist_ok=True)
 
-    src = (task_dir(load_spec(SPEC_PATH), arm) / "pre_invoke" / "pre_invoke.sh").read_text()
+    src = build_seed_pre_invoke_sh(Spec.model_validate(_raw()), arm)
     body = src.replace("/logs/pre_invoke", "@@LOGS_PRE@@")
     body = body.replace("/pre_invoke/", f"{pre}/")
     body = body.replace("/logs/", f"{logs}/")

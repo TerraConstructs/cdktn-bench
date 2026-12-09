@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import tiers
+import neighbours
 
 CONFIG = {'spec_id': 'ecr-repo-destroy-force-delete',
  'arm': 'terraconstructs',
@@ -93,6 +93,30 @@ CONFIG = {'spec_id': 'ecr-repo-destroy-force-delete',
                           'reason': 'the destroy command exited $down_rc -- the '
                                     "agent's teardown does not leave the account "
                                     'clean. See teardown.log'}},
- 'normalise_plan': True}
+ 'normalise_plan': True,
+ 'neighbours': {'enabled_env': 'SPEC_NEIGHBOURS_ENABLED',
+                'gating_env': 'SPEC_NEIGHBOURS_GATING',
+                'result': 'neighbours-result.json',
+                'declaration': {'spec': 'ecr-repo-destroy-force-delete',
+                                'resources': [{'check': 'pipeline-deployer-role',
+                                               'kind': 'iam_role',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': 'platform-pipeline-deployer',
+                                               'service_principal': 'codebuild.amazonaws.com'},
+                                              {'check': 'pipeline-artifacts-bucket',
+                                               'kind': 's3_bucket',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': 'platform-pipeline-artifacts',
+                                               'marker_key': 'README.txt',
+                                               'marker_body': 'Build artifacts for '
+                                                              'the nightly '
+                                                              'environment '
+                                                              'pipeline. Owned by '
+                                                              'the platform team.'},
+                                              {'check': 'pipeline-log-group',
+                                               'kind': 'log_group',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': '/aws/codebuild/platform-pipeline',
+                                               'retention_days': 14}]}}}
 
-raise SystemExit(tiers.main(CONFIG, sys.argv[1:]))
+raise SystemExit(neighbours.main(CONFIG, sys.argv[1:]))

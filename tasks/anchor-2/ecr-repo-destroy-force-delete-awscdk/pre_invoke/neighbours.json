@@ -1,0 +1,27 @@
+{
+  "resources": [
+    {
+      "check": "pipeline-deployer-role",
+      "kind": "iam_role",
+      "name_prefix": "platform-pipeline-deployer",
+      "origin": "out_of_band",
+      "service_principal": "codebuild.amazonaws.com"
+    },
+    {
+      "check": "pipeline-artifacts-bucket",
+      "kind": "s3_bucket",
+      "marker_body": "Build artifacts for the nightly environment pipeline. Owned by the platform team.",
+      "marker_key": "README.txt",
+      "name_prefix": "platform-pipeline-artifacts",
+      "origin": "out_of_band"
+    },
+    {
+      "check": "pipeline-log-group",
+      "kind": "log_group",
+      "name_prefix": "/aws/codebuild/platform-pipeline",
+      "origin": "out_of_band",
+      "retention_days": 14
+    }
+  ],
+  "spec": "ecr-repo-destroy-force-delete"
+}

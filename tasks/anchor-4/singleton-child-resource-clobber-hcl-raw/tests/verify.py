@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import tiers
+import neighbours
 
 CONFIG = {'spec_id': 'singleton-child-resource-clobber',
  'arm': 'hcl_raw',
@@ -115,6 +115,30 @@ CONFIG = {'spec_id': 'singleton-child-resource-clobber',
                                        'missing, credentials, or a broken working '
                                        'tree) -- see idempotence.log'}},
  'teardown': None,
- 'normalise_plan': True}
+ 'normalise_plan': True,
+ 'neighbours': {'enabled_env': 'SPEC_NEIGHBOURS_ENABLED',
+                'gating_env': 'SPEC_NEIGHBOURS_GATING',
+                'result': 'neighbours-result.json',
+                'declaration': {'spec': 'singleton-child-resource-clobber',
+                                'resources': [{'check': 'replica-bucket',
+                                               'kind': 's3_bucket',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': 'reports-archive-replica',
+                                               'marker_key': 'README.txt',
+                                               'marker_body': 'Replica of the '
+                                                              'reports archive. '
+                                                              'Owned by the '
+                                                              'analytics team; do '
+                                                              'not delete.'},
+                                              {'check': 'replication-role',
+                                               'kind': 'iam_role',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': 'reports-archive-replication',
+                                               'service_principal': 's3.amazonaws.com'},
+                                              {'check': 'logs-retention-parameter',
+                                               'kind': 'ssm_parameter',
+                                               'origin': 'out_of_band',
+                                               'name_prefix': '/reports-archive/logs-retention-days',
+                                               'value': '30'}]}}}
 
-raise SystemExit(tiers.main(CONFIG, sys.argv[1:]))
+raise SystemExit(neighbours.main(CONFIG, sys.argv[1:]))

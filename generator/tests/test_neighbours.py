@@ -37,7 +37,6 @@ from verifier_harness import read_config, stage
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TOY = REPO_ROOT / "specs" / "_toy" / "toy-ssm-parameter.yaml"
 REAL = REPO_ROOT / "specs" / "lambda-alias-tracks-unpublished-latest.yaml"
-BROWNFIELD_WITHOUT = REPO_ROOT / "specs" / "named-resource-replacement.yaml"
 GREENFIELD_WITHOUT = REPO_ROOT / "specs" / "ecs-swappiness.yaml"
 
 
@@ -223,9 +222,10 @@ class TestEmission:
             assert res.name_prefix not in text
             assert res.id not in text
 
-    @pytest.mark.parametrize("path", (BROWNFIELD_WITHOUT, GREENFIELD_WITHOUT))
-    def test_a_spec_that_does_not_opt_in_carries_none_of_it(self, path: Path) -> None:
-        spec = load_spec(path)
+    # Every brownfield spec on disk opts in; the brownfield case without the
+    # tier is the in-memory one in the next test.
+    def test_a_spec_that_does_not_opt_in_carries_none_of_it(self) -> None:
+        spec = load_spec(GREENFIELD_WITHOUT)
         for arm in spec.arms.enabled_arms():
             task = gen.task_dir(spec, arm)
             assert not (task / "tests" / "neighbours.py").exists()

@@ -149,12 +149,12 @@ CONFIG = {'spec_id': 'lambda-alias-tracks-unpublished-latest',
                                 'resources': [{'check': 'rate-source-parameter',
                                                'kind': 'ssm_parameter',
                                                'origin': 'out_of_band',
-                                               'name_prefix': '/cdktn-bench/quote-service/rate-source',
+                                               'name_prefix': '/quote-service/rate-source',
                                                'value': 'ecb-daily-reference-rates'},
                                               {'check': 'quote-archive-bucket',
                                                'kind': 's3_bucket',
                                                'origin': 'out_of_band',
-                                               'name_prefix': 'cdktn-bench-quote-archive',
+                                               'name_prefix': 'quote-service-archive',
                                                'marker_key': 'README.txt',
                                                'marker_body': 'Monthly quote '
                                                               'exports. Owned by '
@@ -163,7 +163,7 @@ CONFIG = {'spec_id': 'lambda-alias-tracks-unpublished-latest',
                                               {'check': 'legacy-log-group',
                                                'kind': 'log_group',
                                                'origin': 'out_of_band',
-                                               'name_prefix': '/aws/lambda/cdktn-bench-quote-service-legacy',
+                                               'name_prefix': '/aws/lambda/quote-service-legacy',
                                                'retention_days': 30}]}}}
 
 raise SystemExit(neighbours.main(CONFIG, sys.argv[1:]))

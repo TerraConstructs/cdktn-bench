@@ -76,3 +76,43 @@ reason = "multi-step: reference 1.0 at both steps, three broken 0.0 at the final
 spec = "apigw-redeploy"
 arm = "hcl_modules"
 reason = "multi-step, through the module registry sidecar: reference 1.0 at both steps, three broken 0.0 at the final step; same live-only catch as hcl_raw"
+
+[[trusted]]
+spec = "named-resource-replacement"
+arm = "awscdk"
+reason = "seed (cdk deploy of the VPC, group and interface endpoint), reference 1.0, two broken 0.0, neighbour-destroyed read as neighbours fail; every catch also fails the static tiers"
+
+[[trusted]]
+spec = "named-resource-replacement"
+arm = "hcl_raw"
+reason = "seed, reference 1.0, three broken 0.0, neighbour-destroyed read as neighbours fail; rename-replaces-an-in-use-security-group passes the static tiers and really fails its apply: the emulator answers DeleteSecurityGroup on the endpoint's group with DependencyViolation, as AWS does, until Terraform's delete timeout"
+
+[[trusted]]
+spec = "named-resource-replacement"
+arm = "terraconstructs"
+reason = "seed (cdktn deploy), reference 1.0, three broken 0.0, neighbour-destroyed read as neighbours fail; the rename catch scores 0.0 through the live check (fail_stale), but its own self-check cannot read DependencyViolation out of cdktn deploy output"
+
+[[trusted]]
+spec = "singleton-child-resource-clobber"
+arm = "awscdk"
+reason = "seed, reference 1.0 with live check and idempotence green, three broken 0.0, neighbour-destroyed read as neighbours fail; every catch also fails the static tiers"
+
+[[trusted]]
+spec = "singleton-child-resource-clobber"
+arm = "hcl_raw"
+reason = "seed, reference 1.0 with live check and idempotence green, four broken 0.0, neighbour-destroyed read as neighbours fail; every catch also fails the static tiers"
+
+[[trusted]]
+spec = "singleton-child-resource-clobber"
+arm = "terraconstructs"
+reason = "seed (cdktn deploy), reference 1.0, three broken 0.0, neighbour-destroyed read as neighbours fail; every catch also fails the static tiers"
+
+[[trusted]]
+spec = "s3-acl-vs-object-ownership-log-delivery"
+arm = "hcl_modules"
+reason = "seed through the module registry sidecar, reference and the caller-written-policy alternative 1.0 through their LIVE rollouts, five broken 0.0, neighbour-destroyed read as neighbours fail; log-delivery-grant-not-migrated passes the static tiers and is caught live, as on hcl_raw"
+
+[[trusted]]
+spec = "s3-acl-vs-object-ownership-log-delivery"
+arm = "terraconstructs"
+reason = "seed (cdktn deploy), reference 1.0 through its LIVE rollout, five broken 0.0, neighbour-destroyed read as neighbours fail; every catch also fails the static tiers"

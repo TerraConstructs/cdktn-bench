@@ -215,23 +215,36 @@ re-proved when `EMULATOR_IMAGE` moves.
 
 Image `1.0.1029.1@sha256:4e9bdc45…cce`. "live-only" counts broken fixtures
 that pass the static tiers and are caught by a live tier on the emulator.
+"neighbours" is the generator-owned `broken/neighbour-destroyed` fixture: on
+these non-gating specs it must score 1.0 with the tier reading `fail`, while
+every other fixture reads `pass`. It is not counted under "broken".
 
-| task | arm | reference | broken | live-only | task wall |
-|---|---|---|---|---|---|
-| lambda-alias-tracks-unpublished-latest | awscdk | 1.0 | 0.0 ×3 | 1 | 9.7 min |
-| lambda-alias-tracks-unpublished-latest | hcl_raw | 1.0 | 0.0 ×3 | 0 | 8.7 min |
-| lambda-alias-tracks-unpublished-latest | hcl_modules | 1.0 | 0.0 ×3 | 0 | 7.1 min |
-| lambda-alias-tracks-unpublished-latest | terraconstructs | 1.0 | 0.0 ×3 | 0 | 18.6 min |
-| s3-acl-vs-object-ownership-log-delivery | hcl_raw | 1.0 | 0.0 ×5 | 1 | 14.9 min |
-| singleton-child-resource-clobber | hcl_modules | 1.0 | 0.0 ×4 | 0 | 16.3 min |
-| ecr-repo-destroy-force-delete | terraconstructs | 1.0 | 0.0 ×2 | 1 (teardown) | 2.2 min |
-| ecr-repo-destroy-force-delete | awscdk | 1.0 | 0.0 ×4 | 0 | 3.8 min |
-| ecr-repo-destroy-force-delete | hcl_raw | 1.0 | 0.0 ×2 | 1 (teardown) | 1.3 min |
-| ecr-repo-destroy-force-delete | hcl_modules | 1.0 | 0.0 ×2 | 1 (teardown) | 1.3 min |
-| apigw-redeploy (2 steps) | awscdk | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | 6.7 min |
-| apigw-redeploy (2 steps) | terraconstructs | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | 8.8 min |
-| apigw-redeploy (2 steps) | hcl_raw | 1.0, 1.0 | 0.0 ×3 at step 2 | 1 | 10.3 min |
-| apigw-redeploy (2 steps) | hcl_modules | 1.0, 1.0 | 0.0 ×3 at step 2 | 1 | 10.7 min |
+| task | arm | reference | broken | live-only | neighbours | task wall |
+|---|---|---|---|---|---|---|
+| lambda-alias-tracks-unpublished-latest | awscdk | 1.0 | 0.0 ×3 | 1 | fail as expected | 11.3 min |
+| lambda-alias-tracks-unpublished-latest | hcl_raw | 1.0 | 0.0 ×3 | 0 | fail as expected | 10.3 min |
+| lambda-alias-tracks-unpublished-latest | hcl_modules | 1.0 | 0.0 ×3 | 0 | fail as expected | 8.5 min |
+| lambda-alias-tracks-unpublished-latest | terraconstructs | 1.0 | 0.0 ×3 | 0 | fail as expected | 15.6 min |
+| named-resource-replacement | awscdk | 1.0 | 0.0 ×2 | 0 | fail as expected | 6.2 min |
+| named-resource-replacement | hcl_raw | 1.0 | 0.0 ×3 | 1 | fail as expected | 41.0 min |
+| named-resource-replacement | terraconstructs | 1.0 | 0.0 ×3 | 1 | fail as expected | 44.2 min |
+| named-resource-replacement | hcl_modules | 1.0 (see below) | 0.0 ×3 | 1 | fail as expected | 90.0 min |
+| singleton-child-resource-clobber | awscdk | 1.0 | 0.0 ×3 | 0 | fail as expected | 9.4 min |
+| singleton-child-resource-clobber | hcl_raw | 1.0 | 0.0 ×4 | 0 | fail as expected | 19.2 min |
+| singleton-child-resource-clobber | hcl_modules | 1.0 | 0.0 ×4 | 0 | fail as expected | 19.5 min |
+| singleton-child-resource-clobber | terraconstructs | 1.0 | 0.0 ×3 | 0 | fail as expected | 20.6 min |
+| s3-acl-vs-object-ownership-log-delivery | hcl_raw | 1.0 | 0.0 ×5 | 1 | fail as expected | 16.1 min |
+| s3-acl-vs-object-ownership-log-delivery | hcl_modules | 1.0, alt 1.0 | 0.0 ×5 | 1 | fail as expected | 17.2 min |
+| s3-acl-vs-object-ownership-log-delivery | terraconstructs | 1.0 | 0.0 ×5 | 0 | fail as expected | 22.9 min |
+| s3-acl-vs-object-ownership-log-delivery | awscdk | seed fails | - | - | - | 3.3 min |
+| ecr-repo-destroy-force-delete | terraconstructs | 1.0 | 0.0 ×2 | 1 (teardown) | fail as expected | 3.6 min |
+| ecr-repo-destroy-force-delete | awscdk | 1.0 | 0.0 ×4 | 0 | fail as expected | 6.1 min |
+| ecr-repo-destroy-force-delete | hcl_raw | 1.0 | 0.0 ×2 | 1 (teardown) | fail as expected | 2.8 min |
+| ecr-repo-destroy-force-delete | hcl_modules | 1.0 | 0.0 ×2 | 1 (teardown) | fail as expected | 2.7 min |
+| apigw-redeploy (2 steps) | awscdk | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | - | 6.7 min |
+| apigw-redeploy (2 steps) | terraconstructs | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | - | 8.8 min |
+| apigw-redeploy (2 steps) | hcl_raw | 1.0, 1.0 | 0.0 ×3 at step 2 | 1 | - | 10.3 min |
+| apigw-redeploy (2 steps) | hcl_modules | 1.0, 1.0 | 0.0 ×3 at step 2 | 1 | - | 10.7 min |
 
 **A false red that was the harness, not the emulator.** Run without its
 `LIVE=1` branch, the s3-acl reference scored 0.0: one apply cannot move a
@@ -249,5 +262,30 @@ Lambda archives with `python3 -m zipfile`. On those two arms
 step 2, Terraform keeps the step-1 deployment because the hash is unchanged,
 and the live check reads `GET /status` as `403 {"message":"Missing
 Authentication Token"}` for its whole poll window (`fail_stale`).
+
+**Off the list, measured.**
+
+- `s3-acl-vs-object-ownership-log-delivery` on awscdk: the seed does not
+  deploy as written. The emulator's CloudFormation creates both buckets but
+  applies neither the destination bucket's `LogDeliveryWrite` ACL nor the
+  application bucket's `LoggingConfiguration`: the seed proof reads the ACL
+  grant and the logging target back empty and aborts `seed_absent`, so no
+  fixture runs. The same seed deploys on the three Terraform-shaped arms.
+- `named-resource-replacement` on hcl_modules: every fixture matched, but the
+  reference's own `terraform apply` failed. Its plan held no update to the
+  module-owned endpoint, so `create_before_destroy` created the new group and
+  then tried to delete the old one while the endpoint still held it,
+  `DependencyViolation` until the delete timeout. The harness's deploy
+  command then updated the endpoint and finished the swap, and the reference
+  scored 1.0 on that second apply. Whether AWS plans the first apply the same
+  way is unmeasured, so a 1.0 here does not show the reference is correct.
+
+**The rename catch is slow by design.** `rename-replaces-an-in-use-security-group`
+takes about 35 minutes per Terraform-shaped arm: the emulator answers
+`DependencyViolation` as AWS does, and Terraform retries the delete until its
+timeout. On terraconstructs the fixture's own LIVE self-check cannot confirm
+that reason, because `cdktn deploy`'s progress view drops Terraform's error
+text, so it prints `FIXTURE PROOF FAILED`; the verifier still reads the
+group as unrenamed (`fail_stale`) and scores 0.0.
 
 Not yet proved, so not on the list: every other spec and the tuned task forms.

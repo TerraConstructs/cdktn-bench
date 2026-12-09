@@ -169,7 +169,7 @@ def test_a_missing_neighbour_destroyed_fixture_is_a_hard_fail(tmp_path: Path) ->
 def test_a_spec_without_the_tier_produces_no_neighbour_row() -> None:
     from gates.oracle_falsifiability import _check_neighbour_destroyed
 
-    spec = load_spec(PILOT_SPEC)
+    spec = load_spec(GREENFIELD_SPEC)
     assert _check_neighbour_destroyed(spec, "hcl_raw", task_dir(spec, "hcl_raw"), None) == []
 
 

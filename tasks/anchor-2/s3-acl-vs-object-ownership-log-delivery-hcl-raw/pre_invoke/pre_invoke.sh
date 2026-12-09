@@ -110,6 +110,12 @@ command -v python3 >/dev/null 2>&1 \
   || fail seed_unverifiable "/pre_invoke/ops.py is not there -- the live-assert runner this proof depends on is missing, so no live assert below could be resolved. ScriptRunner uploads pre_invoke/ at RUN time, so this is a harness/upload fault, NOT a claim about the account" 3
 [ "$(python3 /pre_invoke/ops.py --selftest 2>/dev/null)" = "OPS_SELFTEST_OK" ] \
   || fail seed_unverifiable "/pre_invoke/ops.py did not answer its own --selftest with OPS_SELFTEST_OK, so it cannot be trusted to resolve a live assert (a truncated upload, a python3 that cannot run it, or a jq it cannot drive). NOT a claim about the account" 3
+# neighbours.py, byte-identical to tests/neighbours.py, must answer its
+# own fake-AWS round trip before it is trusted against the account.
+[ -f /pre_invoke/neighbours.py ] && [ -f /pre_invoke/neighbours.json ] \
+  || fail neighbours_unverifiable "/pre_invoke/neighbours.py or neighbours.json is missing -- a harness/upload fault, NOT a claim about the account" 3
+[ "$(python3 /pre_invoke/neighbours.py --selftest 2>/dev/null)" = "NEIGHBOURS_SELFTEST_OK" ] \
+  || fail neighbours_unverifiable "/pre_invoke/neighbours.py did not answer its own --selftest with NEIGHBOURS_SELFTEST_OK. NOT a claim about the account" 3
 
 cd /app/project || fail seed_unverifiable "no /app/project in this container" 3
 
@@ -271,6 +277,14 @@ fi
 
 [ "$failures" -eq 0 ] || fail seed_absent \
   "$failures seed live assert(s) resolved and were CONTRADICTED -- the account does not hold EXACTLY the seed this workspace describes. Read the assert's own resolved= line above before concluding the seed is MISSING: an exact-count op (eq) is contradicted by zero resolved nodes AND by more than one, and the second case is a STRAY leftover object from an incompletely-reset earlier trial (aws_trial.py::_reset_scenario_account logs a reset failure and never raises). Both make this trial unmeasurable, which is why both abort" 2
+
+# ---- NEIGHBOURS ----------------------------------------------------
+# Create the out-of-band resources by direct API call, then fingerprint
+# every declared neighbour into /logs/neighbours-record.json (SCHEMA.md §2.8).
+nb_rc=0
+python3 /pre_invoke/neighbours.py seed /pre_invoke/neighbours.json /logs/pre_invoke/neighbours-proof.json || nb_rc=$?
+[ "$nb_rc" -eq 0 ] || [ "$nb_rc" -ne 2 ] || fail neighbours_absent "a declared neighbour could not be created or does not exist as declared -- see neighbours-proof.json" 2
+[ "$nb_rc" -eq 0 ] || fail neighbours_unverifiable "neighbour seeding exited $nb_rc without resolving -- see neighbours-proof.json. NOT a claim about the account" 3
 
 # ---- 4. RECEIPT ------------------------------------------------------
 # THE ONE ARTIFACT THAT OUTLIVES THIS SCRIPT. Every anti-vacuity layer
