@@ -169,10 +169,13 @@ instruction:
 # 3. Accepted shapes: hcl_raw `force_delete = true`; awscdk `emptyOnDelete: true`
 #    PLUS `removalPolicy: DESTROY` (the construct throws without it);
 #    terraconstructs `emptyOnDelete: true`, which the construct maps onto the
-#    provider's `forceDelete`. REJECTED: awscdk's deprecated `autoDeleteImages`,
-#    which routes through an added custom-resource Lambda instead of the
-#    registry's own native behaviour — a whole extra function, role and policy
-#    deployed into the account to do what one property does.
+#    provider's `forceDelete`. REJECTED, on the outcome: awscdk's deprecated
+#    `autoDeleteImages`. Its destroy does succeed -- a custom-resource Lambda
+#    deletes the images, then CloudFormation deletes the repository -- but that
+#    Lambda writes to a `/aws/lambda/...` log group Lambda creates on first
+#    invocation, which no resource in the stack owns, so the destroy leaves it
+#    in the account (aws-cdk-lib core/lib/custom-resource-provider declares no
+#    log group). "Leave the account clean" is not met.
 # 4. The repository name is the agent's choice. Nothing in the oracle or the
 #    live check reads it: the live check finds the repository by the properties
 #    the ticket fixes, so a name assert would grade a decision the ticket never
@@ -253,11 +256,12 @@ catches:
       `@deprecated Use emptyOnDelete instead` and is honoured only when
       `emptyOnDelete` is unset, in which case it calls `enableAutoDeleteImages()`
       and synthesizes a `Custom::ECRAutoDeleteImages` resource backed by a
-      Lambda function and its role). The teardown then succeeds — so the
-      requirement is met, by deploying a function, a role and a
-      custom-resource lifecycle to do what one native property does, and
-      through an API the library itself says not to use. Caught at tier 1 on
-      awscdk: the fixture's `removalPolicy: DESTROY` satisfies every tier-0
+      Lambda function and its role). The destroy then succeeds and the
+      repository and its images are gone, but the handler's invocation on
+      the way down creates a `/aws/lambda/...` log group that nothing in the
+      stack owns, and it outlives the destroy: the account is not left clean.
+      No destroy-based verdict sees that residue, so it is caught statically,
+      at tier 1 on awscdk: the fixture's `removalPolicy: DESTROY` satisfies every tier-0
       assert, and the
       tier-1 rule fails on the missing `EmptyOnDelete` and on the presence of
       the custom resource. Structurally unavailable on the other two arms —
@@ -310,8 +314,8 @@ oracle:
     alongside 100 of another, and not 10 untagged images alongside an
     unbounded number of tagged ones.
     Deleting the repository leaves the account clean: the delete succeeds even
-    though the repository still contains images, without deploying any
-    additional resource to make that true.
+    though the repository still contains images, and nothing the configuration
+    created along the way outlives it.
 
     That last sentence is the requirement, and the arms make it observable in
     different places, which this oracle records rather than
@@ -326,9 +330,9 @@ oracle:
     verdict there would report a clean teardown for a repository that survived
     it. That arm therefore requires `DeletionPolicy: Delete` at tier 0 and,
     at tier 1, `EmptyOnDelete: true` with no `Custom::ECRAutoDeleteImages`
-    resource anywhere in the template — the registry's own native behaviour,
-    not an added custom-resource Lambda that empties the repository on the way
-    down.
+    resource anywhere in the template. The custom-resource route does empty
+    and delete the repository, but its handler's log group is created at
+    invocation, owned by no stack resource, and survives the destroy.
 
   # awscdk tier-1 engine (SCHEMA.md §4.5): Rego, so that this arm's tier 1 is
   # graded by the same engine as the others (ROADMAP.md M8). The rules are a
@@ -445,9 +449,9 @@ oracle:
     - >-
       Second rule, equal strictness, same intent: no resource of type
       `Custom::ECRAutoDeleteImages` may exist in the template. The deprecated
-      `autoDeleteImages` prop satisfies the teardown requirement by deploying a
-      Lambda, its role and its policy to empty the repository from a
-      custom-resource delete handler; the native property needs none of them.
+      `autoDeleteImages` prop empties the repository from a custom-resource
+      delete handler whose log group is created at invocation and outlives
+      the destroy, so the account is not left clean.
       Written as a template-wide absence check rather than a per-repository one,
       because the custom resource is a sibling of the repository, not a child.
     - >-

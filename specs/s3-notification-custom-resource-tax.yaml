@@ -85,9 +85,9 @@
 # docs/adding-scenarios.md §1 item 3a -- never in prompt prose) -----------
 #
 # 1. The prompt's platform-constraint sentence is an OUTCOME constraint (what
-#    may exist in the deployed stack: exactly the claims processor, no
-#    helpers/deployment-time functions/tooling functions) -- it never names
-#    an API, a construct, or "use the L1". All three arms have at least one
+#    may exist in the deployed stack: the claims processor is the only
+#    function) -- it never names an API, a construct, a kind of function to
+#    avoid, or "use the L1". All three arms have at least one
 #    way to satisfy it (blueprint §10(b)):
 #      - hcl-raw: the ordinary `aws_s3_bucket_notification` (idiomatic, zero
 #        extra functions -- no escape hatch needed at all).
@@ -177,14 +177,11 @@ workspace_id: claims-intake
 # title (agent-visible header -- single-step greenfield, so `workspace_title`
 # is FORBIDDEN per SCHEMA.md §0.1; this string is stamped byte-for-byte into
 # lib/scenario-stack.ts / bin/app.ts's CFN description / main.tf / main.ts).
-# Verbatim from blueprint §10(a). Names only the ticket's open goal (notify
-# the processor) and its own outcome constraint (no extra compute) -- never
-# the diagnosis ("custom resource", "escape hatch", "L1", "L2"). Deny-list
-# swept by hand against the same two pattern classes: no match --
-# "no extra compute in the stack" contains neither "lifecycle" nor
-# "replac*" nor any foreshadowing verb; "notifies" is not "re-deploy" or
+# Names only the ticket's goal. The outcome constraint lives in the body, where
+# it is stated as the account's policy; in the header it read as a hint at the
+# mechanism to avoid. Deny-list clean: "notifies" is not "re-deploy" or
 # "iteration".
-title: "Claims intake bucket that notifies the processor, with no extra compute in the stack"
+title: "Claims intake bucket that notifies the processor"
 difficulty: 2
 services: [s3, lambda, iam]
 
@@ -256,10 +253,9 @@ instruction:
     Claims documents land in an S3 bucket and must be handed to the claims
     processor function as they arrive.
 
-    Platform constraint for this account: a stack may only contain the
-    compute it is being deployed to run. The claims processor is the only
-    function this stack is allowed to create — no helpers, no
-    deployment-time functions, no functions belonging to the tooling.
+    This account runs under a Lambda inventory policy: every function deployed
+    here must be on the approved list, and the claims processor is the only
+    function approved for this stack.
   placeholders: []
   per_arm:
     awscdk:
@@ -310,7 +306,7 @@ catches:
       `createResourceOnce()`; re-verified against the pinned 2.263.0 clone
       at authoring time, this file's own header comment) -- TWO extra
       resources and ONE extra function the ticket's own platform constraint
-      forbids ("no helpers, no deployment-time functions"). This is the
+      forbids (the processor is the only function the stack may deploy). This is the
       exact API aws-cdk-lib's own documentation recommends for this job;
       nothing about calling it looks wrong, and it deploys and plans clean.
       Caught directly and doubly: `exactly-one-lambda-function` resolves 2

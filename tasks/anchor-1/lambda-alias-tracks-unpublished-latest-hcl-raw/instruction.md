@@ -7,8 +7,8 @@ Our quote service must report prices in US dollars from now on. Its
 `USD` and roll the change out to this account with your toolchain's real
 deploy command.
 
-Every caller reaches this function through its alias, so that alias must be
-serving `QUOTE_CURRENCY=USD` when you are done.
+When you are done, every caller of the quote service must be getting its
+prices in US dollars.
 
 This workspace is hand-written Terraform HCL (no modules).
 

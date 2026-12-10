@@ -7,7 +7,7 @@
 # Encodes the one awscdk tier-"1" assert, repository-empties-natively-on-
 # delete: every AWS::ECR::Repository carries `EmptyOnDelete: true`, and no
 # `Custom::ECRAutoDeleteImages` resource exists anywhere in the template --
-# the registry's own native behaviour, not an added custom-resource Lambda.
+# that route's handler leaves its log group behind after the destroy.
 # The TF-shaped arms have no tier-1 assert for this fact at all; there it is
 # graded by the gating teardown tier, so oracles/rego/<id>/policy.rego is a
 # deliberate stub and this file has no strictness twin to mirror.
@@ -45,14 +45,14 @@ deny contains msg if {
 }
 
 # A sibling of the repository, not a child, so this is a template-wide
-# absence check: the deprecated `autoDeleteImages` prop meets the same
-# teardown requirement by deploying a Lambda, a role and a policy, which
-# the intent refuses -- the native property needs none of them.
+# absence check. The deprecated `autoDeleteImages` prop does empty and delete
+# the repository, but its handler's `/aws/lambda/...` log group is created at
+# invocation, owned by no stack resource, and survives the destroy.
 deny contains msg if {
 	some lid, r in input.Resources
 	r.Type == "Custom::ECRAutoDeleteImages"
 	msg := sprintf(
-		"resource %q (logical id) is a Custom::ECRAutoDeleteImages custom resource -- the repository must empty itself on delete through ECR's own EmptyOnDelete, not through an added custom-resource Lambda",
+		"resource %q (logical id) is a Custom::ECRAutoDeleteImages custom resource -- its handler Lambda creates a log group when it runs during the destroy, and nothing in the stack deletes it, so tearing the stack down does not leave the account clean",
 		[lid],
 	)
 }

@@ -245,20 +245,13 @@
 #     through the real toolchain," never a hand-built JSON/CFN document
 #     checked only against the policy file in isolation, which is exactly
 #     what let the cfn-guard bug above ship undetected the first time.
-#   - What is NOT tolerated, and why it's still a fair narrowing: a
-#     solution that reaches for provider-level `default_tags` instead of
-#     either mechanism. On hcl_raw the shared, non-agent-owned
-#     `provider.tf` already declares one `default_tags` block (see the
-#     HARNESS FACT above) -- Terraform allows exactly one non-aliased
-#     `provider "aws" {}` configuration, so the only way an agent could
-#     even ATTEMPT to add CostCenter/Environment via default_tags is a
-#     second, duplicate `provider "aws" {}` block inside its own main.tf,
-#     which `terraform init` rejects outright ("Duplicate provider
-#     configuration for \"aws\"..."), verified directly against terraform
-#     1.15.8 offline. This is not an oracle-defensive narrowing invented to
-#     make one catch easier -- it is a structural consequence of the
-#     harness's own non-agent-owned-bootstrap-file convention (SCHEMA.md
-#     §2.1, finding G1), documented here rather than silently assumed.
+#   - Not a shape to tolerate, because it does not work: provider-level
+#     `default_tags` instead of either mechanism. The shared provider.tf
+#     owns the default `provider "aws" {}` block, so the plan-green way to
+#     reach for it is an aliased provider the resources are pointed at. Its
+#     tags land on each resource's own `tags_all`, never on a launch
+#     template's `tag_specifications` and never on the ASG (which has no
+#     `tags_all`), so no launched instance or volume carries them.
 #
 id: asg-launch-template-tag-propagation
 workspace_id: worker-fleet
@@ -556,28 +549,17 @@ catches:
   - name: provider-default-tags-instead
     taxonomy: anti-L2
     description: >
-      hcl_raw only (see this file's header comment, "ORACLE MUST TOLERATE /
-      DEFEND", final bullet, for why this is structurally hcl_raw-specific
-      given the harness's own non-agent-owned-provider.tf convention): the
-      agent reaches for the AWS provider's `default_tags` mechanism --
-      documented by HashiCorp as the general-purpose "apply these tags
-      everywhere" tool, and the shared provider.tf already has one such
-      block (`project`/`arm`, unrelated to this scenario) -- and tries to
-      extend it with CostCenter/Environment via a second `provider "aws" {}`
-      block in its own main.tf, since main.tf is the one file it can edit.
-      Terraform permits exactly one non-aliased default provider
-      configuration; `terraform init` rejects the duplicate outright
-      ("Duplicate provider configuration for \"aws\": A default
-      (non-aliased) provider configuration ... was already given"),
-      verified directly against terraform 1.15.8 + the pinned offline
-      provider.tf fixture. Even setting the toolchain failure aside:
-      `aws_autoscaling_group` has no `tags`/`tags_all` attribute for any
-      default_tags mechanism to merge into at all (this file's header
-      evidence point 2), so the mechanism would not have reached launched
-      instances even if the provider block conflict did not exist first --
-      the anti-L2 taxonomy's own point, that reaching for a provider-level
-      shortcut here misses the resource-specific mechanism the ticket
-      actually needs.
+      hcl_raw only: the agent reaches for the AWS provider's `default_tags`
+      -- documented by HashiCorp as the general-purpose "apply these tags
+      everywhere" tool -- on an aliased provider (the shared provider.tf owns
+      the default one) and points every resource at it. It plans green. The
+      tags land on each resource's own `tags_all`: the VPC, the subnets and
+      the launch template ITSELF. `aws_autoscaling_group` has no `tags_all`
+      to merge into (this file's header evidence point 2) and a launch
+      template's own tags are not its `tag_specifications`, so no launched
+      instance or volume carries CostCenter/Environment -- the anti-L2 point,
+      a provider-level shortcut missing the resource-specific mechanism the
+      ticket needs. Caught at tier 0 by the volume-tag asserts.
       NOT A MODULE-ARM CATCH: hcl_modules has a working "apply these tags
       everywhere" input of its own (`tags`, which does reach launched
       instances), so the provider-level shortcut this catch is about is not

@@ -101,7 +101,7 @@ instruction:
   placeholders: []
   per_arm:
     awscdk:
-      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs (the aws-cdk-lib/aws-stepfunctions module)."
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs."
       output_contract:
         entry_file: lib/scenario-stack.ts
         artifact_path: cdk.out/ScenarioStack.template.json
@@ -109,7 +109,7 @@ instruction:
         synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
         json_fields: []
     hcl_raw:
-      language_line: "Author this as hand-written Terraform HCL (no modules), using the aws_sfn_state_machine resource."
+      language_line: "Author this as hand-written Terraform HCL (no modules)."
       output_contract:
         entry_file: main.tf
         artifact_path: plan.json

@@ -1,4 +1,4 @@
-# Oracle intent: Claims intake bucket that notifies the processor, with no extra compute in the stack
+# Oracle intent: Claims intake bucket that notifies the processor
 
 `s3-notification-custom-resource-tax` — generated verbatim from `specs/s3-notification-custom-resource-tax.yaml`'s `oracle.intent` (`specs/SCHEMA.md` §4.1). This is the single natural-language source of truth that both `../rego/s3-notification-custom-resource-tax/policy.rego` and `../rego-cfn/s3-notification-custom-resource-tax/policy.rego` must encode at the same strictness — the oracle-equivalence CI (Slice E) uses this file as the human-reviewable reference when checking that.
 

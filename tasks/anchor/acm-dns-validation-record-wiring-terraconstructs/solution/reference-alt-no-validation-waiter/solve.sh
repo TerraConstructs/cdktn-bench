@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
-# Deliberately-BAD reference solution -- HAND-AUTHORED (SCHEMA.md §8.2
-# point 8). Violates the missing-certificate-validation-resource catch on
-# this arm's own L1 escape hatch (the L2 `edge.PublicCertificate` cannot
-# produce this mistake at all -- see this catch's applies_to in the spec):
-# both DNS validation records are authored correctly (one per domain,
-# correctly zone-scoped), but no
-# `acmCertificateValidation.AcmCertificateValidation` resource exists.
-# Plan-green in full, and validation-records-one-per-domain itself PASSES
-# (count is exactly 2). Reward must be 0.0 from tier-1 alone --
-# validation-waits-for-records fires on zero
-# aws_acm_certificate_validation resources existing anywhere.
+# Alternate reference solution -- HAND-AUTHORED, on this arm's L1 resources
+# (the L2 `edge.PublicCertificate` always declares the waiter). Both DNS
+# validation records live in the created zone, one per validated name, and no
+# `acmCertificateValidation.AcmCertificateValidation` is declared. ACM issues
+# the certificate on its own once the records exist; the waiter only makes
+# apply block until it does. Must score 1.0.
 set -euo pipefail
 
 mkdir -p lib
@@ -49,9 +44,6 @@ export class ScenarioStack extends AwsStack {
       ttl: 60,
       allowOverwrite: true,
     });
-
-    // THE MISTAKE: no AcmCertificateValidation -- nothing ever waits for
-    // the two records above to be observed by ACM.
   }
 }
 TS

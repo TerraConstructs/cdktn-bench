@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Deliberately-BAD reference solution -- HAND-AUTHORED (SCHEMA.md §8.2
-# point 8). Violates the missing-certificate-validation-resource catch:
-# both DNS validation records are authored correctly (one per domain,
-# correctly zone-scoped), but no aws_acm_certificate_validation resource
-# exists at all -- nothing in the plan ever waits for the records to be
-# observed. Plan-green in full, and validation-records-one-per-domain
-# itself PASSES (count is exactly 2). Reward must be 0.0 from tier-1 alone
-# -- validation-waits-for-records fires on zero
-# aws_acm_certificate_validation resources existing anywhere.
+# Alternate reference solution -- HAND-AUTHORED. Both DNS validation records
+# live in the created zone, one per validated name, and no
+# aws_acm_certificate_validation is declared. ACM issues the certificate on
+# its own once the records exist; the waiter resource only makes `terraform
+# apply` block until it does, so its absence is not a failure of the ticket.
+# Must score 1.0.
 set -euo pipefail
 
 cat > main.tf <<'HCL'
@@ -38,9 +35,6 @@ resource "aws_route53_record" "validation_www" {
   ttl             = 60
   allow_overwrite = true
 }
-
-# THE MISTAKE: no aws_acm_certificate_validation -- nothing ever waits for
-# the two records above to be observed by ACM.
 HCL
 
 bash tests/static_tiers.sh

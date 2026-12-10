@@ -234,10 +234,10 @@ arms:
       input. That split (the module composes the wiring, the agent composes
       the module into the rest of the configuration) is what makes the
       scenario a composition trap on this rung rather than a restatement of
-      hcl_raw. All four of this scenario's TF-shaped catches stay
-      representable here; the two the module's own defaults would otherwise
-      hide are reachable through its published inputs, and each catch's own
-      comment below records which and the verdict the fixture earns.
+      hcl_raw. Every TF-shaped catch stays representable here; one the
+      module's own defaults would otherwise hide is reachable through its
+      published inputs, and each catch's own comment below records which and
+      the verdict the fixture earns.
 
 instruction:
   shared_body: |
@@ -306,9 +306,7 @@ catches:
       `validation-options-name-the-zone` assert, the only thing awscdk has
       to get right here). Caught by `validation-records-one-per-domain`
       (zero qualifying records found -- the count check fails outright,
-      whether zero or any count other than 2) and, if a validation resource
-      exists at all with no records to reference, by
-      `validation-waits-for-records` too. REACHABLE ON hcl_modules through the
+      whether zero or any count other than 2). REACHABLE ON hcl_modules through the
       acm module's own published `create_route53_records` input (variables.tf:78,
       default `true`): setting it to `false` leaves the certificate and the
       validation resource in the plan and removes both records, which is the
@@ -370,46 +368,6 @@ catches:
       `aws_route53_record.validation[0]` planned, tier 0 passes in full, and
       `validation-records-one-per-domain` denies with "found 1". The matrix row
       needs the correction.
-    applies_to: [hcl_raw, terraconstructs, hcl_modules]
-    predicted_tier_caught:
-      # "0" -- see no-validation-records-at-all's comment above (same
-      # coverage-gate reasoning; `applies_to` excludes awscdk here too).
-      awscdk: "0"
-      hcl: "1"
-
-  - name: missing-certificate-validation-resource
-    taxonomy: graph-dependency
-    description: >
-      Both DNS validation records are created correctly (one per domain,
-      correctly scoped to the hosted zone), but the configuration never
-      declares `aws_acm_certificate_validation`. Nothing in the plan ever
-      waits for the records to propagate and for ACM to observe them --
-      the certificate resource itself has no dependency forcing
-      confirmation of ISSUED, so any resource that later references this
-      certificate (the load balancer the ticket mentions) could attach to
-      it while it is still PENDING_VALIDATION. Plan-green: omitting a
-      resource is never a `terraform validate`/`plan` error.
-      STRUCTURALLY IMPOSSIBLE on awscdk for the same reason as the first
-      two catches -- CloudFormation's own `AWS::CertificateManager::
-      Certificate` resource does not return CREATE_COMPLETE until ISSUED
-      when DNS validation options are supplied, so there is no separate
-      "wait" resource for the agent to omit. Caught by
-      `validation-waits-for-records`: zero `aws_acm_certificate_validation`
-      resources exist in the plan.
-      ON hcl_modules the module's `wait_for_validation` input (variables.tf:25,
-      default `true`) is what declares the resource, so the omission is not
-      reachable by leaving something out -- it takes an explicit
-      `wait_for_validation = false`, which gates the resource's `count` to 0
-      (main.tf:69). The tier does not move, but only because the policy was
-      corrected: acm 6.3.1 declares the `aws_acm_certificate_validation` BLOCK
-      unconditionally, so the block is in `configuration` whatever the flag
-      says, and the original fail-closed rule -- which counted CONFIGURATION
-      resources -- scored this fixture 1.0 with an empty `deny` (verified: a
-      real plan of `wait_for_validation = false`, graded by the policy as it
-      stood, produced no deny at all while nothing in the plan waits for the
-      records). The rule now counts PLANNED `aws_acm_certificate_validation`
-      resources instead, which is the identical set on a module-free plan (an
-      unconditional block always plans one instance) and the honest one here.
     applies_to: [hcl_raw, terraconstructs, hcl_modules]
     predicted_tier_caught:
       # "0" -- see no-validation-records-at-all's comment above (same
@@ -554,16 +512,13 @@ oracle:
     for both (that only ever validates the domain whose challenge it
     happens to match, leaving the other stuck PENDING_VALIDATION forever) --
     and each record must live in the hosted zone this same configuration
-    creates. A resource that actually waits on those records reaching
-    Route53 and ACM observing them (`aws_acm_certificate_validation`) must
-    also exist, and its own `validation_record_fqdns` must reference the
-    record resources this configuration created -- a certificate with
-    nothing downstream ever waiting on it never blocks anything on
-    non-issuance, so "ISSUED" is never actually confirmed by the plan. What
+    creates. With those records in place ACM issues the certificate on its
+    own; an `aws_acm_certificate_validation` resource, which only makes the
+    apply wait for that, is accepted and not required. What
     matters on those arms is which resources the plan contains and how they
     reference each other, never which blocks the agent typed: a registry
-    module that composes the certificate, the two records and the waiting
-    resource from one call satisfies every one of these facts exactly as
+    module that composes the certificate and the two records from one call
+    satisfies every one of these facts exactly as
     hand-written resource blocks do, and the zone each record must live in is
     the one this configuration creates whether the record reads it directly
     or through the module input the zone was passed to.
@@ -715,24 +670,6 @@ oracle:
       op: regex
       expected: "^aws_route53_zone\\."
 
-    # --- validation-waits-for-records (tier 1, hcl_raw + terraconstructs)
-    - name: validation-waits-for-records
-      description: >
-        An `aws_acm_certificate_validation` resource exists, and its
-        `validation_record_fqdns` expression references at least one
-        `aws_route53_record` resource created in this configuration (graph
-        edge -- the resolved FQDN values are themselves plan-time-unknown,
-        SCHEMA.md §4.2.1, since they echo the records' own provider-computed
-        `fqdn` attributes). Catches `missing-certificate-validation-resource`
-        (the resource is entirely absent) and, as a secondary effect,
-        reinforces `no-validation-records-at-all` (a validation resource
-        with nothing to reference).
-      tier: "1"
-      applies_to: [hcl_raw, terraconstructs, hcl_modules]
-      tf_jsonpath: "$.configuration.root_module.resources[?(@.type=='aws_acm_certificate_validation')].expressions.validation_record_fqdns.references[*]"
-      op: regex
-      expected: "^aws_route53_record\\."
-
     # --- validation-options-name-the-zone (tier 1, awscdk only)
     # CFN's synthesized template is always fully static (no "plan" concept),
     # so unlike the TF-shaped arms this IS a direct, always-resolvable
@@ -791,14 +728,11 @@ oracle:
       separate rules, "!= 2" already covers both and stays correct if this
       scenario's shape ever changes.
     - >-
-      Separately: deny if zero input.configuration...resources[] of type
-      aws_acm_certificate_validation exist at all (fail-closed,
-      missing-certificate-validation-resource); deny if one exists but its
-      expressions.validation_record_fqdns.references contains no entry
-      matching ^aws_route53_record\. (mirrors s3-lambda-log-retention's own
-      "role_has_no_recognized_policy" fail-closed convention -- guards
-      against a vacuously-silent comprehension when the resource type is
-      renamed/aliased away from what the rule expects).
+      Never require `aws_acm_certificate_validation`. It is a Terraform-side
+      waiter that creates nothing in AWS: the certificate reaches ISSUED from
+      the records alone, so a configuration without it meets the ticket and
+      is graded as an alternate reference
+      (solution/reference-alt-no-validation-waiter/).
 
   cfn_guard_hints:
     - >-
@@ -848,5 +782,5 @@ provenance:
   date: "2026-08-21"
   prereg_section_refs:
     - "docs/design/batch-a-greenfield-blueprints.md §8 (acm-dns-validation-record-wiring) -- the pre-spec this scenario implements"
-    - "iac-abstraction-benchmark-prereg.md §5 (catch taxonomy: graph-dependency ×4, anti-L2 ×1 -- ×4 as of the verifier-round-2 addition of dns-validation-without-hosted-zone, closing the awscdk tier-1 coverage gap; ×3 at initial authoring), §3 (oracle tiers -- static-only by necessity, see verifier.live_check's own comment above)"
+    - "iac-abstraction-benchmark-prereg.md §5 (catch taxonomy: graph-dependency ×3, anti-L2 ×1), §3 (oracle tiers -- static-only by necessity, see verifier.live_check's own comment above)"
     - "specs/SCHEMA.md §4.2.1 (plan-time-unknown attributes -- both tier-1 TF-shaped asserts are graph-edge checks for exactly this reason)"

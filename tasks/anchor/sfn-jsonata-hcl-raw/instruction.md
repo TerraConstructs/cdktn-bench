@@ -19,7 +19,7 @@ Build the entire state machine using AWS Step Functions' JSONata query
 language (`QueryLanguage: JSONata`) for every state's input, output, and
 branching logic -- not the classic JSONPath query language.
 
-Author this as hand-written Terraform HCL (no modules), using the aws_sfn_state_machine resource.
+Author this as hand-written Terraform HCL (no modules).
 
 You own only `main.tf` in this workspace -- write your entire solution there. Do not create, modify, or delete `provider.tf`: it is a pre-wired bootstrap file (app entrypoint / provider config) that synth/plan depends on and is not part of what you are being asked to write.
 

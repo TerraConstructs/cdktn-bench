@@ -1,4 +1,4 @@
-// Claims intake bucket that notifies the processor, with no extra compute in the stack
+// Claims intake bucket that notifies the processor
 //
 // The stack's resources. The app and provider configuration live in
 // ../main.ts.

@@ -191,36 +191,14 @@
 #      every awscdk-arm scenario in the repo, not just this one, which is
 #      exactly why it belongs in the generator rather than duplicated
 #      per-spec.
-#  (d) LOCALS-HOIST TF FALSE-DENY (major): `locals { bucket_arn =
-#      aws_s3_bucket.x.arn }` + `Resource = [local.bucket_arn,
-#      "${local.bucket_arn}/*"]` is a genuinely correct policy, but
-#      `local.*` values are not represented anywhere in `terraform show
-#      -json` plan output's `.configuration` block at all (VERIFIED
-#      DIRECTLY, offline, hashicorp/aws 6.58.0:
-#      `.configuration.root_module`'s own keys for such a plan are
-#      exactly `["resources", "variables"]`, no `locals` key -- there is
-#      no hop to follow, unlike the `data.aws_iam_policy_document` and
-#      `aws_kms_alias` one-hop cases immediately below, both of which ARE
-#      full `configured_resources` entries with real `.expressions`).
-#      `bucket_ref_count` correctly resolves to 0 for this shape (the
-#      bucket's bare address never appears among the policy's
-#      references), but the fail-closed rule's message -- "no
-#      aws_s3_bucket_policy resource references this bucket's ARN at
-#      all" -- is FACTUALLY FALSE for it: the policy DOES reference the
-#      bucket, indirectly, just not visibly so from this artifact. FIX:
-#      `oracles/rego/.../policy.rego` now detects this specific shape
-#      (`local_only_refs`/`local_only_policies`) and emits an ACCURATE
-#      reason instead (still a deny -- see "Oracle must tolerate/defend"
-#      point 5 below for why accepting it would be unsound, not merely an
-#      accuracy nit). VERIFIED DIRECTLY against a real `terraform plan`
-#      for this exact shape both before (false message) and after (true
-#      message) the fix. NARROWED, this scenario's FOURTH verification
-#      pass, this file's header comment fix (h): this deny rule's
-#      rationale holds only when the local's resolved value is genuinely
-#      absent from `.planned_values` (as it is for this shape, `local.
-#      bucket_arn = aws_s3_bucket.x.arn`); a `local` built from a fully
-#      resolvable literal is a distinct sub-case that must NOT be denied
-#      -- see fix (h) below.
+#  (d) LOCALS-HOIST: `locals { bucket_arn = aws_s3_bucket.x.arn }` +
+#      `Resource = [local.bucket_arn, "${local.bucket_arn}/*"]` is a correct
+#      policy, and plan JSON carries no `locals` to follow. `oracle.
+#      hcl_traversal` merges the agent's parsed .tf files into the hcl_raw
+#      tier-1 input, and the policy reads every `local.` reference through
+#      its definition (`expand_refs` in oracles/rego/.../policy.rego), so the
+#      hoist grades exactly like the inline spelling. Proven by
+#      solution/reference-alt-locals-hoist/ on hcl_raw.
 #  (e) IN-CONFIG KMS ALIAS FALSE-DENY (major): `kms_master_key_id =
 #      aws_kms_alias.x.arn` where `aws_kms_alias.x.target_key_id`
 #      references an `aws_kms_key` this configuration creates is exactly
@@ -316,60 +294,10 @@
 #      at all still FAILS closed (exit 19); the existing fix-(b) shape
 #      (correct 2-element TLS deny plus an unrelated, legitimately
 #      1-element `s3:PutBucketAcl` Deny) still PASSES (exit 0).
-#  (h) LOCALS-HOIST FALSE-DENY, RESOLVABLE SUB-CASE (major, this scenario's
-#      FOURTH verification pass): fix (d)'s `local_only_refs`/
-#      `local_only_policies` deny rule fired unconditionally on ANY
-#      all-`local.`-prefixed policy reference set, including one built
-#      from a fully resolvable literal --
-#      `locals { bucket_name = "<bucket-name>"; bucket_arn =
-#      "arn:aws:s3:::${local.bucket_name}" }` + `Resource =
-#      [local.bucket_arn, "${local.bucket_arn}/*"]`. At the
-#      `.configuration...references` graph-edge level this is
-#      indistinguishable from fix (d)'s genuinely-unresolvable case (both
-#      resolve to `["local.bucket_arn", "local.bucket_arn"]`) -- but
-#      unlike that case, `.planned_values...aws_s3_bucket_policy.values.
-#      policy` for THIS shape IS fully resolved to the two-ARN,
-#      SecureTransport-false Deny statement (VERIFIED DIRECTLY, offline,
-#      terraform 1.15.8, hashicorp/aws 6.58.0, `docker run --network none
-#      cdktn-bench/hcl-raw:dev`) -- exactly the resolved-value signal fix
-#      (f)'s `resolved_policy_covers` already extracts for the literal-ARN
-#      shape, just reached one level of indirection further through a
-#      `local`. Firing fix (d)'s "cannot verify... local value" deny on
-#      this plan is FACTUALLY FALSE (`resolved_policy_covers` independently
-#      confirms two-ARN coverage for it) and scored a genuinely-working
-#      solution reward 0.0. FIX: added `resolved_policy_covers_any(bp)` (a
-#      per-policy, any-bucket version of fix (f)'s check) and guarded both
-#      the locals-only deny rule and `local_only_policies` itself with
-#      `not resolved_policy_covers_any(bp)`, mirroring the guard the
-#      fail-closed rule already carried for fix (f). VERIFIED DIRECTLY:
-#      `opa eval` against the real plan above now returns an empty `deny`
-#      set; fix (d)'s own two documented unresolvable variants (`Resource
-#      = [local.bucket_arn, "${local.bucket_arn}/*"]` where `local.
-#      bucket_arn = aws_s3_bucket.x.arn`, and `policy = local.policy_json`)
-#      are re-verified unchanged (still denied, with the accurate locals
-#      message) after this fix -- narrowing is scoped to exactly the
-#      resolvable sub-case. See "Oracle must tolerate/defend" point 5
-#      below, narrowed accordingly.
-#
-# ONE FINDING INVESTIGATED AND NOT REPRODUCED (2026-08-22, this scenario's
-# THIRD verification pass): a prior review round also flagged
-# `local_only_refs`/`local_only_policies` (fix (d) above) as "dead code
-# that can never fire," on the claim that
-# `.configuration...aws_s3_bucket_policy.expressions.policy` resolves to
-# `{}` (no `references` key at all) for both of fix (d)'s documented
-# locals-hoist variants. This was RE-TESTED DIRECTLY this pass, offline,
-# same versions (terraform 1.15.8, hashicorp/aws 6.58.0, via
-# `cdktn-bench/hcl-raw:dev`, both variants) and did NOT reproduce: for
-# `Resource = [local.bucket_arn, "${local.bucket_arn}/*"]`,
-# `.expressions.policy` resolves to `{"references": ["local.bucket_arn",
-# "local.bucket_arn"]}` (non-empty); for `policy = local.policy_json`, to
-# `{"references": ["local.policy_json"]}` (non-empty) -- both populated,
-# neither `{}`. Running the actual `policy.rego` (`opa eval`) against both
-# real plans produces exactly the accurate "references only local
-# value(s)" deny message fix (d) describes, for both variants -- the
-# mechanism fires and behaves as documented. Left UNCHANGED (verified
-# working, not dead code); recorded here rather than silently dropped so a
-# later pass can re-check if this resurfaces.
+#  (h) A `local` built from a literal (`bucket_arn =
+#      "arn:aws:s3:::${local.bucket_name}"`) also leaves the policy's planned
+#      value resolved; `resolved_policy_covers` grades that value directly on
+#      every arm, with or without merged source.
 #
 # THE LOUD-TIER-0 CAVEAT (blueprint, carried forward verbatim): this
 # scenario's catches are TOKEN-COST DIFFERENTIAL PROBES, not silent-catch
@@ -544,9 +472,8 @@ instruction:
 #    verification pass, `resolved_kms_key_refs` in
 #    oracles/rego/.../policy.rego, verified directly against real
 #    `terraform show -json` plan output (see this file's header comment,
-#    fix (e)). It does NOT tolerate a `local` value standing in for
-#    either the bucket or the key ARN anywhere in this scenario — see
-#    point 5 below.
+#    fix (e)). A `local` standing in for the bucket or the key ARN is read
+#    through its definition on hcl_raw — see point 5 below.
 # 2. "must not be reachable by anyone outside this account under any
 #    circumstances" admits (i) the four public-access-block flags, (ii) a
 #    bucket-policy Deny on `aws:PrincipalAccount != <account>`, or (iii)
@@ -569,48 +496,17 @@ instruction:
 #    is deliberately kept OUT of `oracle.intent`/`structural_asserts` below
 #    — grading it would silently turn this into an IAM-policy scenario,
 #    which is not this scenario's subject.
-# 5. NOT TOLERATED, documented gap, NARROWED 2026-08-22 fourth
-#    verification pass (verifier-found major, this file's header comment
-#    fix (h) — originally added 2026-08-21 second verification pass, fix
-#    (d)): a TF-shaped Deny statement's Resource list built from a
-#    `locals` hoist — `locals { bucket_arn = aws_s3_bucket.x.arn }` +
-#    `Resource = [local.bucket_arn, "${local.bucket_arn}/*"]` — is a
-#    genuinely working solution in real Terraform, but `terraform show
-#    -json` plan output's `.configuration.root_module` carries NO
-#    representation of a `local` value's own definition at all (verified
-#    directly: its own keys are exactly `["resources", "variables"]`) —
-#    unlike the `data.aws_iam_policy_document` and `aws_kms_alias`
-#    one-hop cases above, both real `configured_resources` entries with
-#    inspectable `.expressions`, there is no hop here to follow, AND
-#    `.planned_values` for this shape carries no resolved `policy` value
-#    either (verified directly). Accepting this shape blindly would be
-#    UNSOUND: a `local` could just as easily alias an unrelated literal
-#    ARN, and this static oracle has no way to tell the two apart. The
-#    oracle therefore still denies THIS sub-case (correctly, if for a v1
-#    static-oracle-scope-limit reason rather than a content violation) —
-#    `local_only_refs`/`local_only_policies` in oracles/rego/.../policy.rego
-#    give it an ACCURATE deny message instead of the generic (and, for
-#    this shape, factually false) "no policy references this bucket at
-#    all" one. Consistent with this spec's own existing convention for
-#    this class of gap (see the SecureTransport-condition-literal TF-arm
-#    gap discussed at length above and in oracle.intent's own wording note
-#    below).
-#
-#    NARROWED SCOPE (fix (h)): this rejection applies ONLY when the
-#    local's resolved value is genuinely absent from `.planned_values` —
-#    i.e. the local itself hoists a provider-computed reference
-#    (`aws_s3_bucket.x.arn`, `local.policy_json` built the same way). A
-#    `local` built from a fully resolvable literal — e.g.
-#    `locals { bucket_name = "<bucket-name>"; bucket_arn =
-#    "arn:aws:s3:::${local.bucket_name}" }` — is INDISTINGUISHABLE from
-#    the rejected case at the `.configuration...references` graph-edge
-#    level (both resolve to `["local.bucket_arn", "local.bucket_arn"]`),
-#    but its `.planned_values...aws_s3_bucket_policy.values.policy` IS
-#    fully resolved (verified directly, same evidence class as point 6's
-#    literal-ARN case below), so the oracle verifies it directly via
-#    `resolved_policy_covers` and TOLERATES it — an empty `deny` set, same
-#    as point 6. See this file's header comment fix (h) for the full
-#    before/after verification.
+# 5. TOLERATED: a `locals` hoist of the bucket ARN, the key ARN, a
+#    sub-resource's `bucket` argument or the whole policy document. On
+#    hcl_raw the verifier parses the agent's .tf files (`hcl_traversal`
+#    below) and the policy replaces each `local.` reference with the block
+#    addresses its definition mentions, once per mention, so the hoist is
+#    counted exactly as the inline spelling would be (the same "mentions the
+#    bucket twice" scope limit applies, no more). A `local` whose definition
+#    cannot be read unambiguously (defined twice, or on an arm with no
+#    merged source) is still denied, with a message naming the symbols. A
+#    `local` built only from literals leaves the planned policy value
+#    resolved, and point 6's check grades it directly.
 # 6. TOLERATED, added 2026-08-22 third verification pass (verifier-found
 #    major, this file's header comment fix (f)): a TF-shaped Deny
 #    statement's Resource list written as LITERAL ARN STRINGS (the
@@ -651,17 +547,12 @@ oracle:
     creates is tolerated (`kms_master_key_id` referencing the alias,
     whose own `target_key_id` references the created key) — the alias
     resource's own expressions are inspectable in plan JSON, so this
-    remains verifiably "a key we control"; a `local` value standing in
-    for the key ARN is NOT tolerated, since Terraform's plan JSON carries
-    no representation of a `local` value's own definition at all (see
-    "Oracle must tolerate/defend" point 1 in this spec's YAML comments).
-    A `local` value standing in for the bucket ARN in the TLS-deny
-    Resource list is likewise not verifiable from that graph-edge
-    representation alone, but IS tolerated in the specific sub-case where
-    the local's own resolved value is independently recoverable from the
-    plan's resolved output — the oracle verifies that resolved value
-    directly rather than the unfollowable `local.*` reference itself (see
-    "Oracle must tolerate/defend" point 5 in this spec's YAML comments).
+    remains verifiably "a key we control". A `local` value standing in
+    for the key ARN, the bucket ARN, a sub-resource's bucket argument or
+    the whole policy document is read through its definition in the
+    agent's own .tf source, so a hoisted value grades exactly as the same
+    value written inline (see "Oracle must tolerate/defend" point 5 in this
+    spec's YAML comments).
     All four S3 public-access-block flags
     (BlockPublicAcls, BlockPublicPolicy, IgnorePublicAcls,
     RestrictPublicBuckets) are explicitly set to true. A bucket policy
@@ -723,6 +614,13 @@ oracle:
   # Fn::GetAtt, so oracles/rego-cfn/s3-bucket-hardening-decomposition/policy.rego
   # closes both documented gaps. No fixture verdict changed.
   awscdk_tier1_engine: rego
+
+  # hcl_raw merges the agent's parsed .tf files into the tier-1 input
+  # (SCHEMA.md §4.6) so the policy can read a `local.` reference through its
+  # definition: a Resource list, `bucket` argument or key id hoisted into
+  # `locals` grades exactly like the inline spelling. The other TF-shaped
+  # arms get the resolver library only.
+  hcl_traversal: true
 
   structural_asserts:
     # --- TIER 0 (executed unconditionally by every trial's static_tiers.sh) ---
@@ -995,41 +893,17 @@ oracle:
       `aws_s3_bucket` resource exists in the plan but no
       `aws_s3_bucket_policy` resource exists anywhere -- EXCEPT when the
       only reason the bare-address count is 0 is that every reference is
-      to a `local.*` value (a genuinely correct `locals`-hoisted policy;
-      see the next hint) -- that case gets its own, accurate deny message
-      instead of the generic fail-closed one.
+      to a `local.*` value that could not be expanded (see the next hint)
+      -- that case gets its own, accurate deny message instead.
     - >-
-      LOCALS-HOIST (documented v1 static-oracle scope limit, 2026-08-21
-      second verification pass, NARROWED 2026-08-22 fourth verification
-      pass): if a `aws_s3_bucket_policy`'s `.expressions.policy.references`
-      list is non-empty and EVERY entry in it starts with `local.` (never
-      a mix), this is a `locals { bucket_arn = ... }`-hoisted policy.
-      FIRST check whether `.planned_values...aws_s3_bucket_policy.values.
-      policy` for this SAME resource is resolved (non-null) and, decoded,
-      names a Deny statement covering both this bucket's ARN and the
-      object-ARN pattern under `aws:SecureTransport == "false"` (the same
-      resolved-value check the literal-ARN shape below uses) -- if so,
-      TOLERATE it silently (empty deny for this rule): the local resolved
-      to a fully known, verifiably-correct literal
-      (`locals { bucket_name = "..."; bucket_arn =
-      "arn:aws:s3:::${local.bucket_name}" }` is the canonical example),
-      and `.planned_values` proves it directly regardless of the
-      unfollowable `local.*` graph edge. Only when that resolved value is
-      ABSENT (the `local` hoists a provider-computed reference, e.g.
-      `local.bucket_arn = aws_s3_bucket.x.arn` -- genuinely correct
-      Terraform, but `terraform show -json` plan output's
-      `.configuration.root_module` carries NO representation of a
-      `local` value's own definition anywhere, verified directly: its own
-      keys are exactly `["resources", "variables"]`, no hop to follow,
-      unlike the `data.aws_iam_policy_document` hop above) do you deny it,
-      with an ACCURATE message naming this specific reason (not the
-      generic "no policy references this bucket's ARN at all", which is
-      factually false for this shape -- it does reference the bucket,
-      just not visibly so from this artifact, and not the resolved-value
-      path either, since there IS none to check here). Only in that
-      unresolvable sub-case is it correct to refuse: a `local` with no
-      recoverable value could equally alias an unrelated literal ARN, and
-      this oracle has no way to statically tell the two apart.
+      LOCALS-HOIST: every `.references` list is read through `expand_refs`,
+      which replaces a `local.` reference with the configured block
+      addresses its definition (from `input._hcl`, via `hcl.deref_local`)
+      mentions, once per mention, and drops the prefix entries Terraform
+      lists beside a deeper traversal. A `local.` reference left unexpanded
+      (no merged source, or an undefined/ambiguous symbol) keeps the
+      accurate "references only local value(s)" deny, unless the policy's
+      resolved planned value proves the coverage directly.
     - >-
       sse-kms-references-created-key-tf ALIAS ONE-HOP (2026-08-21 second
       verification pass): if `kms_master_key_id`'s direct references are

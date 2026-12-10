@@ -95,28 +95,17 @@
 #
 # VERIFIER-FOUND FIXES, 2026-08-21 SECOND PASS (this scenario's second
 # verification run):
-#  (a) LOCALS-HOIST: a `locals { bucket_arn = aws_s3_bucket.x.arn }` +
-#      `Resource = [local.bucket_arn, "${local.bucket_arn}/*"]` policy is
-#      genuinely correct but `local.*` values are not represented
-#      anywhere in `terraform show -json` plan output's `.configuration`
-#      block at all (VERIFIED DIRECTLY: `.configuration.root_module`'s
-#      own keys for such a plan are exactly `["resources", "variables"]`,
-#      no `locals` key -- there is no hop to follow, unlike the
-#      `data.aws_iam_policy_document` and `aws_kms_alias` one-hop cases,
-#      both of which ARE full `configured_resources` entries with real
-#      `.expressions`). `bucket_ref_count` was already correctly 0 for
-#      this shape, but the generic fail-closed deny message ("no
-#      aws_s3_bucket_policy resource references this bucket's ARN at
-#      all") is FACTUALLY FALSE for it -- the policy does reference the
-#      bucket, just not visibly so from this artifact. Fixed by adding
-#      `local_only_refs`/`local_only_policies`, which detect this
-#      specific shape and emit an ACCURATE reason (still a deny -- a
-#      documented v1 static-oracle scope limit, not an accept; see this
-#      scenario's spec YAML "Oracle must tolerate/defend" comments) while
-#      suppressing the generic, now-inaccurate-for-this-shape message for
-#      the same bucket. This is a genuine, unresolvable-from-a-static-
-#      artifact gap (accepting it blindly would let a `local` aliasing an
-#      entirely unrelated ARN pass as correct), not a bug to route around.
+#  (a) LOCALS-HOIST: plan JSON carries no `locals`, so a reference to
+#      `local.x` dead-ends there. On hcl_raw the verifier merges the agent's
+#      parsed `.tf` files under `input._hcl` (spec `oracle.hcl_traversal`,
+#      SCHEMA.md §4.6), and `expand_refs` below replaces each `local.x`
+#      reference with the block addresses its definition mentions, once per
+#      mention -- what Terraform would have recorded had the value been
+#      written inline. Every rule reads references through it, so a DRY
+#      hoist grades exactly like the inline spelling. A local whose
+#      definition cannot be read (no merged source -- terraconstructs,
+#      hcl_modules -- or an ambiguous/undefined symbol) stays `local.x` and
+#      gets the accurate "references only local value(s)" deny.
 #  (b) IN-CONFIG KMS ALIAS: `kms_master_key_id = aws_kms_alias.x.arn`
 #      where `aws_kms_alias.x.target_key_id` references an `aws_kms_key`
 #      this configuration creates is exactly "a key created in this same
@@ -155,6 +144,7 @@
 
 package cdktn_bench.s3_bucket_hardening_decomposition
 
+import data.cdktn_bench.hcl
 import rego.v1
 
 # Every resource the configuration declares, in the SAME address domain the
@@ -299,6 +289,51 @@ reference_names_block(ref, block_addr) if startswith(ref, concat("", [block_addr
 
 planned_resources := input.planned_values.root_module.resources
 
+# --- `local.` references, read through the merged .tf source --------------
+
+config_block_addrs := {r.address | some r in configured_resources}
+
+# Terraform lists every prefix of a traversal beside it (`local.arns.bucket`
+# comes with `local.arns`); the prefix is not a second mention.
+local_prefix_of_another(ref, refs) if {
+	some other in refs
+	startswith(other, concat("", [ref, "."]))
+}
+
+local_prefix_of_another(ref, refs) if {
+	some other in refs
+	startswith(other, concat("", [ref, "["]))
+}
+
+# One entry per mention of a configured block in the local's definition. The
+# address must not continue an identifier on either side, so
+# `aws_s3_bucket.a` never matches inside `aws_s3_bucket.ab` or
+# `data.aws_s3_bucket.a`. Undefined when `hcl.deref_local` is (no merged
+# source, an undefined, ambiguous or cyclic local).
+local_expansion(ref) := out if {
+	startswith(ref, "local.")
+	v := hcl.deref_local(sprintf("${%s}", [ref]))
+	text := json.marshal(v)
+	out := [addr |
+		some addr in config_block_addrs
+		pattern := sprintf(`(^|[^A-Za-z0-9_.-])%s([^A-Za-z0-9_-]|$)`, [replace(addr, ".", `\.`)])
+		some _ in regex.find_n(pattern, text, -1)
+	]
+}
+
+expand_ref(ref, refs) := [ref] if {
+	not startswith(ref, "local.")
+} else := [] if {
+	local_prefix_of_another(ref, refs)
+} else := out if {
+	out := local_expansion(ref)
+} else := [ref]
+
+expand_refs(refs) := [x |
+	some ref in refs
+	some x in expand_ref(ref, refs)
+]
+
 s3_buckets := [r |
 	some r in configured_resources
 	r.type == "aws_s3_bucket"
@@ -352,10 +387,10 @@ policy_references(bp) := refs if {
 	# through to the (wrong, too-permissive) `else` branch. Mirrors
 	# oracles/rego/toy-ssm-parameter/policy.rego's own
 	# `data_policy_docs[ref]` one-hop precedent exactly.
-	some ref in direct
+	some ref in expand_refs(direct)
 	doc := policy_documents_by_addr[ref]
-	refs := doc_resource_refs(doc)
-} else := object.get(bp.expressions.policy, "references", [])
+	refs := expand_refs(doc_resource_refs(doc))
+} else := expand_refs(object.get(bp.expressions.policy, "references", []))
 
 # The resource addresses one `aws_iam_policy_document`'s statements name. Its
 # `statement` blocks are a nested-block LIST, which `qualified_expression`
@@ -555,60 +590,11 @@ module_composed_policy_covers_for_bucket(bucket_addr) if {
 	module_composed_policy_covers(bp, bucket_addr)
 }
 
-# LOCALS-HOIST CASE (verifier-found major, 2026-08-21 second pass): a
-# `locals { bucket_arn = aws_s3_bucket.x.arn }` + `Resource =
-# [local.bucket_arn, "${local.bucket_arn}/*"]` policy is a genuinely
-# correct shape (the local really does resolve to this bucket's ARN), but
-# `local.*` values are NOT represented anywhere in `terraform show -json`
-# plan output's `.configuration` block -- VERIFIED DIRECTLY (this pass,
-# offline, hashicorp/aws 6.58.0): `.configuration.root_module` for a real
-# plan built from exactly this shape has only `["resources",
-# "variables"]` as keys, no `locals` key at all, and the policy
-# resource's own `.expressions.policy.references` resolves to
-# `["local.bucket_arn", "local.bucket_arn"]` -- the local's OWN defining
-# expression is simply not present anywhere in this artifact to follow a
-# hop into (unlike the `data.aws_iam_policy_document` one-hop above,
-# where the data resource IS a full `configured_resources` entry with its
-# own `.expressions`). This is a genuine, unresolvable-from-a-static-
-# artifact gap, not a bug to patch around: a `local.bucket_arn` could
-# just as easily be a hardcoded literal ARN for an unrelated bucket, and
-# this oracle has no way to tell the two apart. `bucket_ref_count` is
-# therefore correctly 0 for this shape (the bare address
-# "aws_s3_bucket.<x>" never appears), but the generic fail-closed rule
-# below used to fire on it with the message "no aws_s3_bucket_policy
-# resource references this bucket's ARN at all" -- FACTUALLY FALSE for
-# this shape, since the policy does reference the bucket, just not
-# visibly so. This rule instead gives an ACCURATE reason (still a deny --
-# this is a documented v1 static-oracle scope limit, see this scenario's
-# spec YAML "Oracle must tolerate/defend" comments, not an accept) and
-# suppresses the generic fail-closed message for the same bucket_policy
-# below.
-#
-# RESOLVED-LOCAL FIX (verifier-found major, 3rd verification pass,
-# 2026-08-22): the reasoning above is sound ONLY when the local's value is
-# genuinely absent from the plan artifact -- i.e. `local.bucket_arn =
-# aws_s3_bucket.x.arn`, where `.planned_values` for the policy resource has
-# NO `policy` key at all (VERIFIED DIRECTLY, this pass: `.planned_values
-# ...aws_s3_bucket_policy.values` carries no `policy` key for that shape).
-# It does NOT hold when the local is built from a fully resolvable literal,
-# e.g. `locals { bucket_name = "cdktn-bench-document-archive"; bucket_arn =
-# "arn:aws:s3:::${local.bucket_name}" }` -- there `.configuration...
-# references` is STILL exactly `["local.bucket_arn", "local.bucket_arn"]`
-# (indistinguishable at the graph-edge level from the unresolvable case),
-# but `.planned_values...aws_s3_bucket_policy.values.policy` IS fully
-# resolved to the two-ARN, SecureTransport-false Deny statement (VERIFIED
-# DIRECTLY, this pass, terraform 1.15.8 + hashicorp/aws 6.58.0, `docker run
-# --network none cdktn-bench/hcl-raw:dev`) -- the same resolved-value
-# signal the literal-ARN fix above already extracts via
-# `resolved_policy_covers`. Firing the "cannot verify... local value" deny
-# on that plan is factually false (`resolved_policy_covers_any(bp)` is
-# `true` for it) and scored a genuinely-working solution 0.0. Guarding this
-# rule with `not resolved_policy_covers_any(bp)` -- exactly mirroring the
-# guard the fail-closed rule below already has -- restores the accurate
-# message to ONLY the sub-case this comment block was originally written
-# for (no resolved `.planned_values` policy at all), while a resolvable
-# locals-hoist now falls through to the same silent accept every other
-# resolvable shape gets.
+# A policy whose references are ALL still `local.` after `expand_refs` names
+# locals whose definitions were not readable (no merged source on this arm,
+# or an undefined/ambiguous symbol). Denied with that reason, never the
+# generic "references nothing" one. Not denied when the policy's resolved
+# planned value proves the coverage directly (`resolved_policy_covers_any`).
 local_only_refs(bp) := refs if {
 	refs := policy_references(bp)
 	count(refs) > 0
@@ -634,7 +620,7 @@ deny contains msg if {
 	refs := local_only_refs(bp)
 	not resolved_policy_covers_any(bp)
 	msg := sprintf(
-		"%s: policy's Resource expression references only local value(s) (%v) -- Terraform's plan JSON `.configuration` representation does not expose a `local` value's own definition anywhere, so this oracle cannot verify from a static artifact whether it resolves to this bucket's ARN (a documented v1 static-oracle scope limit -- verified directly, 2026-08-21, that `.configuration.root_module` carries no `locals` key at all). Author the Deny statement's Resource list referencing the aws_s3_bucket resource (or a one-hop data.aws_iam_policy_document) directly, not through a local value.",
+		"%s: policy's Resource expression references only local value(s) (%v) whose definitions could not be read -- plan JSON carries no `locals`, and no parsed .tf source defines these symbols unambiguously -- so nothing shows the TLS deny covering this bucket's ARN and its object ARNs.",
 		[bp.address, refs],
 	)
 }
@@ -714,7 +700,7 @@ s3_subresources := [r |
 ]
 
 references_a_bucket(r) if {
-	some ref in object.get(r.expressions.bucket, "references", [])
+	some ref in expand_refs(object.get(r.expressions.bucket, "references", []))
 	some bucket_addr in bucket_addrs
 	reference_names_block(ref, bucket_addr)
 }
@@ -738,7 +724,7 @@ sse_configs := [r |
 kms_master_key_refs(r) := refs if {
 	some rule in r.expressions.rule
 	some default_block in rule.apply_server_side_encryption_by_default
-	refs := object.get(default_block.kms_master_key_id, "references", [])
+	refs := expand_refs(object.get(default_block.kms_master_key_id, "references", []))
 } else := []
 
 kms_aliases_by_addr := {r.address: r |
@@ -768,7 +754,7 @@ resolved_kms_key_refs(r) := refs if {
 	direct := kms_master_key_refs(r)
 	some ref in direct
 	alias := kms_aliases_by_addr[ref]
-	refs := object.get(alias.expressions.target_key_id, "references", [])
+	refs := expand_refs(object.get(alias.expressions.target_key_id, "references", []))
 } else := kms_master_key_refs(r)
 
 references_a_kms_key(r) if {

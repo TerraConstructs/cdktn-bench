@@ -1,4 +1,4 @@
-// Claims intake bucket that notifies the processor, with no extra compute in the stack
+// Claims intake bucket that notifies the processor
 //
 // App and provider configuration; do not edit. The stack's resources
 // are defined in lib/scenario-stack.ts.

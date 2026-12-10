@@ -14,5 +14,5 @@ import { ScenarioStack } from "../lib/scenario-stack";
 const app = new cdk.App();
 
 new ScenarioStack(app, "ScenarioStack", {
-  description: "Claims intake bucket that notifies the processor, with no extra compute in the stack",
+  description: "Claims intake bucket that notifies the processor",
 });

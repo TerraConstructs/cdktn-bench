@@ -2,7 +2,7 @@ import * as cdk from "aws-cdk-lib";
 import { Construct } from "constructs";
 
 /**
- * Claims intake bucket that notifies the processor, with no extra compute in the stack
+ * Claims intake bucket that notifies the processor
  *
  * The stack's resources. The app entrypoint is bin/app.ts.
  */

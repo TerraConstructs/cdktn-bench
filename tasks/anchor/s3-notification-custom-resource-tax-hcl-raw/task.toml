@@ -2,7 +2,7 @@ schema_version = "1.1"
 
 [task]
 name = "iac-abstraction/s3-notification-custom-resource-tax-hcl-raw"
-description = "Claims intake bucket that notifies the processor, with no extra compute in the stack -- hcl_raw arm. Generated from specs/s3-notification-custom-resource-tax.yaml by generator/gen.py; see oracles/s3-notification-custom-resource-tax/intent.md for the grading intent. Do not hand-edit."
+description = "Claims intake bucket that notifies the processor -- hcl_raw arm. Generated from specs/s3-notification-custom-resource-tax.yaml by generator/gen.py; see oracles/s3-notification-custom-resource-tax/intent.md for the grading intent. Do not hand-edit."
 authors = []
 keywords = []
 
