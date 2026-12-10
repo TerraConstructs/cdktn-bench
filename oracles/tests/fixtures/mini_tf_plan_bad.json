@@ -10,8 +10,8 @@
           "values": {
             "config": {
               "type": "String",
-              "name": "/cdktn-bench-toy/greeting",
-              "value": "hello-from-cdktn-bench"
+              "name": "/greeter/greeting",
+              "value": "hello-from-greeter"
             }
           }
         },

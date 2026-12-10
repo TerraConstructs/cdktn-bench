@@ -1317,7 +1317,12 @@ product and team vocabulary, never `cdktn-bench`: a bench-flavoured name tells
 the agent the resource is harness scaffolding, not a bystander. No account
 policy needs the prefix: the SCPs restrict regions and protect the reset roles,
 the agent role has no permissions boundary, and the reset diffs the account
-against its baseline with no name-based preserve list.
+against its baseline with no name-based preserve list. The seeded workload
+(§2.7) and every name an instruction asks for follow the same rule, or the
+prefix alone would tell the agent which resources are its own. A fixed S3
+bucket name has no per-trial suffix and S3 names are global, so it carries the
+fictional organisation prefix `harbrook-`, and so do that spec's bucket
+neighbours (`docs/out-of-band-neighbours.md`).
 
 **Requirements**, each enforced by `spec_model.Spec`:
 
@@ -2597,7 +2602,7 @@ verifier:
       - out_of_band: quote-archive-bucket        # a §2.8 resource, by id
       - id: quote-function-logs                  # or a resource the seed stack owns
         kind: log_group
-        physical_name: /aws/lambda/cdktn-bench-quote-service
+        physical_name: /aws/lambda/quote-service
 ```
 
 The question no other tier asks: **after the agent's turn, does everything the

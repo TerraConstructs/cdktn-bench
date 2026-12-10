@@ -441,7 +441,7 @@ def test_instruction_rel_paths_matches_disk(spec: Spec) -> None:
 def test_step_prompts_carry_the_spec_level_standing_constraints(spec: Spec) -> None:
     """Sessions are fresh per step (Amendment 26 §1), so constraints stated
     once at step 1 would be invisible to every later step's agent."""
-    marker = "/cdktn-bench-task/"
+    marker = "/application/"
     for arm in ARMS:
         for step in spec.steps or []:
             text = (task_dir(spec, arm) / "steps" / step.name / "instruction.md").read_text()

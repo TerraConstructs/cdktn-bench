@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# cdktn-bench / arms/awscdk / preflight.sh
+# arms/awscdk / preflight.sh
 #
-# Runs INSIDE the built image (cdktn-bench/awscdk:dev) to prove the arm's
+# Runs INSIDE the built arm image (`make build-arms`) to prove the arm's
 # toolchain works fully offline: no AWS credentials, no network access.
 # Exit 0 = toolchain is sound; non-zero = broken image, do not ship.
 #
 # Usage (from the host):
-#   docker run --rm --network none cdktn-bench/awscdk:dev /usr/local/bin/preflight.sh
+#   docker run --rm --network none <awscdk arm image> /usr/local/bin/preflight.sh
 #
 # Also invoked without --network none / creds unset as a weaker smoke test;
 # the --network none form is the one that actually proves the "no network"

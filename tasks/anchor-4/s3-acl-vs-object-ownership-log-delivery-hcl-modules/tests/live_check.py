@@ -107,8 +107,8 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
-SOURCE_BUCKET = "cdktn-bench-application-storage-app-data"
-DESTINATION_BUCKET = "cdktn-bench-application-storage-access-logs"
+SOURCE_BUCKET = "harbrook-application-storage-app-data"
+DESTINATION_BUCKET = "harbrook-application-storage-access-logs"
 LOG_PREFIX = "app-data/"
 LOGGING_SERVICE_PRINCIPAL = "logging.s3.amazonaws.com"
 LOG_DELIVERY_GROUP_URI = "http://acs.amazonaws.com/groups/s3/LogDelivery"

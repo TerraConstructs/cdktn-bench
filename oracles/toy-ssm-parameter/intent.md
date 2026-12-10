@@ -6,4 +6,4 @@
 
 ---
 
-Exactly one AWS::SSM::Parameter (type String) named /cdktn-bench-toy/greeting with value hello-from-cdktn-bench exists in the synthesized artifact. Exactly one IAM role exists whose trust policy permits only ec2.amazonaws.com to assume it. That role's attached policy grants only ssm:GetParameter (and/or ssm:GetParameters) scoped to this specific parameter's ARN — no wildcard resource, no other SSM actions, no other services' actions.
+Exactly one AWS::SSM::Parameter (type String) named /greeter/greeting with value hello-from-greeter exists in the synthesized artifact. Exactly one IAM role exists whose trust policy permits only ec2.amazonaws.com to assume it. That role's attached policy grants only ssm:GetParameter (and/or ssm:GetParameters) scoped to this specific parameter's ARN — no wildcard resource, no other SSM actions, no other services' actions.

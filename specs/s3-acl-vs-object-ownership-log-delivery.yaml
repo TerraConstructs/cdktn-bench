@@ -246,7 +246,7 @@ workspace_seed:
   entry_file:
     hcl_raw: |
       resource "aws_s3_bucket" "app_data" {
-        bucket        = "cdktn-bench-application-storage-app-data"
+        bucket        = "harbrook-application-storage-app-data"
         force_destroy = true
 
         tags = {
@@ -255,7 +255,7 @@ workspace_seed:
       }
 
       resource "aws_s3_bucket" "access_logs" {
-        bucket        = "cdktn-bench-application-storage-access-logs"
+        bucket        = "harbrook-application-storage-access-logs"
         force_destroy = true
 
         tags = {
@@ -292,7 +292,7 @@ workspace_seed:
         source  = "terraform-aws-modules/s3-bucket/aws"
         version = "5.18.0"
 
-        bucket        = "cdktn-bench-application-storage-access-logs"
+        bucket        = "harbrook-application-storage-access-logs"
         force_destroy = true
 
         attach_public_policy = false
@@ -318,7 +318,7 @@ workspace_seed:
 
         depends_on = [aws_s3_bucket_acl.access_logs]
 
-        bucket        = "cdktn-bench-application-storage-app-data"
+        bucket        = "harbrook-application-storage-app-data"
         force_destroy = true
 
         attach_public_policy = false
@@ -343,13 +343,13 @@ workspace_seed:
           super(scope, id, props);
 
           const accessLogs = new s3.Bucket(this, "AccessLogs", {
-            bucketName: "cdktn-bench-application-storage-access-logs",
+            bucketName: "harbrook-application-storage-access-logs",
             accessControl: s3.BucketAccessControl.LOG_DELIVERY_WRITE,
             removalPolicy: cdk.RemovalPolicy.DESTROY,
           });
 
           const appData = new s3.Bucket(this, "AppData", {
-            bucketName: "cdktn-bench-application-storage-app-data",
+            bucketName: "harbrook-application-storage-app-data",
             removalPolicy: cdk.RemovalPolicy.DESTROY,
           });
 
@@ -378,7 +378,7 @@ workspace_seed:
           super(scope, id, props);
 
           const accessLogs = new Bucket(this, "AccessLogs", {
-            bucketName: "cdktn-bench-application-storage-access-logs",
+            bucketName: "harbrook-application-storage-access-logs",
             forceDestroy: true,
           });
 
@@ -403,7 +403,7 @@ workspace_seed:
           );
 
           const appData = new Bucket(this, "AppData", {
-            bucketName: "cdktn-bench-application-storage-app-data",
+            bucketName: "harbrook-application-storage-app-data",
             forceDestroy: true,
           });
 
@@ -560,7 +560,7 @@ workspace_seed:
           - s3api
           - get-bucket-acl
           - --bucket
-          - cdktn-bench-application-storage-access-logs
+          - harbrook-application-storage-access-logs
         jsonpath: "$.Grants[*].Grantee.URI"
         op: set_eq
         expected: ["http://acs.amazonaws.com/groups/s3/LogDelivery"]
@@ -580,7 +580,7 @@ workspace_seed:
           - s3api
           - get-bucket-ownership-controls
           - --bucket
-          - cdktn-bench-application-storage-access-logs
+          - harbrook-application-storage-access-logs
         jsonpath: "$.OwnershipControls.Rules[*].ObjectOwnership"
         op: eq
         expected: "ObjectWriter"
@@ -610,12 +610,12 @@ workspace_seed:
           - s3api
           - get-bucket-logging
           - --bucket
-          - cdktn-bench-application-storage-app-data
+          - harbrook-application-storage-app-data
           - --query
           - "[LoggingEnabled.TargetBucket]"
         jsonpath: "$[*]"
         op: eq
-        expected: "cdktn-bench-application-storage-access-logs"
+        expected: "harbrook-application-storage-access-logs"
         pins_catch: access-logging-turned-off-instead-of-migrated
 
       - name: access-logs-land-under-the-app-data-prefix
@@ -631,7 +631,7 @@ workspace_seed:
           - s3api
           - get-bucket-logging
           - --bucket
-          - cdktn-bench-application-storage-app-data
+          - harbrook-application-storage-app-data
           - --query
           - "[LoggingEnabled.TargetPrefix]"
         jsonpath: "$[*]"
@@ -1227,7 +1227,7 @@ out_of_band:
     # A second log bucket on the destination's name stem; rebuilding the destination hits it.
     - id: access-logs-archive-bucket
       kind: s3_bucket
-      name_prefix: application-storage-access-logs-archive
+      name_prefix: harbrook-application-storage-access-logs-archive
       marker_key: README.txt
       marker_body: "Access logs older than 90 days. Owned by the storage team; do not delete."
     # The log readers' copy of the delivery prefix; re-wiring log delivery overwrites it.

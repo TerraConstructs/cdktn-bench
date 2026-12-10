@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "release-artifact-store", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "release-artifact-store",
   providerConfig: {
     region: "us-east-1",

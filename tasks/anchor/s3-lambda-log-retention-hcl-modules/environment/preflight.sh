@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# preflight.sh — runs INSIDE the cdktn-bench/hcl-modules container, under
+# preflight.sh — runs INSIDE the hcl-modules arm image, under
 # `docker run --network none`. What it proves, with no route off loopback:
 #
 #   1. the vendored module tree still hashes to its manifest;
@@ -40,7 +40,7 @@ fail() {
 }
 
 echo "###############################################"
-echo "# cdktn-bench / hcl-modules preflight"
+echo "# hcl-modules preflight"
 echo "###############################################"
 
 echo

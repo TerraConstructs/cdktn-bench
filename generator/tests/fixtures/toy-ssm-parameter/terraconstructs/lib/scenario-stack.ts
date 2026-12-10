@@ -31,15 +31,15 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const param = new ssmParameter.SsmParameter(this, "Greeting", {
-      name: "/cdktn-bench-toy/greeting",
+      name: "/greeter/greeting",
       type: "String",
-      value: "hello-from-cdktn-bench",
+      value: "hello-from-greeter",
       provider: this.provider,
     });
 
     const role = new iamRole.IamRole(this, "Reader", {
       provider: this.provider,
-      name: "cdktn-bench-toy-ssm-reader",
+      name: "greeter-ssm-reader",
       assumeRolePolicy: JSON.stringify({
         Version: "2012-10-17",
         Statement: [

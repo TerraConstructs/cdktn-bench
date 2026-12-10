@@ -89,10 +89,10 @@ resource "aws_iam_role" "lambda_exec" {
   name = "apigw-redeploy-lambda-exec"
   # Amendment 16's flagged gap: QADeployApplicationRole's
   # IamRoleLifecycleScoped/IamPassRoleScoped statements only permit
-  # iam:CreateRole/PassRole under arn:aws:iam::<account>:role/cdktn-bench-task/*
+  # iam:CreateRole/PassRole under arn:aws:iam::<account>:role/application/*
   # -- IAM's DEFAULT path (`/`, this resource's default without an explicit
   # `path`) would AccessDeny under that role.
-  path = "/cdktn-bench-task/"
+  path = "/application/"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -236,10 +236,10 @@ resource "aws_iam_role" "lambda_exec" {
   name = "apigw-redeploy-lambda-exec"
   # Amendment 16's flagged gap: QADeployApplicationRole's
   # IamRoleLifecycleScoped/IamPassRoleScoped statements only permit
-  # iam:CreateRole/PassRole under arn:aws:iam::<account>:role/cdktn-bench-task/*
+  # iam:CreateRole/PassRole under arn:aws:iam::<account>:role/application/*
   # -- IAM's DEFAULT path (`/`, this resource's default without an explicit
   # `path`) would AccessDeny under that role.
-  path = "/cdktn-bench-task/"
+  path = "/application/"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

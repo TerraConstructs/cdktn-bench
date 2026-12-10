@@ -41,7 +41,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "cdktn-bench"
+      project = "platform"
       arm     = "hcl-modules"
     }
   }
@@ -51,5 +51,5 @@ module "preflight_cluster" {
   source  = "terraform-aws-modules/ecs/aws"
   version = "7.8.0"
 
-  cluster_name = "cdktn-bench-hcl-modules-preflight"
+  cluster_name = "hcl-modules-preflight"
 }

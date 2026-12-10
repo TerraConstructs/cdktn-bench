@@ -9,13 +9,13 @@
 # policy-actions-read-only assert for why that choice matters: it's what
 # keeps `values.policy` resolvable at plan time for this fixture.
 resource "aws_ssm_parameter" "greeting" {
-  name  = "/cdktn-bench-toy/greeting"
+  name  = "/greeter/greeting"
   type  = "String"
-  value = "hello-from-cdktn-bench"
+  value = "hello-from-greeter"
 }
 
 resource "aws_iam_role" "reader" {
-  name = "cdktn-bench-toy-ssm-reader"
+  name = "greeter-ssm-reader"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

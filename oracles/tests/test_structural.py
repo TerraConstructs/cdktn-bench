@@ -77,7 +77,7 @@ class TestResolve:
     def test_filter_expression_finds_matching_resource(self, cfn_good):
         matches = resolve(cfn_good, "$.Resources[?(@.Type=='AWS::SSM::Parameter')]")
         assert len(matches) == 1
-        assert matches[0]["Properties"]["Name"] == "/cdktn-bench-toy/greeting"
+        assert matches[0]["Properties"]["Name"] == "/greeter/greeting"
 
     def test_filter_expression_no_match_returns_empty(self, cfn_good):
         assert resolve(cfn_good, "$.Resources[?(@.Type=='AWS::Lambda::Function')]") == []
@@ -131,8 +131,8 @@ class TestApplyOp:
         assert apply_op("contains", "ec2.amazonaws.com", ['{"Service":"ec2.amazonaws.com"}']) is True
 
     def test_regex(self):
-        assert apply_op("regex", r"^/cdktn-bench-toy/", ["/cdktn-bench-toy/greeting"]) is True
-        assert apply_op("regex", r"^/other/", ["/cdktn-bench-toy/greeting"]) is False
+        assert apply_op("regex", r"^/greeter/", ["/greeter/greeting"]) is True
+        assert apply_op("regex", r"^/other/", ["/greeter/greeting"]) is False
         assert apply_op("regex", r"^/x/", []) is False
 
     def test_unknown_op_raises(self):
@@ -142,7 +142,7 @@ class TestApplyOp:
 
 class TestCheckAndCheckAssert:
     def test_check_returns_result_without_raising_on_failure(self, cfn_bad):
-        result = check(cfn_bad, "param-name", "$.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Name", "eq", "/cdktn-bench-toy/greeting")
+        result = check(cfn_bad, "param-name", "$.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Name", "eq", "/greeter/greeting")
         assert isinstance(result, AssertResult)
         assert result.passed is False
         assert result.actual == []
@@ -150,10 +150,10 @@ class TestCheckAndCheckAssert:
 
     def test_check_assert_raises_structural_assert_error_on_failure(self, cfn_bad):
         with pytest.raises(StructuralAssertError, match="param-name"):
-            check_assert(cfn_bad, "param-name", "$.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Name", "eq", "/cdktn-bench-toy/greeting")
+            check_assert(cfn_bad, "param-name", "$.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Name", "eq", "/greeter/greeting")
 
     def test_check_assert_passes_silently_on_good_fixture(self, cfn_good):
-        result = check_assert(cfn_good, "param-name", "$.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Name", "eq", "/cdktn-bench-toy/greeting")
+        result = check_assert(cfn_good, "param-name", "$.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Name", "eq", "/greeter/greeting")
         assert result.passed is True
 
 

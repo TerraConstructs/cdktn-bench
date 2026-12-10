@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "apigw-openapi", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "apigw-openapi",
   providerConfig: {
     region: "us-east-1",

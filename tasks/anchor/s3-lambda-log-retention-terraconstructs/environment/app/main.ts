@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "s3-lambda-log-retention", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "s3-lambda-log-retention",
   providerConfig: {
     region: "us-east-1",

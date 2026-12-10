@@ -69,7 +69,7 @@ def _sha256(data: bytes) -> str:
 
 
 def _get(url: str, *, accept: str | None = None, auth: bool = False) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "cdktn-bench-vendor"})
+    req = urllib.request.Request(url, headers={"User-Agent": "module-vendor"})
     if accept:
         req.add_header("Accept", accept)
     # Unauthenticated api.github.com allows 60 requests an hour per IP, which

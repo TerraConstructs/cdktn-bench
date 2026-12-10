@@ -132,7 +132,7 @@ arms:
       catches live on — the rest API, the routes, the deployment with its
       dependency edge and its `triggers` hash, the stage — stays raw HCL here.
       `terraform-aws-modules/lambda/aws` 8.13.4 authors each route's function,
-      its execution role (`role_path = "/cdktn-bench-task/"`, which the
+      its execution role (`role_path = "/application/"`, which the
       standing constraint requires and the module exposes at variables.tf:507),
       its log group and its API-Gateway invoke permission from one call, which
       is the only place composition replaces hand-wiring in this scenario.
@@ -172,8 +172,8 @@ instruction:
 
     Environment constraint: any IAM role your solution creates (for
     example, a Lambda function's execution role) must be created under
-    the path `/cdktn-bench-task/` (e.g. `path = "/cdktn-bench-task/"` on a
-    Terraform `aws_iam_role`, or `path: "/cdktn-bench-task/"` on a CDK/
+    the path `/application/` (e.g. `path = "/application/"` on a
+    Terraform `aws_iam_role`, or `path: "/application/"` on a CDK/
     terraconstructs `iam.Role`) -- this account's deploy credentials only
     permit creating and passing roles under that path.
 
@@ -513,7 +513,7 @@ verifier:
     # gives BOTH arms identical deploy authority, so a deploy failure means
     # the same thing in both. Safety is the disposable account + the
     # region-restriction and role-protection SCPs (both verified present
-    # 2026-08-13) + reset, not narrow IAM. The path-/cdktn-bench-task/
+    # 2026-08-13) + reset, not narrow IAM. The /application/ path
     # pinning the reference solutions carry is now moot (admin needs no
     # path scope) but harmless, so it is left in place.
     #

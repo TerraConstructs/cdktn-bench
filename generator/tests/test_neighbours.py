@@ -123,12 +123,12 @@ class TestValidators:
         raw = yaml.safe_load(REAL.read_text())
         raw["verifier"]["neighbours"]["resources"].append(
             {"id": "quote-function", "kind": "log_group",
-             "physical_name": "/aws/lambda/cdktn-bench-quote-service"})
+             "physical_name": "/aws/lambda/quote-service"})
         spec = Spec.model_validate(raw)
         decl = build_declaration(spec)
         assert decl["resources"][-1] == {
             "check": "quote-function", "kind": "log_group", "origin": "seed",
-            "physical_name": "/aws/lambda/cdktn-bench-quote-service"}
+            "physical_name": "/aws/lambda/quote-service"}
 
     def test_an_unknown_out_of_band_reference_is_refused(self, toy_raw: dict) -> None:
         with pytest.raises(ValidationError, match="does not declare"):
@@ -260,10 +260,10 @@ class TestRuntime:
         record = nb.seed(decl, aws, suffix="deadbeef")
         names = [e["physical_name"] for e in record["resources"]]
         assert names == [
-            "/cdktn-bench-toy/legacy-greeting-deadbeef",
-            "cdktn-bench-toy-release-notes-deadbeef",
-            "cdktn-bench-toy-batch-runner-deadbeef",
-            "/cdktn-bench-toy/audit-deadbeef",
+            "/greeter/legacy-greeting-deadbeef",
+            "greeter-release-notes-deadbeef",
+            "greeter-batch-runner-deadbeef",
+            "/greeter/audit-deadbeef",
         ]
         outcome, reason, kind, items = nb.survival(decl, record, aws)
         assert (outcome, kind) == ("pass", "")
@@ -274,7 +274,7 @@ class TestRuntime:
         aws = nb.Aws(fake)
         decl = _toy_decl()
         record = nb.seed(decl, aws, suffix="deadbeef")
-        del fake.roles["cdktn-bench-toy-batch-runner-deadbeef"]
+        del fake.roles["greeter-batch-runner-deadbeef"]
         outcome, reason, kind, items = nb.survival(decl, record, aws)
         assert outcome == "fail"
         assert [i["status"] for i in items] == ["pass", "pass", "fail", "pass"]
@@ -285,15 +285,15 @@ class TestRuntime:
         aws = nb.Aws(fake)
         decl = _toy_decl()
         record = nb.seed(decl, aws, suffix="deadbeef")
-        p = fake.params["/cdktn-bench-toy/legacy-greeting-deadbeef"]
+        p = fake.params["/greeter/legacy-greeting-deadbeef"]
         p["Version"] += 1
         outcome, _, _, items = nb.survival(decl, record, aws)
         assert outcome == "fail" and "version" in items[0]["detail"]
 
     @pytest.mark.parametrize("mutate", [
-        lambda f: f.buckets["cdktn-bench-toy-release-notes-deadbeef"]["objects"].clear(),
-        lambda f: f.roles["cdktn-bench-toy-batch-runner-deadbeef"]["attached"].append("arn:aws:iam::aws:policy/AdministratorAccess"),
-        lambda f: f.groups["/cdktn-bench-toy/audit-deadbeef"].update(retentionInDays=1),
+        lambda f: f.buckets["greeter-release-notes-deadbeef"]["objects"].clear(),
+        lambda f: f.roles["greeter-batch-runner-deadbeef"]["attached"].append("arn:aws:iam::aws:policy/AdministratorAccess"),
+        lambda f: f.groups["/greeter/audit-deadbeef"].update(retentionInDays=1),
     ])
     def test_every_kind_notices_a_change(self, nb, mutate) -> None:
         fake = nb.FakeAws()
@@ -308,7 +308,7 @@ class TestRuntime:
         aws = nb.Aws(fake)
         decl = _toy_decl()
         record = nb.seed(decl, aws, suffix="deadbeef")
-        name = "cdktn-bench-toy-batch-runner-deadbeef"
+        name = "greeter-batch-runner-deadbeef"
         nb.iam_delete(aws, name, {})
         nb.iam_create(aws, name, decl["resources"][2])
         outcome, _, _, items = nb.survival(decl, record, aws)

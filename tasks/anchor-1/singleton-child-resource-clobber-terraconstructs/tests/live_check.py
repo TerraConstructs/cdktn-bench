@@ -108,7 +108,7 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
-BUCKET = "cdktn-bench-reports-archive"
+BUCKET = "harbrook-reports-archive"
 
 LOGS_PREFIX = "logs/"
 LOGS_EXPIRATION_DAYS = 30

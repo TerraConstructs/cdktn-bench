@@ -27,11 +27,11 @@ ASSERTS = [
     # $.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Name
     ('parameter-name-correct',
      '.Resources | .[] | select(.Type=="AWS::SSM::Parameter") | .Properties.Name',
-     'eq', '/cdktn-bench-toy/greeting'),
+     'eq', '/greeter/greeting'),
     # $.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Value
     ('parameter-value-correct',
      '.Resources | .[] | select(.Type=="AWS::SSM::Parameter") | .Properties.Value',
-     'eq', 'hello-from-cdktn-bench'),
+     'eq', 'hello-from-greeter'),
     # $.Resources[?(@.Type=='AWS::IAM::Role')].Properties.AssumeRolePolicyDocument.Statement[*].Principal.Service
     ('role-trust-is-ec2-only',
      '.Resources | .[] | select(.Type=="AWS::IAM::Role") | .Properties.AssumeRolePolicyDocument.Statement | .[] | .Principal.Service',

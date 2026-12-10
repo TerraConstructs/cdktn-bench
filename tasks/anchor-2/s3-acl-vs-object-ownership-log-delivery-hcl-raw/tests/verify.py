@@ -54,7 +54,7 @@ CONFIG = {'spec_id': 's3-acl-vs-object-ownership-log-delivery',
                                 'resources': [{'check': 'access-logs-archive-bucket',
                                                'kind': 's3_bucket',
                                                'origin': 'out_of_band',
-                                               'name_prefix': 'application-storage-access-logs-archive',
+                                               'name_prefix': 'harbrook-application-storage-access-logs-archive',
                                                'marker_key': 'README.txt',
                                                'marker_body': 'Access logs older '
                                                               'than 90 days. Owned '

@@ -2,7 +2,7 @@ module "reports" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket        = "cdktn-bench-reports-archive"
+  bucket        = "harbrook-reports-archive"
   force_destroy = true
 
   tags = {

@@ -27,11 +27,11 @@ ASSERTS = [
     # $.planned_values.root_module.resources[?(@.type=='aws_ssm_parameter')].values.name
     ('parameter-name-correct',
      '.planned_values.root_module.resources | .[] | select(.type=="aws_ssm_parameter") | .values.name',
-     'eq', '/cdktn-bench-toy/greeting'),
+     'eq', '/greeter/greeting'),
     # $.planned_values.root_module.resources[?(@.type=='aws_ssm_parameter')].values.value
     ('parameter-value-correct',
      '.planned_values.root_module.resources | .[] | select(.type=="aws_ssm_parameter") | .values.value',
-     'eq', 'hello-from-cdktn-bench'),
+     'eq', 'hello-from-greeter'),
     # $.planned_values.root_module.resources[?(@.type=='aws_iam_role')].values.assume_role_policy|fromjson.Statement[*].Principal.Service
     ('role-trust-is-ec2-only',
      '.planned_values.root_module.resources | .[] | select(.type=="aws_iam_role") | .values.assume_role_policy | fromjson | .Statement | .[] | .Principal.Service',

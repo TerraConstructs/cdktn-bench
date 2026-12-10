@@ -5,7 +5,7 @@
       "kind": "s3_bucket",
       "marker_body": "Replica of the reports archive. Owned by the analytics team; do not delete.",
       "marker_key": "README.txt",
-      "name_prefix": "reports-archive-replica",
+      "name_prefix": "harbrook-reports-archive-replica",
       "origin": "out_of_band"
     },
     {

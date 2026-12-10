@@ -190,8 +190,8 @@ SINGLETON = {
 # --- s3-acl-vs-object-ownership-log-delivery --------------------------------
 
 S3_ACCOUNT = "111122223333"
-S3_DEST = "cdktn-bench-application-storage-access-logs"
-S3_SOURCE_ARN = "arn:aws:s3:::cdktn-bench-application-storage-app-data"
+S3_DEST = "harbrook-application-storage-access-logs"
+S3_SOURCE_ARN = "arn:aws:s3:::harbrook-application-storage-app-data"
 S3_GRANT = {
     "Sid": "S3ServerAccessLogsPolicy",
     "Effect": "Allow",

@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "toy-ssm-parameter", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "toy-ssm-parameter",
   providerConfig: {
     region: "us-east-1",

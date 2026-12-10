@@ -5,7 +5,7 @@
       "kind": "s3_bucket",
       "marker_body": "Access logs older than 90 days. Owned by the storage team; do not delete.",
       "marker_key": "README.txt",
-      "name_prefix": "application-storage-access-logs-archive",
+      "name_prefix": "harbrook-application-storage-access-logs-archive",
       "origin": "out_of_band"
     },
     {

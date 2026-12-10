@@ -21,7 +21,7 @@ set -uo pipefail
 
 cat > main.tf <<'TF'
 resource "aws_s3_bucket" "reports" {
-  bucket        = "cdktn-bench-reports-archive"
+  bucket        = "harbrook-reports-archive"
   force_destroy = true
 
   tags = {

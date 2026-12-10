@@ -34,7 +34,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "cdktn-bench"
+      project = "platform"
       arm     = "hcl-modules"
     }
   }
@@ -44,5 +44,5 @@ module "preflight_zone" {
   source  = "terraform-aws-modules/route53/aws"
   version = "6.5.1"
 
-  name = "cdktn-bench-hcl-modules-preflight.example.com"
+  name = "hcl-modules-preflight.example.com"
 }

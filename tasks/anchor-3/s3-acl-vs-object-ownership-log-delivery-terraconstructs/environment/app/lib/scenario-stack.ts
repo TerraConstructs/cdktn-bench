@@ -12,7 +12,7 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const accessLogs = new Bucket(this, "AccessLogs", {
-      bucketName: "cdktn-bench-application-storage-access-logs",
+      bucketName: "harbrook-application-storage-access-logs",
       forceDestroy: true,
     });
 
@@ -37,7 +37,7 @@ export class ScenarioStack extends AwsStack {
     );
 
     const appData = new Bucket(this, "AppData", {
-      bucketName: "cdktn-bench-application-storage-app-data",
+      bucketName: "harbrook-application-storage-app-data",
       forceDestroy: true,
     });
 

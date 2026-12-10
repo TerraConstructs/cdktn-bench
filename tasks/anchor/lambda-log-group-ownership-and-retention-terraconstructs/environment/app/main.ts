@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "event-processor", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "event-processor",
   providerConfig: {
     region: "us-east-1",

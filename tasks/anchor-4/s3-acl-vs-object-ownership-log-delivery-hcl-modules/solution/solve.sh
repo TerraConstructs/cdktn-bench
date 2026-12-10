@@ -59,7 +59,7 @@ module "app_data" {
 
   depends_on = [module.access_logs]
 
-  bucket        = "cdktn-bench-application-storage-app-data"
+  bucket        = "harbrook-application-storage-app-data"
   force_destroy = true
 
   attach_public_policy = false
@@ -85,7 +85,7 @@ module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket        = "cdktn-bench-application-storage-access-logs"
+  bucket        = "harbrook-application-storage-access-logs"
   force_destroy = true
 
   attach_public_policy = false
@@ -115,7 +115,7 @@ module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket        = "cdktn-bench-application-storage-access-logs"
+  bucket        = "harbrook-application-storage-access-logs"
   force_destroy = true
 
   attach_public_policy = false
@@ -124,7 +124,7 @@ module "access_logs" {
   object_ownership         = "BucketOwnerEnforced"
 
   attach_access_log_delivery_policy         = true
-  access_log_delivery_policy_source_buckets = ["arn:aws:s3:::cdktn-bench-application-storage-app-data"]
+  access_log_delivery_policy_source_buckets = ["arn:aws:s3:::harbrook-application-storage-app-data"]
 
   tags = {
     Name = "application-storage-access-logs"

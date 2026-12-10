@@ -31,13 +31,13 @@ export class ScenarioStack extends cdk.Stack {
     super(scope, id, props);
 
     const accessLogs = new s3.Bucket(this, "AccessLogs", {
-      bucketName: "cdktn-bench-application-storage-access-logs",
+      bucketName: "harbrook-application-storage-access-logs",
       objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_PREFERRED,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
     new s3.Bucket(this, "AppData", {
-      bucketName: "cdktn-bench-application-storage-app-data",
+      bucketName: "harbrook-application-storage-app-data",
       serverAccessLogsBucket: accessLogs,
       serverAccessLogsPrefix: "app-data/",
       removalPolicy: cdk.RemovalPolicy.DESTROY,

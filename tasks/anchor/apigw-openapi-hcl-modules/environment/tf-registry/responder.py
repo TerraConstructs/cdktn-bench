@@ -43,7 +43,7 @@ NAMESPACE = "terraform-aws-modules"
 MIRROR_ROOT = Path("/opt/terraform-plugin-mirror")
 SYSTEM = "aws"
 PROTOCOL_VERSION = "2025-06-18"
-SERVER_NAME = "cdktn-bench-registry-index"
+SERVER_NAME = "registry-index"
 
 # The nine tools of terraform-mcp-server v1.3.0's `registry` toolset, names and
 # required inputs copied from docs/design/registry-index-tool.md §1. The names and

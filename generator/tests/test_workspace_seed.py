@@ -979,7 +979,7 @@ class TestBrownfieldPromptSurface:
         spec = self._brownfield_spec_whose_id_names_a_mechanism()
         pre_fix_stamping = (
             f'new ScenarioStack(app, "{spec.id}", {{\n'
-            f'  environmentName: "cdktn-bench",\n'
+            f'  environmentName: "platform",\n'
             f'  gridUUID: "{spec.id}",\n'
             f" * Generated entrypoint -- generator/gen.py, from "
             f"specs/{spec.id}.yaml."

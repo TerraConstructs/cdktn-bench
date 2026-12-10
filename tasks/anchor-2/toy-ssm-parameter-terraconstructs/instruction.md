@@ -1,5 +1,5 @@
-Create a new SSM parameter of type String named `/cdktn-bench-toy/greeting`
-with the value `hello-from-cdktn-bench`.
+Create a new SSM parameter of type String named `/greeter/greeting`
+with the value `hello-from-greeter`.
 
 Create a new IAM role that a service can assume to read this parameter.
 Trust only the EC2 service principal (`ec2.amazonaws.com`). Grant the

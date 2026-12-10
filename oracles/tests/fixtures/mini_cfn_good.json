@@ -5,8 +5,8 @@
       "Type": "AWS::SSM::Parameter",
       "Properties": {
         "Type": "String",
-        "Name": "/cdktn-bench-toy/greeting",
-        "Value": "hello-from-cdktn-bench"
+        "Name": "/greeter/greeting",
+        "Value": "hello-from-greeter"
       }
     },
     "ReadOnlyRole": {
@@ -31,7 +31,7 @@
                 {
                   "Effect": "Allow",
                   "Action": ["ssm:GetParameter", "ssm:GetParameters"],
-                  "Resource": "arn:aws:ssm:us-east-1:123456789012:parameter/cdktn-bench-toy/greeting"
+                  "Resource": "arn:aws:ssm:us-east-1:123456789012:parameter/greeter/greeting"
                 }
               ]
             }

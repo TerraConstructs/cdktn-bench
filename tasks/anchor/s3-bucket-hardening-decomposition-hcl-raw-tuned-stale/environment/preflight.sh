@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# preflight.sh — runs INSIDE the cdktn-bench/hcl-raw container.
+# preflight.sh — runs INSIDE the hcl-raw arm image.
 #
 # Proves the arm's toolchain works fully offline: terraform CLI + the
 # pre-warmed hashicorp/aws provider filesystem mirror are enough to
@@ -15,7 +15,7 @@ set -euo pipefail
 FIXTURES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/fixtures" && pwd)"
 
 echo "###############################################"
-echo "# cdktn-bench / hcl-raw preflight"
+echo "# hcl-raw preflight"
 echo "###############################################"
 
 echo

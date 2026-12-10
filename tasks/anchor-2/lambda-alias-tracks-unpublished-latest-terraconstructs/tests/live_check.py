@@ -99,7 +99,7 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
-FUNCTION_NAME = "cdktn-bench-quote-service"
+FUNCTION_NAME = "quote-service"
 ENV_KEY = "QUOTE_CURRENCY"
 REQUIRED_VALUE = "USD"
 

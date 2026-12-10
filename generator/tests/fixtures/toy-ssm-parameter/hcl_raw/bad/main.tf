@@ -9,14 +9,14 @@
 # DISCRIMINATE (fail on this) rather than being permanently vacuous -- not
 # just that they pass on the good fixture.
 resource "aws_ssm_parameter" "greeting" {
-  name  = "/cdktn-bench-toy/greeting"
+  name  = "/greeter/greeting"
   type  = "String"
-  value = "hello-from-cdktn-bench"
+  value = "hello-from-greeter"
   tier  = "Advanced"
 }
 
 resource "aws_iam_role" "reader" {
-  name = "cdktn-bench-toy-ssm-reader"
+  name = "greeter-ssm-reader"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

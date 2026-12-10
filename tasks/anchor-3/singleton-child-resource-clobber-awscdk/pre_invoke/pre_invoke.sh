@@ -188,7 +188,7 @@ if ! aws s3api list-buckets --output json > /logs/pre_invoke/seed-01.json 2>/log
   fail seed_unverifiable "aws call for [the-bucket-is-live] failed: $(head -c 400 /logs/pre_invoke/seed-01.err)" 3
 fi
 rc=0
-python3 /pre_invoke/ops.py --one the-bucket-is-live '.Buckets | .[] | select(.Name=="cdktn-bench-reports-archive") | .Name' eq '"cdktn-bench-reports-archive"' /logs/pre_invoke/seed-01.json || rc=$?
+python3 /pre_invoke/ops.py --one the-bucket-is-live '.Buckets | .[] | select(.Name=="harbrook-reports-archive") | .Name' eq '"harbrook-reports-archive"' /logs/pre_invoke/seed-01.json || rc=$?
 if [ "$rc" -eq 0 ]; then
   :
 elif [ "$rc" -eq 1 ]; then
@@ -218,7 +218,7 @@ fi
 #   `expire-raw-logs-v2` left behind by an incomplete reset would
 #   satisfy a proof written to exclude it. `eq` is `($v|length) == 1 and
 #   ($v[0] == $e)` — exactly one rule, and it is this one.
-if ! aws s3api get-bucket-lifecycle-configuration --bucket cdktn-bench-reports-archive --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
+if ! aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
   fail seed_unverifiable "aws call for [the-live-document-holds-exactly-the-other-teams-rule] failed: $(head -c 400 /logs/pre_invoke/seed-02.err)" 3
 fi
 rc=0
@@ -242,7 +242,7 @@ fi
 #   `.Expiration.Days` then reads one field of each iterated rule, so
 #   the path resolves to zero nodes — not one null — when no rule
 #   carries an expiration.
-if ! aws s3api get-bucket-lifecycle-configuration --bucket cdktn-bench-reports-archive --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
+if ! aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
   fail seed_unverifiable "aws call for [the-live-rule-really-expires-logs-after-thirty-days] failed: $(head -c 400 /logs/pre_invoke/seed-03.err)" 3
 fi
 rc=0

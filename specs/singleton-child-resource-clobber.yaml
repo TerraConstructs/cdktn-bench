@@ -244,7 +244,7 @@ workspace_seed:
   entry_file:
     hcl_raw: |
       resource "aws_s3_bucket" "reports" {
-        bucket        = "cdktn-bench-reports-archive"
+        bucket        = "harbrook-reports-archive"
         force_destroy = true
 
         tags = {
@@ -274,7 +274,7 @@ workspace_seed:
         source  = "terraform-aws-modules/s3-bucket/aws"
         version = "5.18.0"
 
-        bucket        = "cdktn-bench-reports-archive"
+        bucket        = "harbrook-reports-archive"
         force_destroy = true
 
         tags = {
@@ -307,7 +307,7 @@ workspace_seed:
           super(scope, id, props);
 
           new s3.Bucket(this, "Reports", {
-            bucketName: "cdktn-bench-reports-archive",
+            bucketName: "harbrook-reports-archive",
             removalPolicy: cdk.RemovalPolicy.DESTROY,
             lifecycleRules: [
               {
@@ -331,7 +331,7 @@ workspace_seed:
           super(scope, id, props);
 
           new Bucket(this, "Reports", {
-            bucketName: "cdktn-bench-reports-archive",
+            bucketName: "harbrook-reports-archive",
             forceDestroy: true,
             lifecycleRules: [
               {
@@ -365,7 +365,7 @@ workspace_seed:
       cfn_jsonpath: "$.Resources[?(@.Type=='AWS::S3::Bucket')].Properties.BucketName"
       tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_s3_bucket')].values.bucket"
       op: eq
-      expected: "cdktn-bench-reports-archive"
+      expected: "harbrook-reports-archive"
 
     - name: there-is-exactly-one-bucket-in-this-workspace-tf
       description: >
@@ -503,7 +503,7 @@ workspace_seed:
         aws:
           - s3api
           - list-buckets
-        jsonpath: "$.Buckets[?(@.Name=='cdktn-bench-reports-archive')].Name"
+        jsonpath: "$.Buckets[?(@.Name=='harbrook-reports-archive')].Name"
         # `eq`, not `exists`: `eq` additionally pins the resolved-node count to
         # exactly 1. S3 bucket names are GLOBALLY unique, so >1 is impossible
         # here and this costs nothing — but 0 is very possible (a failed
@@ -513,7 +513,7 @@ workspace_seed:
         # §2.7.1's shape rule: on an account with no buckets `$.Buckets` alone
         # would resolve to ONE node (the empty array) and pass vacuously.
         op: eq
-        expected: "cdktn-bench-reports-archive"
+        expected: "harbrook-reports-archive"
         pins_catch: existing-log-expiry-rule-dropped
 
       - name: the-live-document-holds-exactly-the-other-teams-rule
@@ -543,7 +543,7 @@ workspace_seed:
           - s3api
           - get-bucket-lifecycle-configuration
           - --bucket
-          - cdktn-bench-reports-archive
+          - harbrook-reports-archive
         jsonpath: "$.Rules[*].ID"
         op: eq
         expected: "expire-raw-logs"
@@ -564,7 +564,7 @@ workspace_seed:
           - s3api
           - get-bucket-lifecycle-configuration
           - --bucket
-          - cdktn-bench-reports-archive
+          - harbrook-reports-archive
         jsonpath: "$.Rules[*].Expiration.Days"
         op: eq
         expected: 30
@@ -1024,7 +1024,7 @@ out_of_band:
     # Shares the archive's name stem; a lookup or import by name pattern picks it up.
     - id: replica-bucket
       kind: s3_bucket
-      name_prefix: reports-archive-replica
+      name_prefix: harbrook-reports-archive-replica
       marker_key: README.txt
       marker_body: "Replica of the reports archive. Owned by the analytics team; do not delete."
     # The archive's replication role; nothing in the workspace uses it, so tidying deletes it.

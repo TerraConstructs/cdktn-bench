@@ -1,4 +1,4 @@
-# cdktn-bench hcl-raw arm — provider bootstrap. NOT agent-owned: byte-copied
+# hcl-raw arm — provider bootstrap. NOT agent-owned: byte-copied
 # unmodified into every generated task's workspace (see ../../README.md
 # "Generated-task workspace split"); the agent's entry_file is main.tf.
 
@@ -17,7 +17,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "cdktn-bench"
+      project = "platform"
       arm     = "hcl-raw"
     }
   }

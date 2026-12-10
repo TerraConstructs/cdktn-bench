@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "orders-table", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "orders-table",
   providerConfig: {
     region: "us-east-1",

@@ -7,7 +7,7 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     new Bucket(this, "Reports", {
-      bucketName: "cdktn-bench-reports-archive",
+      bucketName: "harbrook-reports-archive",
       forceDestroy: true,
       lifecycleRules: [
         {

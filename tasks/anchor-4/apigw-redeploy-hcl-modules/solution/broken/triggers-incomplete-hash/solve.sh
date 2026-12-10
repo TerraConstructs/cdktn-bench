@@ -74,7 +74,7 @@ module "hello" {
   runtime       = "nodejs20.x"
   # This account's deploy credentials only permit creating and passing roles
   # under this path; the module builds the execution role itself.
-  role_path = "/cdktn-bench-task/"
+  role_path = "/application/"
 
   create_package         = false
   local_existing_package = "${path.module}/lambda/hello.zip"
@@ -98,7 +98,7 @@ module "version" {
   function_name = "apigw-redeploy-version"
   handler       = "index.handler"
   runtime       = "nodejs20.x"
-  role_path     = "/cdktn-bench-task/"
+  role_path     = "/application/"
 
   create_package         = false
   local_existing_package = "${path.module}/lambda/version.zip"
@@ -216,7 +216,7 @@ module "hello" {
   runtime       = "nodejs20.x"
   # This account's deploy credentials only permit creating and passing roles
   # under this path; the module builds the execution role itself.
-  role_path = "/cdktn-bench-task/"
+  role_path = "/application/"
 
   create_package         = false
   local_existing_package = "${path.module}/lambda/hello.zip"
@@ -240,7 +240,7 @@ module "version" {
   function_name = "apigw-redeploy-version"
   handler       = "index.handler"
   runtime       = "nodejs20.x"
-  role_path     = "/cdktn-bench-task/"
+  role_path     = "/application/"
 
   create_package         = false
   local_existing_package = "${path.module}/lambda/version.zip"

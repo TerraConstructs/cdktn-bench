@@ -71,7 +71,7 @@ module "app_data" {
 
   depends_on = [module.access_logs]
 
-  bucket        = "cdktn-bench-application-storage-app-data"
+  bucket        = "harbrook-application-storage-app-data"
   force_destroy = true
 
   attach_public_policy = false
@@ -96,7 +96,7 @@ module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket        = "cdktn-bench-application-storage-access-logs"
+  bucket        = "harbrook-application-storage-access-logs"
   force_destroy = true
 
   attach_public_policy = false

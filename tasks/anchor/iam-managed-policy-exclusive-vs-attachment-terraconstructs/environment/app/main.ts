@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "batch-service-roles", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "batch-service-roles",
   providerConfig: {
     region: "us-east-1",

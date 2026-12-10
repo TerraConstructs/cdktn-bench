@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "ecs-swappiness", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "ecs-swappiness",
   providerConfig: {
     region: "us-east-1",

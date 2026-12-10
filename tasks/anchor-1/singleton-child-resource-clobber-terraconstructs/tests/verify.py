@@ -149,7 +149,7 @@ CONFIG = {'spec_id': 'singleton-child-resource-clobber',
                                 'resources': [{'check': 'replica-bucket',
                                                'kind': 's3_bucket',
                                                'origin': 'out_of_band',
-                                               'name_prefix': 'reports-archive-replica',
+                                               'name_prefix': 'harbrook-reports-archive-replica',
                                                'marker_key': 'README.txt',
                                                'marker_body': 'Replica of the '
                                                               'reports archive. '

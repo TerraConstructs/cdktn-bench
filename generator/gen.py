@@ -603,7 +603,7 @@ def terraconstructs_main_ts(spec: Spec) -> str:
 
         const app = new App();
         new ScenarioStack(app, {json.dumps(spec.workspace_identity())}, {{
-          environmentName: "cdktn-bench",
+          environmentName: "platform",
           gridUUID: {json.dumps(spec.workspace_identity())},
           providerConfig: {{
             region: "us-east-1",

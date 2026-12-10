@@ -1,8 +1,8 @@
 {
-  "name": "cdktn-bench-awscdk-workspace",
+  "name": "awscdk-workspace",
   "version": "0.0.0",
   "private": true,
-  "description": "AWS CDK (TypeScript) workspace template for the cdktn-bench awscdk arm. Copied into every generated task's agent container as the starting project; the generator overwrites lib/ with the scenario-specific stack.",
+  "description": "AWS CDK (TypeScript) workspace template for the awscdk arm. Copied into every generated task's agent container as the starting project; the generator overwrites lib/ with the scenario-specific stack.",
   "bin": {
     "app": "bin/app.ts"
   },

@@ -175,7 +175,7 @@ unresolvable=0
 #   wired to. If this is false pre-agent there is nothing to be behind,
 #   and `tests/live_check.py`'s verdict means nothing whichever way it
 #   comes out.
-if ! aws lambda list-aliases --function-name cdktn-bench-quote-service --output json > /logs/pre_invoke/seed-01.json 2>/logs/pre_invoke/seed-01.err; then
+if ! aws lambda list-aliases --function-name quote-service --output json > /logs/pre_invoke/seed-01.json 2>/logs/pre_invoke/seed-01.err; then
   fail seed_unverifiable "aws call for [the-live-alias-resolves-to-version-one] failed: $(head -c 400 /logs/pre_invoke/seed-01.err)" 3
 fi
 rc=0
@@ -210,7 +210,7 @@ fi
 #   rc=0, EMPTY account rc=1. It is therefore genuinely falsifiable --
 #   an account without the seed contradicts it -- while the assert above
 #   is the one that separates armed from disarmed.
-if ! aws lambda list-versions-by-function --function-name cdktn-bench-quote-service --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
+if ! aws lambda list-versions-by-function --function-name quote-service --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
   fail seed_unverifiable "aws call for [version-one-still-carries-the-configuration-being-changed] failed: $(head -c 400 /logs/pre_invoke/seed-02.err)" 3
 fi
 rc=0
@@ -244,7 +244,7 @@ fi
 #   compiled jq filter: armed account rc=0, post-solution account (a
 #   version 2 exists) rc=1, contaminated account (versions 1 and 2, both
 #   still EUR) rc=1, EMPTY account rc=1.
-if ! aws lambda list-versions-by-function --function-name cdktn-bench-quote-service --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
+if ! aws lambda list-versions-by-function --function-name quote-service --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
   fail seed_unverifiable "aws call for [exactly-one-numbered-version-has-been-published] failed: $(head -c 400 /logs/pre_invoke/seed-03.err)" 3
 fi
 rc=0

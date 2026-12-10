@@ -32,7 +32,7 @@ module "quote_service_packages" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket_prefix = "cdktn-bench-quote-service-"
+  bucket_prefix = "quote-service-"
   force_destroy = true
 }
 
@@ -49,7 +49,7 @@ module "quote_service" {
   source  = "terraform-aws-modules/lambda/aws"
   version = "8.13.4"
 
-  function_name = "cdktn-bench-quote-service"
+  function_name = "quote-service"
   handler       = "index.handler"
   runtime       = "nodejs22.x"
 

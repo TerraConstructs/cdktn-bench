@@ -73,7 +73,7 @@ export class ScenarioStack extends AwsStack {
     // Explicit, path-scoped execution role (Amendment 16's flagged gap):
     // QADeployApplicationRole's IamRoleLifecycleScoped/IamPassRoleScoped
     // statements only permit iam:CreateRole/PassRole under
-    // arn:aws:iam::<account>:role/cdktn-bench-task/* -- letting
+    // arn:aws:iam::<account>:role/application/* -- letting
     // LambdaFunction's default L2 behavior auto-create an unnamed role at
     // IAM's default path (`/`) would AccessDeny under that role. Shared by
     // both functions, matching the other arms' single `lambda_exec` role.
@@ -83,7 +83,7 @@ export class ScenarioStack extends AwsStack {
     // NOT aws-cdk-lib's single-arg (name) shape -- verified against
     // terraconstructs@0.2.13's own managed-policy.d.ts.
     const execRole = new iam.Role(this, "LambdaExecRole", {
-      path: "/cdktn-bench-task/",
+      path: "/application/",
       assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),
       managedPolicies: [
         iam.ManagedPolicy.fromAwsManagedPolicyName(
@@ -143,7 +143,7 @@ export class ScenarioStack extends AwsStack {
     // Explicit, path-scoped execution role (Amendment 16's flagged gap):
     // QADeployApplicationRole's IamRoleLifecycleScoped/IamPassRoleScoped
     // statements only permit iam:CreateRole/PassRole under
-    // arn:aws:iam::<account>:role/cdktn-bench-task/* -- letting
+    // arn:aws:iam::<account>:role/application/* -- letting
     // LambdaFunction's default L2 behavior auto-create an unnamed role at
     // IAM's default path (`/`) would AccessDeny under that role. Shared by
     // both functions, matching the other arms' single `lambda_exec` role.
@@ -153,7 +153,7 @@ export class ScenarioStack extends AwsStack {
     // NOT aws-cdk-lib's single-arg (name) shape -- verified against
     // terraconstructs@0.2.13's own managed-policy.d.ts.
     const execRole = new iam.Role(this, "LambdaExecRole", {
-      path: "/cdktn-bench-task/",
+      path: "/application/",
       assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),
       managedPolicies: [
         iam.ManagedPolicy.fromAwsManagedPolicyName(

@@ -19,8 +19,8 @@ independently re-checked afterward.
 
 Environment constraint: any IAM role your solution creates (for
 example, a Lambda function's execution role) must be created under
-the path `/cdktn-bench-task/` (e.g. `path = "/cdktn-bench-task/"` on a
-Terraform `aws_iam_role`, or `path: "/cdktn-bench-task/"` on a CDK/
+the path `/application/` (e.g. `path = "/application/"` on a
+Terraform `aws_iam_role`, or `path: "/application/"` on a CDK/
 terraconstructs `iam.Role`) -- this account's deploy credentials only
 permit creating and passing roles under that path.
 

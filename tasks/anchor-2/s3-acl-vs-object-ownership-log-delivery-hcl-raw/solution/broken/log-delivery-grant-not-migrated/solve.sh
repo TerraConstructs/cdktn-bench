@@ -61,7 +61,7 @@ PROBE_DIR="${TMPDIR:-/tmp}/s3-acl-ownership-live-only-probe.$$"
 
 BUCKETS_AND_LOGGING='
 resource "aws_s3_bucket" "app_data" {
-  bucket        = "cdktn-bench-application-storage-app-data"
+  bucket        = "harbrook-application-storage-app-data"
   force_destroy = true
 
   tags = {
@@ -70,7 +70,7 @@ resource "aws_s3_bucket" "app_data" {
 }
 
 resource "aws_s3_bucket" "access_logs" {
-  bucket        = "cdktn-bench-application-storage-access-logs"
+  bucket        = "harbrook-application-storage-access-logs"
   force_destroy = true
 
   tags = {

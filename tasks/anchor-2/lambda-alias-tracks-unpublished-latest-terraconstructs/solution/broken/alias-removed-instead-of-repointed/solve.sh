@@ -26,7 +26,7 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     new compute.LambdaFunction(this, "QuoteService", {
-      functionName: "cdktn-bench-quote-service",
+      functionName: "quote-service",
       runtime: compute.Runtime.NODEJS_22_X,
       handler: "index.handler",
       code: compute.Code.fromInline(

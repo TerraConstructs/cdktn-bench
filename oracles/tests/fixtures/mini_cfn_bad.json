@@ -6,8 +6,8 @@
       "Properties": {
         "Config": {
           "Type": "String",
-          "Name": "/cdktn-bench-toy/greeting",
-          "Value": "hello-from-cdktn-bench"
+          "Name": "/greeter/greeting",
+          "Value": "hello-from-greeter"
         }
       }
     },

@@ -28,7 +28,7 @@ set -euo pipefail
 
 cat > main.tf <<'HCL'
 resource "aws_iam_role" "quote_service" {
-  name = "cdktn-bench-quote-service-role"
+  name = "quote-service-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -46,7 +46,7 @@ resource "aws_iam_role_policy_attachment" "quote_service_logs" {
 }
 
 resource "aws_s3_bucket" "quote_service_packages" {
-  bucket_prefix = "cdktn-bench-quote-service-"
+  bucket_prefix = "quote-service-"
   force_destroy = true
 }
 
@@ -58,7 +58,7 @@ resource "aws_s3_object" "quote_service" {
 }
 
 resource "aws_lambda_function" "quote_service" {
-  function_name = "cdktn-bench-quote-service"
+  function_name = "quote-service"
   role          = aws_iam_role.quote_service.arn
   handler       = "index.handler"
   runtime       = "nodejs22.x"

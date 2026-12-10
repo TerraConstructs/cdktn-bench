@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "service-image-registry", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "service-image-registry",
   providerConfig: {
     region: "us-east-1",

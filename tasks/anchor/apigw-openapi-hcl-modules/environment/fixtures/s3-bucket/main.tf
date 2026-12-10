@@ -32,7 +32,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "cdktn-bench"
+      project = "platform"
       arm     = "hcl-modules"
     }
   }
@@ -42,5 +42,5 @@ module "preflight_bucket" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket = "cdktn-bench-hcl-modules-preflight-example"
+  bucket = "hcl-modules-preflight-example"
 }

@@ -28,7 +28,7 @@ export class ScenarioStack extends cdk.Stack {
     super(scope, id, props);
 
     new lambda.Function(this, "QuoteService", {
-      functionName: "cdktn-bench-quote-service",
+      functionName: "quote-service",
       runtime: lambda.Runtime.NODEJS_22_X,
       handler: "index.handler",
       code: lambda.Code.fromInline(

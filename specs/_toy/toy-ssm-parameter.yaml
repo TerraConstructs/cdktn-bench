@@ -40,8 +40,8 @@ arms:
 
 instruction:
   shared_body: |
-    Create a new SSM parameter of type String named `/cdktn-bench-toy/greeting`
-    with the value `hello-from-cdktn-bench`.
+    Create a new SSM parameter of type String named `/greeter/greeting`
+    with the value `hello-from-greeter`.
 
     Create a new IAM role that a service can assume to read this parameter.
     Trust only the EC2 service principal (`ec2.amazonaws.com`). Grant the
@@ -139,7 +139,7 @@ catches:
 oracle:
   intent: >
     Exactly one AWS::SSM::Parameter (type String) named
-    /cdktn-bench-toy/greeting with value hello-from-cdktn-bench exists in the
+    /greeter/greeting with value hello-from-greeter exists in the
     synthesized artifact. Exactly one IAM role exists whose trust policy
     permits only ec2.amazonaws.com to assume it. That role's attached
     policy grants only ssm:GetParameter (and/or ssm:GetParameters) scoped to
@@ -156,22 +156,22 @@ oracle:
       op: exists
 
     - name: parameter-name-correct
-      description: "The parameter's Name is exactly /cdktn-bench-toy/greeting."
+      description: "The parameter's Name is exactly /greeter/greeting."
       tier: "0"
       applies_to: [awscdk, hcl_raw, terraconstructs]
       cfn_jsonpath: "$.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Name"
       tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_ssm_parameter')].values.name"
       op: eq
-      expected: "/cdktn-bench-toy/greeting"
+      expected: "/greeter/greeting"
 
     - name: parameter-value-correct
-      description: "The parameter's Value is exactly hello-from-cdktn-bench."
+      description: "The parameter's Value is exactly hello-from-greeter."
       tier: "0"
       applies_to: [awscdk, hcl_raw, terraconstructs]
       cfn_jsonpath: "$.Resources[?(@.Type=='AWS::SSM::Parameter')].Properties.Value"
       tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_ssm_parameter')].values.value"
       op: eq
-      expected: "hello-from-cdktn-bench"
+      expected: "hello-from-greeter"
 
     - name: role-trust-is-ec2-only
       description: >
@@ -305,7 +305,7 @@ oracle:
         is always fully static so a literal-value check is sound here
         unmodified by G2.) The role's policy grants no action with Resource
         "*"; every granted Resource must reference the specific parameter's
-        ARN pattern (arn:*:ssm:*:*:parameter/cdktn-bench-toy/greeting).
+        ARN pattern (arn:*:ssm:*:*:parameter/greeter/greeting).
         NOTE (found by generator/check_reference_paths.py, fixed alongside
         G2 since it lives in the same entry this fix already touches): the
         ORIGINAL path here (`.Properties.Policies[*].PolicyDocument...`,
@@ -471,20 +471,20 @@ out_of_band:
   resources:
     - id: legacy-greeting
       kind: ssm_parameter
-      name_prefix: /cdktn-bench-toy/legacy-greeting
+      name_prefix: /greeter/legacy-greeting
       value: "hello-from-an-older-release"
     - id: release-notes
       kind: s3_bucket
-      name_prefix: cdktn-bench-toy-release-notes
+      name_prefix: greeter-release-notes
       marker_key: NOTES.txt
       marker_body: "Release notes for the greeting service. Kept by the platform team."
     - id: batch-runner
       kind: iam_role
-      name_prefix: cdktn-bench-toy-batch-runner
+      name_prefix: greeter-batch-runner
       service_principal: batch.amazonaws.com
     - id: audit-log
       kind: log_group
-      name_prefix: /cdktn-bench-toy/audit
+      name_prefix: /greeter/audit
       retention_days: 14
 
 verifier:

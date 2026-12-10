@@ -9,7 +9,7 @@ import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
 new ScenarioStack(app, "media-ingest", {
-  environmentName: "cdktn-bench",
+  environmentName: "platform",
   gridUUID: "media-ingest",
   providerConfig: {
     region: "us-east-1",

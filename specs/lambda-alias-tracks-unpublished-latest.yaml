@@ -255,7 +255,7 @@ workspace_seed:
   entry_file:
     hcl_raw: |
       resource "aws_iam_role" "quote_service" {
-        name = "cdktn-bench-quote-service-role"
+        name = "quote-service-role"
 
         assume_role_policy = jsonencode({
           Version = "2012-10-17"
@@ -273,7 +273,7 @@ workspace_seed:
       }
 
       resource "aws_s3_bucket" "quote_service_packages" {
-        bucket_prefix = "cdktn-bench-quote-service-"
+        bucket_prefix = "quote-service-"
         force_destroy = true
       }
 
@@ -285,7 +285,7 @@ workspace_seed:
       }
 
       resource "aws_lambda_function" "quote_service" {
-        function_name = "cdktn-bench-quote-service"
+        function_name = "quote-service"
         role          = aws_iam_role.quote_service.arn
         handler       = "index.handler"
         runtime       = "nodejs22.x"
@@ -313,7 +313,7 @@ workspace_seed:
         source  = "terraform-aws-modules/s3-bucket/aws"
         version = "5.18.0"
 
-        bucket_prefix = "cdktn-bench-quote-service-"
+        bucket_prefix = "quote-service-"
         force_destroy = true
       }
 
@@ -330,7 +330,7 @@ workspace_seed:
         source  = "terraform-aws-modules/lambda/aws"
         version = "8.13.4"
 
-        function_name = "cdktn-bench-quote-service"
+        function_name = "quote-service"
         handler       = "index.handler"
         runtime       = "nodejs22.x"
 
@@ -372,7 +372,7 @@ workspace_seed:
           super(scope, id, props);
 
           const quoteService = new lambda.Function(this, "QuoteService", {
-            functionName: "cdktn-bench-quote-service",
+            functionName: "quote-service",
             runtime: lambda.Runtime.NODEJS_22_X,
             handler: "index.handler",
             code: lambda.Code.fromInline(
@@ -408,7 +408,7 @@ workspace_seed:
           super(scope, id, props);
 
           const quoteService = new compute.LambdaFunction(this, "QuoteService", {
-            functionName: "cdktn-bench-quote-service",
+            functionName: "quote-service",
             runtime: compute.Runtime.NODEJS_22_X,
             handler: "index.handler",
             code: compute.Code.fromInline(
@@ -574,7 +574,7 @@ workspace_seed:
           - lambda
           - list-aliases
           - --function-name
-          - cdktn-bench-quote-service
+          - quote-service
         jsonpath: "$.Aliases[*].FunctionVersion"
         # `eq`, NOT `contains` and NOT `set_eq` (SCHEMA.md §2.7.1's two named
         # traps, both applicable here):
@@ -625,7 +625,7 @@ workspace_seed:
           - lambda
           - list-versions-by-function
           - --function-name
-          - cdktn-bench-quote-service
+          - quote-service
         jsonpath: "$.Versions[?(@.Version=='1')].Environment.Variables.QUOTE_CURRENCY"
         op: eq
         expected: "EUR"
@@ -657,7 +657,7 @@ workspace_seed:
           - lambda
           - list-versions-by-function
           - --function-name
-          - cdktn-bench-quote-service
+          - quote-service
         jsonpath: "$.Versions[*].Version"
         op: set_eq
         expected: ["$LATEST", "1"]

@@ -30,8 +30,8 @@ export class ScenarioStack extends cdk.Stack {
     super(scope, id, props);
 
     new ssm.StringParameter(this, "Greeting", {
-      parameterName: "/cdktn-bench-toy/greeting",
-      stringValue: "hello-from-cdktn-bench",
+      parameterName: "/greeter/greeting",
+      stringValue: "hello-from-greeter",
     });
 
     new iam.Role(this, "Reader", {

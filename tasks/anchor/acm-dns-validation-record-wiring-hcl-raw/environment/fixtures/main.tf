@@ -37,12 +37,12 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "cdktn-bench"
+      project = "platform"
       arm     = "hcl-raw"
     }
   }
 }
 
 resource "aws_s3_bucket" "preflight" {
-  bucket = "cdktn-bench-hcl-raw-preflight-example"
+  bucket = "hcl-raw-preflight-example"
 }
