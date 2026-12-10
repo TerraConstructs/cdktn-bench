@@ -735,6 +735,10 @@ the two units, single step) would be cheaper and is open question 2.
 
 ## 4. `rds-blue-green`
 
+**Status: dropped from Batch C.** Parked under the migration task family; the
+blueprint stays as the starting point if that family is taken up. Batch C
+authoring starts after the first battery.
+
 | field | value |
 |---|---|
 | `id` | `rds-blue-green` |
