@@ -10223,3 +10223,59 @@ CLI on their own; they are not arm images and move with the shard scenarios.
 **What promotes this.** One live trial per arm (awscdk, hcl_raw, terraconstructs,
 hcl_modules) on the rebuilt images, each emitting its row with the image's toolchain
 versions as pinned above.
+
+## Amendment 61 — prompts state the need without naming the catch, agent-readable files carry no study vocabulary, and four oracles stop denying working shapes — DRAFT
+
+**Decision.** Before the first benchmark battery, a review of every instruction,
+workspace and verifier assert as the agent sees them produced the changes below.
+No battery has run, so no row straddles them.
+
+**Agent-readable files.**
+- Workload and neighbour names carry no `cdktn-bench` marker. A fixed S3 bucket
+  name carries the fictional organisation prefix `harbrook-` (`specs/SCHEMA.md`
+  §2.8).
+- No file the agent can read carries the spec id or study vocabulary: the seed
+  receipt and neighbours record under `/logs`, the workspace skeletons, the
+  provider configuration, the arm preflight scripts and fixtures, and the
+  hcl-modules registry responder. `generator/tests/test_agent_visible_vocabulary.py`
+  enforces it over every file copied into an image.
+- The `arm` default tag is gone, so hcl-raw and hcl-modules share one
+  byte-identical `provider.tf`. The terraconstructs stack id defaults to
+  `main-stack` where a spec sets no `workspace_id`.
+
+**Oracle changes (pre-registered content).**
+
+| Spec | Before | After |
+|---|---|---|
+| `apigw-redeploy` | tier 0 required `.values.triggers.redeployment` in both steps; catch `stale-deployment-no-triggers` predicted at tier 0 on hcl-raw and hcl-modules | assert removed; the catch is predicted at `live` and graded by step 02's gating live check (`/status` serves after the agent's own deploy). `lifecycle.replace_triggered_by` leaves no trace in `terraform show -json`, so no static assert accepts every working mechanism |
+| `acm-dns-validation-record-wiring` | `aws_acm_certificate_validation` required; catch `missing-certificate-validation-resource` | accepted, not required; the catch is removed. The resource creates nothing in AWS and only makes the apply wait |
+| `s3-bucket-hardening-decomposition` | hcl-raw: a policy `Resource`, a sub-resource `bucket` or a KMS key id supplied through a `local` was denied | `oracle.hcl_traversal` resolves each `local` to the resources its definition mentions; an unreadable local is still denied. hcl-modules and terraconstructs still deny a root-level `local` |
+| `asg-launch-template-tag-propagation` | hcl-raw fixture `provider-default-tags-instead` failed at `terraform init` | the fixture plans green and fails tier 0 on `volume-tag-costcenter-present` |
+| `ecr-repo-destroy-force-delete` | awscdk `autoDeleteImages` denied as deprecated extra compute | still denied; the stated reason is the outcome: the helper function's log group outlives the destroy |
+
+**Prompt changes.** `apigw-redeploy` (API named `greeting-service-api`; no
+grading talk, no unenforced IAM path, step 2 never says "redeploy"),
+`apigw-openapi` (a prose design note replaces the seeded OpenAPI document; the
+ticket no longer names the per-route design), `s3-notification-custom-resource-tax`
+(an inventory-policy requirement replaces the list of what not to build),
+`sfn-jsonata` and `apigw-redeploy` (no arm-specific API hints),
+`lambda-alias-tracks-unpublished-latest` (the outcome is stated for callers, not
+for the alias; the seed comment that hinted the catch is gone), and the
+hcl-modules language line on the brownfield specs matches Amendment 52's one
+sanctioned sentence.
+
+**Open residuals.**
+- `apigw-redeploy`: a manual `terraform apply -replace` at step 2 passes the
+  live check with nothing in the configuration. A solution that orders the
+  deployment with `replace_triggered_by` alone fails the tier-1 dependency rule.
+- `apigw-openapi`: an API built from an agent-written OpenAPI body fails
+  `route-count-correct`.
+- `asg-launch-template-tag-propagation`: fixture `tags-only-on-the-asg-resource`
+  fails at build or plan on awscdk, terraconstructs and hcl-raw, not on its catch.
+- `/logs/neighbours-record.json` still lists the out-of-band resources; the
+  agent runs as root in the verifier's container.
+- Two specs seed a fixed bucket name while one spec's arms run concurrently on
+  different shard accounts.
+
+**Promotion.** DRAFT until the arm images are rebuilt from this content, the
+emulator pre-flight passes on the allowlist, and one live trial per arm is green.
