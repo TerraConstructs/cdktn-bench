@@ -86,9 +86,6 @@ def _is_build_artifact(path: Path, root: Path) -> bool:
 # text — it must be findable under `arms/`, i.e. written before any scenario
 # consumed it. Keep this minimal: it is the one place a real leak could hide.
 ARM_BOILERPLATE = (
-    # arms/awscdk/environment/workspace/lib/example-stack.ts, describing what
-    # the generator does to the placeholder stack the arm image ships:
-    "replaced by the generator",
     # Two LANGUAGE builtins the hcl-modules arm's registry tooling calls, in
     # arms/hcl-modules/environment/{preflight.sh,tf-registry/responder.py}.
     # Prose is reworded when it trips the deny list; a shell trap handler and
@@ -201,16 +198,13 @@ def test_spec_id_is_not_stamped_into_any_agent_visible_file(spec: Spec) -> None:
 
     No regex, no vocabulary: the operator-facing `id` must simply not be
     findable in anything the agent can read, once the workspace identity and
-    the prompt's own literals are accounted for. For a scenario whose id is
-    already agent-safe this passes trivially (id == workspace_id, so every
-    occurrence IS the workspace id). For a scenario that needed to hide its id,
-    it is the whole deliverable.
+    the prompt's own literals are accounted for. The workspace identity is
+    never the id (a spec without `workspace_id` gets the neutral default), so
+    this runs for every spec.
     """
-    if spec.workspace_identity() == spec.id:
-        pytest.skip(
-            f"{spec.id}: id is the agent-visible identity (deny-list-validated), "
-            "so its occurrences are workspace-id occurrences"
-        )
+    assert spec.workspace_identity() != spec.id, (
+        f"{spec.id}: the agent-visible workspace identity is the scenario id"
+    )
     for arm in spec.arms.enabled_arms():
         for file, _ in _agent_visible_files(spec, arm):
             scrubbed = _scrub(file.read_text(errors="ignore"), spec, arm)

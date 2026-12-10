@@ -3,10 +3,8 @@ import { aws_s3 as s3 } from "aws-cdk-lib";
 import { Construct } from "constructs";
 
 /**
- * Minimal one-construct stack used by `preflight.sh` to prove the toolchain
- * (tsc -> cdk synth) works fully offline, with no AWS credentials and no
- * network access. Replaced by the generator (Slice C) with the
- * scenario-specific stack for real tasks.
+ * A minimal one-construct stack; `preflight.sh` synthesizes it to check the
+ * toolchain (tsc -> cdk synth) works with no AWS credentials and no network.
  */
 export class ExampleStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {

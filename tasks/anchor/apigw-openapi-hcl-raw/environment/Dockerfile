@@ -290,7 +290,10 @@ RUN chmod +x ./preflight.sh
 # fully rewrites from scratch. Keeping the bootstrap in a file the generator
 # never treats as entry_file makes it structurally impossible for such a
 # rewrite to delete the provider block — see ../../README.md
-# "Generated-task workspace split".
+# "Generated-task workspace split". Every file COPY'd here is agent-readable,
+# so rationale lives in this file and
+# generator/tests/test_agent_visible_vocabulary.py holds the copies to plain
+# workspace prose.
 WORKDIR /app/project
 COPY workspace/provider.tf ./provider.tf
 COPY workspace/main.tf ./main.tf

@@ -29,6 +29,5 @@
       "origin": "out_of_band",
       "retention_days": 14
     }
-  ],
-  "spec": "toy-ssm-parameter"
+  ]
 }

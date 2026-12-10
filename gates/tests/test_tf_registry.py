@@ -185,7 +185,7 @@ class TestMcpTransport:
         assert status == 200
         session = headers["Mcp-Session-Id"]
         assert session
-        assert payload["result"]["serverInfo"]["name"] == "registry-index"
+        assert payload["result"]["serverInfo"]["name"] == "terraform-registry-index"
         _, _, listed = rpc(registry, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, session)
         assert listed["Mcp-Session-Id"] == session
 

@@ -89,7 +89,7 @@ instruction:
       language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn."
       output_contract:
         entry_file: lib/scenario-stack.ts
-        artifact_path: cdktf.out/stacks/ecs-swappiness/plan.json
+        artifact_path: cdktf.out/stacks/main-stack/plan.json
         synth_command: "npx cdktn synth"
         json_fields: []
     hcl_modules:

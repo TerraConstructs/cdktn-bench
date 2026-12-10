@@ -3,18 +3,14 @@
 #
 # ecs 7.8.0's root main.tf calls `./modules/cluster` and `./modules/service`,
 # and the latter calls `../container-definition`, so `.terraform/modules/
-# modules.json` records three entries whose `Source` is a RELATIVE PATH and not
-# a registry address. That is what this fixture exists to put on the record:
-# Amendment 46 (c)'s second half reads "a modules.json Source that is not a
-# registry source is a deny", and applied literally to every entry it would
-# refuse ecs, eks and rds — legitimate registry modules, denied for their own
-# internals. The rule the phase-5 verifier has to implement is scoped to the
-# calls the ROOT module makes (a `Key` with no dot); everything below one of
-# those belongs to the installed module's own tree.
+# modules.json` records three entries whose `Source` is a relative path and not
+# a registry address. The registry-source rule applies to the calls the ROOT
+# module makes (a `Key` with no dot); everything below one of those belongs to
+# the installed module's own tree.
 #
 # preflight.sh asserts both halves here: the root call is a registry source,
-# and at least three nested entries are not — so the scoped rule is exercised
-# rather than passing vacuously the way it does on the other two fixtures.
+# and at least three nested entries are not, so the scoped rule is exercised
+# rather than passing vacuously the way it does on the other fixtures.
 terraform {
   required_version = ">= 1.15"
   required_providers {
@@ -25,9 +21,9 @@ terraform {
   }
 }
 
-# Dummy, non-functional credentials plus the four skip_* flags arms/hcl-raw's
-# preflight fixture uses — never used to sign a real API call. See
-# ../../../../hcl-raw/README.md "What `terraform plan` needs".
+# Dummy, non-functional credentials plus `skip_*` flags — never used to sign a
+# real API call. `validate` needs none of this; it keeps the fixture
+# plannable without network access.
 provider "aws" {
   region = "us-east-1"
 
@@ -41,8 +37,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "platform"
-      arm     = "hcl-modules"
+      project = "preflight"
     }
   }
 }
@@ -51,5 +46,5 @@ module "preflight_cluster" {
   source  = "terraform-aws-modules/ecs/aws"
   version = "7.8.0"
 
-  cluster_name = "hcl-modules-preflight"
+  cluster_name = "preflight"
 }

@@ -1,6 +1,6 @@
-# Preflight fixture 1 of 3: a module the workspace names directly.
+# Preflight fixture 1 of 4: a module the configuration names directly.
 #
-# What it proves: the tf-registry sidecar answers `versions` and `download`,
+# What it proves: the tf-registry service answers `versions` and `download`,
 # the tarball it serves unpacks into `.terraform/modules`, and the module then
 # `validate`s against the provider schema out of the filesystem mirror — all
 # with no route to anything but loopback (`docker run --network none`).
@@ -14,11 +14,9 @@ terraform {
   }
 }
 
-# Dummy, non-functional credentials plus the four skip_* flags arms/hcl-raw's
-# preflight fixture uses — never used to sign a real API call. `validate` needs
-# none of this; it is here so the fixture is the shape a task workspace has, and
-# so a future plan attempt has one less thing to change. See
-# ../../../../hcl-raw/README.md "What `terraform plan` needs".
+# Dummy, non-functional credentials plus `skip_*` flags — never used to sign a
+# real API call. `validate` needs none of this; it keeps the fixture
+# plannable without network access.
 provider "aws" {
   region = "us-east-1"
 
@@ -32,8 +30,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "platform"
-      arm     = "hcl-modules"
+      project = "preflight"
     }
   }
 }
@@ -42,5 +39,5 @@ module "preflight_bucket" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket = "hcl-modules-preflight-example"
+  bucket = "preflight-example"
 }

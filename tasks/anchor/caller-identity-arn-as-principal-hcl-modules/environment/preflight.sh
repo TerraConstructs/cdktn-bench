@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# preflight.sh — runs INSIDE the hcl-modules arm image, under
-# `docker run --network none`. What it proves, with no route off loopback:
+# Toolchain self-check, run under `docker run --network none`. What it
+# proves, with no route off loopback:
 #
 #   1. the vendored module tree still hashes to its manifest;
 #   2. `terraform init` resolves a registry module source through the loopback
@@ -19,10 +19,9 @@
 # single `docker run` has not got, so this script starts the responder itself on
 # loopback and writes a second config that is the image's own file with the
 # host:port substituted — what is exercised is the shipped config's shape. The
-# service name itself is proven by the two-container compose run in ../README.md.
+# service name itself is exercised by a two-container compose run.
 #
-# `terraform plan` is deliberately NOT attempted — see the comment where
-# arms/hcl-raw/environment/preflight.sh has its plan block.
+# `terraform plan` is not attempted; see the note after fixture 1.
 #
 # Exit code 0 iff every numbered claim above holds.
 set -euo pipefail
@@ -40,7 +39,7 @@ fail() {
 }
 
 echo "###############################################"
-echo "# hcl-modules preflight"
+echo "# terraform modules toolchain preflight"
 echo "###############################################"
 
 echo
@@ -48,7 +47,7 @@ echo "== terraform version =="
 terraform version
 
 echo
-echo "== jq version (bundled for oracle/verifier tooling) =="
+echo "== jq version =="
 jq --version
 
 echo
@@ -95,17 +94,14 @@ run_fixture() {
   rm -rf .terraform .terraform.lock.hcl
 }
 
-# Amendment 46 (c)'s second half, in the only form that is true: every call the
-# ROOT module makes must be a registry source, so an agent cannot copy
-# /opt/terraform-modules into its workspace and call it by path. A `Key` with a
-# dot in it is a call the installed module makes inside its own tree, and those
-# are legitimately relative (ecs -> ./modules/cluster); applied to every entry
-# the rule would refuse ecs, eks and rds outright. Asserted here so a module the
-# image itself installs can never be the thing that trips the phase-5 deny.
+# Every call the ROOT module makes is a registry source. A `Key` with a dot in
+# it is a call an installed module makes inside its own tree, and those are
+# legitimately relative (ecs -> ./modules/cluster); applied to every entry the
+# rule would refuse ecs, eks and rds outright.
 assert_root_calls_are_registry_sources() {
   jq -e 'all(.Modules[]; .Key == "" or (.Key | contains(".")) or (.Source | startswith("registry.terraform.io/")))' \
     .terraform/modules/modules.json >/dev/null \
-    || fail "a call the root module makes has a non-registry Source, which the phase-5 verifier denies"
+    || fail "a call the root module makes has a non-registry Source"
 }
 
 echo
@@ -120,16 +116,10 @@ assert_root_calls_are_registry_sources
 echo "== fixture 1/4: terraform validate (offline) =="
 terraform validate
 
-# NO `terraform plan` HERE, unlike arms/hcl-raw/environment/preflight.sh: this
-# arm's candidate modules read the account-identity data source, no provider
-# `skip_*` flag suppresses an EXPLICIT data source, and under `--network none`
-# that read retries for minutes instead of failing fast. gates/aws_stub.py
-# answers it wherever a plan is actually graded. The claim this script makes is
-# init + validate, and it makes it fully.
-# The resource type stays in docs/design/hcl-modules-spec-matrix.md §5 and out
-# of this file: every scenario's image on this arm COPYs it, so a scenario built
-# on that data source would find its own mechanism spelled out in the agent's
-# image (generator/tests/test_scenario_identity.py).
+# No `terraform plan` here: several mirrored modules read explicit data
+# sources, which no provider `skip_*` flag suppresses, and under
+# `--network none` those reads retry for minutes instead of failing fast. The
+# claim this script makes is init + validate, and it makes it fully.
 
 echo
 echo "== fixture 2/4: module route53 6.5.1, which calls kms 4.0.0 — init =="
@@ -187,7 +177,7 @@ cat "$REGISTRY_LOG"
 # `grep -q X && fail` would abort the script under `set -e` on the NORMAL
 # (not-found) path, so these two are written as `if`.
 if grep -q '/.well-known/terraform.json' "$REGISTRY_LOG"; then
-  fail "terraform issued a service-discovery request — the host block in cli.tfrc is not being honoured, so this arm would depend on resolving registry.terraform.io"
+  fail "terraform issued a service-discovery request — the host block in cli.tfrc is not being honoured, so module installs would depend on resolving registry.terraform.io"
 fi
 if grep -q 'tarballs/s3-bucket-9.9.9' "$REGISTRY_LOG"; then
   fail "the responder served a tarball for an unlisted version"

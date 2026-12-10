@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
-# arms/awscdk / preflight.sh
+# Toolchain self-check: proves tsc and `cdk synth` work with no AWS
+# credentials and no network access. Exit 0 = toolchain is sound.
 #
-# Runs INSIDE the built arm image (`make build-arms`) to prove the arm's
-# toolchain works fully offline: no AWS credentials, no network access.
-# Exit 0 = toolchain is sound; non-zero = broken image, do not ship.
-#
-# Usage (from the host):
-#   docker run --rm --network none <awscdk arm image> /usr/local/bin/preflight.sh
-#
-# Also invoked without --network none / creds unset as a weaker smoke test;
-# the --network none form is the one that actually proves the "no network"
-# claim and is what CI/`make preflight` should use.
+# Usage:
+#   docker run --rm --network none <image> /usr/local/bin/preflight.sh
 
 set -euo pipefail
 
@@ -50,11 +43,11 @@ node --version
 npm --version
 ok "node $(node --version), npm $(npm --version)"
 
-step "python3 present (fix-round-3 G2: tests/test.sh runs python3 live_check.py for live-check scenarios)"
+step "python3 present"
 if command -v python3 >/dev/null 2>&1; then
   ok "python3 $(python3 --version 2>&1)"
 else
-  fail "python3 not found -- any scenario with verifier.live_check.enabled=true would silently score 0.0 on this arm (see DECISIONS.md 'Agent-container baseline contract')"
+  fail "python3 not found"
   exit 1
 fi
 
@@ -95,9 +88,8 @@ else
 fi
 rm -rf "$OUT_DIR"
 
-# Clean up the compiled JS the build step left next to the .ts sources so the
-# workspace stays in the pristine state an agent (or the Slice C generator)
-# expects to find it in.
+# Remove the compiled JS the build step left next to the .ts sources so the
+# workspace is left as it was found.
 find "$WORKDIR/bin" "$WORKDIR/lib" -maxdepth 1 \( -name '*.js' -o -name '*.d.ts' \) -delete
 
-blue "preflight: all $total_steps checks passed — awscdk toolchain is sound offline."
+blue "preflight: all $total_steps checks passed — CDK toolchain is sound offline."

@@ -22,6 +22,5 @@
       "origin": "out_of_band",
       "retention_days": 14
     }
-  ],
-  "spec": "ecr-repo-destroy-force-delete"
+  ]
 }

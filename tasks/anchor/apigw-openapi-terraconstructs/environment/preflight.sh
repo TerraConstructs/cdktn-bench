@@ -1,28 +1,23 @@
 #!/usr/bin/env bash
-# arms/terraconstructs preflight — runs INSIDE the built image.
+# Toolchain self-check.
 #
-# 1. Prints every toolchain version so a version change is visible in CI/build logs.
-# 2. Synthesizes the minimal app in /app/project (main.ts) with `cdktn synth`,
-#    fully offline: no terraform binary invocation, no AWS credentials,
-#    no network access needed (provider bindings are prebuilt npm packages).
-# 3. Asserts the synthesized output is valid Terraform JSON containing the
-#    expected resource types (aws_s3_bucket, aws_cloudwatch_log_group) so a
-#    silent no-op synth can't pass as green.
+# 1. Prints every toolchain version.
+# 2. Synthesizes the app in /app/project (main.ts) with `cdktn synth`, with no
+#    terraform invocation, no AWS credentials and no network (provider
+#    bindings are prebuilt npm packages).
+# 3. Checks the synthesized output is valid Terraform JSON containing the
+#    expected resource types, so a no-op synth cannot pass.
 # 4. Runs `terraform init` + `terraform validate` on the synthesized
-#    cdk.tf.json, fully offline (filesystem_mirror only, see terraformrc) —
-#    this is the tier the arm is actually graded on
-#    (docs/iac-abstraction-aws-bench-plan.md Phase 2 "Both TF arms:
-#    terraform validate -> terraform plan"), so a preflight that stops at
-#    synth is vacuous with respect to it. No `terraform plan` here (plan
-#    needs a full provider client configuration + skip_* flags, exercised
-#    per-scenario in Slice D, mirroring arms/hcl-raw's split).
+#    cdk.tf.json from the local provider mirror (see
+#    /etc/terraform.d/cli.tfrc). `terraform plan` needs AWS credentials and is
+#    not run here.
 set -euo pipefail
 
-echo "=== python3 present (fix-round-3 G2: tests/test.sh runs python3 live_check.py for live-check scenarios) ==="
+echo "=== python3 present ==="
 if command -v python3 >/dev/null 2>&1; then
   echo "OK: python3 $(python3 --version 2>&1)"
 else
-  echo "FAIL: python3 not found -- any scenario with verifier.live_check.enabled=true would silently score 0.0 on this arm (see DECISIONS.md 'Agent-container baseline contract')"
+  echo "FAIL: python3 not found"
   exit 1
 fi
 echo
@@ -42,7 +37,7 @@ rm -rf cdktf.out
 npx --no-install cdktn synth
 echo
 
-OUT_FILE="cdktf.out/stacks/apigw-openapi/cdk.tf.json"
+OUT_FILE="cdktf.out/stacks/main-stack/cdk.tf.json"
 if [ ! -f "$OUT_FILE" ]; then
   echo "FAIL: expected synth output not found at $OUT_FILE"
   find cdktf.out -maxdepth 3 -type f || true
@@ -52,7 +47,7 @@ fi
 echo "=== validating synthesized Terraform JSON ==="
 node <<'NODE'
 const fs = require("fs");
-const path = "cdktf.out/stacks/apigw-openapi/cdk.tf.json";
+const path = "cdktf.out/stacks/main-stack/cdk.tf.json";
 const doc = JSON.parse(fs.readFileSync(path, "utf8"));
 
 const resourceTypes = Object.keys(doc.resource || {});
@@ -69,7 +64,7 @@ echo
 echo "=== provider filesystem mirror contents ==="
 find /opt/terraform-plugin-mirror -type f | sort
 
-STACK_DIR="cdktf.out/stacks/apigw-openapi"
+STACK_DIR="cdktf.out/stacks/main-stack"
 echo
 echo "=== terraform init (offline: filesystem_mirror only, no direct{} fallback) ==="
 ( cd "$STACK_DIR" && rm -rf .terraform .terraform.lock.hcl && terraform init -input=false )

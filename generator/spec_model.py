@@ -140,6 +140,11 @@ AGENT_FORESHADOW_DENY_PATTERNS: tuple[str, ...] = (
     r"\biteration\b",
 )
 
+# The agent-visible identity of a spec that declares no `workspace_id`
+# (`Spec.workspace_identity`). Neutral on purpose: it becomes the terraconstructs
+# construct id, gridUUID and `cdktf.out/stacks/<id>/`, which the agent reads.
+DEFAULT_WORKSPACE_ID = "main-stack"
+
 # The union -- what an agent-visible IDENTITY (`workspace_id`,
 # `workspace_title`) is validated against. Both are stamped into
 # `environment/`, i.e. into the first-step surface, so both classes apply.
@@ -467,7 +472,7 @@ class SeededFile(BaseModel):
 # guarded to keep that so.
 #
 # What it IS: the per-arm body shipped AS `output_contract.entry_file`'s
-# content, replacing §2.4's empty `TODO(agent)` skeleton -- working, green,
+# content, replacing §2.4's empty skeleton -- working, green,
 # cross-arm-equivalent IaC already carrying a latent pitfall. AGENT-WRITABLE
 # (0o644), because it is the file the agent is asked to change. `seeded_files`
 # (§2.5) are the opposite: 0o444 read-only reference inputs. The two blocks
@@ -482,9 +487,7 @@ class SeededFile(BaseModel):
 # Tokens that must never appear in a COMMENT line of a seed body. Two families:
 #   (a) editorial markers a real production config would not carry, which tell
 #       the agent this file is bench scaffolding and invite meta-reasoning
-#       about planted traps -- including the generator's own skeleton banner,
-#       so this also enforces "a workspace_seed spec must not ALSO ship the
-#       empty stub";
+#       about planted traps, scaffolding banners included;
 #   (b) the most common way a seed leaks its own answer: naming the Terraform
 #       lifecycle meta-argument that fixes it.
 # Matched case-insensitively, on comment lines only: a seed legitimately
@@ -1819,11 +1822,12 @@ class Spec(BaseModel):
     # table. `workspace_id` is what the agent is allowed to know: the workspace
     # it has been asked to work in, named for the CURRENT step's goal.
     #
-    # Absent = `id`. REQUIRED on multi-step and brownfield specs, the same two
-    # forms `workspace_title` is required on and for the same reason. The
+    # Absent = `DEFAULT_WORKSPACE_ID`, a constant that names nothing about the
+    # scenario: an id that passes the deny-list can still name the service and
+    # property under test. REQUIRED on multi-step and brownfield specs, the same
+    # two forms `workspace_title` is required on and for the same reason. The
     # deny-list (`_agent_visible_identity_is_deny_list_clean`) runs against the
-    # RESOLVED value either way, so a greenfield spec whose id would leak is
-    # refused until it declares an explicit `workspace_id`.
+    # RESOLVED value either way.
     workspace_id: str | None = None
     # §0.1, optional. This scenario's OWN trap/foreshadowing vocabulary on top
     # of the global `AGENT_IDENTITY_DENY_PATTERNS`: plain substrings that must
@@ -1841,7 +1845,7 @@ class Spec(BaseModel):
     instruction: Instruction
     seeded_files: list[SeededFile] = Field(default_factory=list)
     # §2.7, optional. Absent = the GREENFIELD shape: `entry_file` ships §2.4's
-    # empty `TODO(agent)` skeleton. Set = the BROWNFIELD shape: `entry_file`
+    # empty skeleton. Set = the BROWNFIELD shape: `entry_file`
     # ships this block's per-arm seed body, writable, and the prompt is a
     # change request on it.
     workspace_seed: WorkspaceSeed | None = None
@@ -1892,7 +1896,7 @@ class Spec(BaseModel):
         artifact is read from -- uses this. `id` stays operator-facing and is
         free to name the pitfall; nothing derived from it reaches the image.
         """
-        return self.workspace_id or self.id
+        return self.workspace_id or DEFAULT_WORKSPACE_ID
 
     def identity_leaks(self, text: str, *, foreshadowing: bool = True) -> list[str]:
         """Deny-list hits for a piece of THIS scenario's agent-visible text.
@@ -2709,12 +2713,9 @@ class Spec(BaseModel):
             cross-arm comparison the scenario exists to produce.
 
         Required rather than defaulted on these forms for the same reason
-        `workspace_title` is: an author must CHOOSE a safe name, not inherit a
-        leaking one by omission. Unlike `workspace_title` it is not REFUSED on
-        a greenfield spec -- an explicit, deny-list-clean `workspace_id` is a
-        legitimate thing to want anywhere -- but the deny-list below runs on
-        the resolved value in every form, so a greenfield id that leaks cannot
-        stay the default.
+        `workspace_title` is: an author must CHOOSE a safe name deliberately.
+        Elsewhere it defaults to the neutral `DEFAULT_WORKSPACE_ID`; an
+        explicit, deny-list-clean `workspace_id` is legitimate in any form.
         """
         if (self.is_multi_step() or self.is_brownfield()) and not (
             self.workspace_id or ""
@@ -2722,11 +2723,12 @@ class Spec(BaseModel):
             kind = "`steps:`" if self.is_multi_step() else "`workspace_seed:`"
             raise ValueError(
                 f"a spec with {kind} must declare `workspace_id` (SCHEMA.md "
-                "§0.1): the scenario `id` is stamped into the agent's own "
-                "workspace (the terraconstructs ScenarioStack id/gridUUID and "
-                "therefore cdktf.out/stacks/<id>/), and on these two forms the "
-                "id names the pitfall — step 2's verb, or the diagnosis the "
-                "agent is meant to reach on its own"
+                "§0.1): it names the agent's own workspace (the "
+                "terraconstructs ScenarioStack id/gridUUID and therefore "
+                "cdktf.out/stacks/<id>/), and on these two forms the scenario "
+                "`id` names the pitfall — step 2's verb, or the diagnosis the "
+                "agent is meant to reach on its own — so the name is chosen, "
+                "not inherited"
             )
         return self
 
@@ -2797,7 +2799,8 @@ class Spec(BaseModel):
                 "instruction.per_arm.terraconstructs.output_contract."
                 f"artifact_path is {path!r}, but the generator synthesizes this "
                 f"stack into {expected_dir!r} (SCHEMA.md §0.1: the stack "
-                "directory is named by `workspace_id`, falling back to `id`)"
+                "directory is named by `workspace_id`, falling back to "
+                f"{DEFAULT_WORKSPACE_ID!r})"
             )
         return self
 

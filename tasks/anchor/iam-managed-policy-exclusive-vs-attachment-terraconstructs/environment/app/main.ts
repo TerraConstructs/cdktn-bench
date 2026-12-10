@@ -1,9 +1,7 @@
 // Two service roles that share the same managed policies
 //
-// Generated entrypoint -- generator/gen.py. App +
-// provider bootstrap ONLY -- NOT the file you edit (see
-// lib/scenario-stack.ts for that). Do not hand-edit; regenerate
-// instead (`make gen`).
+// App and provider configuration; do not edit. The stack's resources
+// are defined in lib/scenario-stack.ts.
 import { App } from "cdktn";
 import { ScenarioStack } from "./lib/scenario-stack";
 

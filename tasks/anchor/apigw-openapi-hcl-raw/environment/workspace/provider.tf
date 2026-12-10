@@ -1,6 +1,5 @@
-# hcl-raw arm — provider bootstrap. NOT agent-owned: byte-copied
-# unmodified into every generated task's workspace (see ../../README.md
-# "Generated-task workspace split"); the agent's entry_file is main.tf.
+# Terraform and AWS provider settings for this configuration. Shared
+# configuration: do not edit. Resources belong in main.tf.
 
 terraform {
   required_version = ">= 1.15"
@@ -18,7 +17,6 @@ provider "aws" {
   default_tags {
     tags = {
       project = "platform"
-      arm     = "hcl-raw"
     }
   }
 }

@@ -21,6 +21,5 @@
       "origin": "out_of_band",
       "retention_days": 30
     }
-  ],
-  "spec": "named-resource-replacement"
+  ]
 }

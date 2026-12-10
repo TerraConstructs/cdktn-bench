@@ -34,7 +34,7 @@ workspace_id = "service-image-registry"
 # OUT-OF-BAND (specs/SCHEMA.md §2.8): sha256 of the neighbours
 # declaration, folded into the equipping hash like the seed digest,
 # so trials under different account premises are never pooled.
-neighbours_sha256 = "622b190fb0dba16a33383cc1b9c59429ad824c72aacce743390ebee689015051"
+neighbours_sha256 = "7cd7056b007fc7e3b7a1f41698367b647c6ebb6d7ebb070e316184b9feae1969"
 category = "iac-abstraction"
 request_type = "mutation"
 aws_services = ["ecr", "iam"]

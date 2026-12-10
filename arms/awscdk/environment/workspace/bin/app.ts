@@ -4,21 +4,13 @@ import * as cdk from "aws-cdk-lib";
 import { ExampleStack } from "../lib/example-stack";
 
 /**
- * cdktn-bench awscdk arm — workspace entrypoint.
+ * CDK app entrypoint. The stack's resources are defined in lib/.
  *
- * This is the starting scaffold copied into every generated task's agent
- * container (see ../../README.md). The generator (Slice C) overwrites
- * lib/ with the scenario-specific stack; this file and ExampleStack exist
- * so that:
- *   1. `preflight.sh` has a real one-construct app to synth offline, and
- *   2. an agent dropped into an unmodified workspace sees a working,
- *      idiomatic example rather than an empty directory.
- *
- * No `env: { account, region }` is set on purpose — synth-only oracle tiers
- * never need AWS credentials or environment lookups (`cdk synth --no-lookups`).
+ * No `env` is set, so the stack is environment-agnostic and
+ * `cdk synth --no-lookups` needs no AWS credentials.
  */
 const app = new cdk.App();
 
 new ExampleStack(app, "ExampleStack", {
-  description: "cdktn-bench awscdk arm placeholder stack (replaced by the generator).",
+  description: "Example stack",
 });

@@ -29,7 +29,7 @@ title: <string>
 workspace_title: <string>         # §0.1, required iff `steps:` or `workspace_seed:`
                                   #       is set, else forbidden
 workspace_id: <kebab-case>        # §0.1, required iff `steps:` or `workspace_seed:`
-                                  #       is set, else optional (defaults to `id`)
+                                  #       is set, else optional (defaults to `main-stack`)
 agent_deny_vocab: [<string>, ...] # §0.1, optional, default []
 difficulty: <1|2|3>
 services: [<string>, ...]        # boto3 service ids, matches aws_services convention
@@ -48,7 +48,7 @@ provenance: {...}                 # §6
 | `id` | string | yes | Kebab-case, matches `^[a-z][a-z0-9-]*$`. Becomes the directory name under `tasks/`, `oracles/rego/`, `oracles/rego-cfn/`, and `oracles/<id>/` (§8). Must equal the spec's own filename stem (`specs/<id>.yaml`), enforced by the generator at load time — this is what lets the generator refuse to run against a renamed-but-not-moved file. |
 | `title` | string | yes | Short human title, shown in any results viewer. Written to `task.toml [task] description` on a **single-step greenfield** spec; on a multi-step *or brownfield* spec that slot carries `workspace_title` instead and the full title moves to `task.toml [metadata] scenario_title` (both host-side metadata; the task dir itself is never uploaded to the agent). Not used in `instruction.md` — the instruction body is `instruction.shared_body`, not `title`. **Is** used as the skeleton header for a single-step greenfield spec — see §0.1. |
 | `workspace_title` | string | **required iff `steps:` or `workspace_seed:` is set**; forbidden otherwise | The header comment stamped into each arm's skeleton entry file under `environment/`. §0.1. |
-| `workspace_id` | string | **required iff `steps:` or `workspace_seed:` is set**; optional otherwise (defaults to `id`) | The agent-visible scenario **name** — the NAME half of what `workspace_title` does for the SENTENCE half. Kebab-case, `^[a-z][a-z0-9-]*$` (it becomes a construct id and a synthesized stack *directory* name). §0.1. |
+| `workspace_id` | string | **required iff `steps:` or `workspace_seed:` is set**; optional otherwise (defaults to `main-stack`) | The agent-visible scenario **name** — the NAME half of what `workspace_title` does for the SENTENCE half. Kebab-case, `^[a-z][a-z0-9-]*$` (it becomes a construct id and a synthesized stack *directory* name). §0.1. |
 | `agent_deny_vocab` | list[string] | no, default `[]` | This scenario's own trap/foreshadowing vocabulary — plain substrings that must not reach its agent before it gets there on its own, checked on top of the global deny-list. §0.1. |
 | `difficulty` | int, `1`–`3` | yes | 1 = single-resource, 2 = multi-resource wiring, 3 = cross-service (prereg §5 difficulty gradient). The generator maps this to `task.toml [metadata] complexity`: `1→Atomic, 2→Sequential, 3→Orchestrated` — a generator convention, not a spec field; do not add a `complexity` field to the spec. |
 | `services` | list[string] | yes, ≥1 | boto3 service client ids (e.g. `ssm`, `iam`, `lambda`), lower-case. Written into every generated `task.toml [metadata] aws_services`. Purely descriptive in v1 (no live boto3 call ever validates against it — that upstream `test/aws_service_catalog.ts` check is aws-bench-datasets' own CI, not ours), but keep it accurate; a later live-check phase (§5) will care. |
@@ -177,13 +177,12 @@ rules as `workspace_title`.
 
 - **Multi-step or brownfield spec:** *required*. An author must choose a safe
   name rather than inherit a leaking one by omission.
-- **Any other spec:** optional, defaulting to `id` — **but the deny-list runs
-  against the resolved value either way**. A single-step greenfield spec whose
-  id would leak is *refused at spec-load time* until it declares an explicit
-  `workspace_id`. An id that names only the open goal of its own prompt (e.g.
-  `s3-lambda-log-retention`, whose prompt asks for exactly that) is fine as the
-  default, and every such spec generates byte-identically to before this field
-  existed.
+- **Any other spec:** optional, defaulting to the neutral constant
+  `main-stack` (`spec_model.DEFAULT_WORKSPACE_ID`), never to `id`: an id that
+  passes the deny-list can still name the service and property under test
+  (`ecs-swappiness`). The deny-list runs against the resolved value either way.
+  A spec without `workspace_id` points its terraconstructs `artifact_path` at
+  `cdktf.out/stacks/main-stack/`.
 
 The two current declarations:
 
@@ -785,14 +784,14 @@ Added 2026-08-20 by the poisoned-workspace pass
 (`docs/design/poisoned-workspace-design.md`; `DECISIONS.md` Amendment 28).
 
 Every scenario before this one is **greenfield**: §2.4's empty `entry_file`
-skeleton, a `TODO(agent)` comment, "create X". `workspace_seed` makes a
+skeleton (a comment header only), "create X". `workspace_seed` makes a
 scenario **brownfield** — the workspace starts from working, plan-green,
 already-deployed configuration that carries a latent pitfall, and the prompt is
 a change request (or an observed incident symptom) against it.
 
 | | Greenfield | Brownfield (`workspace_seed`) |
 |---|---|---|
-| starting `entry_file` | empty skeleton + `TODO(agent)` | working config with a latent pitfall |
+| starting `entry_file` | empty skeleton (comment header only) | working config with a latent pitfall |
 | starting state | plan-green, resource-**free** | plan-green, resource-**bearing** |
 | prompt | "create X" imperative | change request or incident symptom |
 | agent's job | author from scratch | modify existing config |
@@ -884,10 +883,11 @@ is enforced by `generator/tests/test_dockerfile_workspace_coverage.py`.
    workspace contains a problem.
 5. **The seed carries no comment a real production file would not.** Mechanically
    tripwired by `spec_model._seed_comment_violations`, which rejects
-   `TODO`/`FIXME`/`XXX`/`HACK`/`NOTE:`/`careful`/`gotcha`, the generator's own
-   skeleton banners (`Empty on purpose`, `Generated skeleton` — which is also how
-   "a workspace_seed spec must not also ship the empty stub" is enforced), and
-   `create_before_destroy` **in a comment line**. A tripwire, not a proof.
+   `TODO`/`FIXME`/`XXX`/`HACK`/`NOTE:`/`careful`/`gotcha`, scaffolding banners
+   (`Empty on purpose`, `Generated skeleton`), and `create_before_destroy`
+   **in a comment line**. A tripwire, not a proof. That the seed, and not the
+   empty stub, is what ships is pinned by
+   `test_workspace_seed.py::test_entry_file_is_the_seed_body_verbatim`.
 6. **The ownership note changes.** Greenfield says "you own only `<entry_file>` —
    write your entire solution there"; brownfield says "`<entry_file>` holds this
    project's existing configuration — change it as needed". The don't-touch

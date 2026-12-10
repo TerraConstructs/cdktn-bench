@@ -15,6 +15,5 @@
       "origin": "out_of_band",
       "value": "app-data/"
     }
-  ],
-  "spec": "s3-acl-vs-object-ownership-log-delivery"
+  ]
 }

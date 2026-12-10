@@ -2,30 +2,23 @@
 """Offline Terraform module registry over the vendored `modules/` tree.
 
 Serves the module registry protocol (`versions`, `download`), a manifest-backed
-`/v1/modules/search`, and the bench-owned index tool over MCP at `/mcp`, from
+`/v1/modules/search`, and a registry index tool over MCP at `/mcp`, from
 `--root`'s `manifest.json` plus `--mirror-root`'s provider mirror. A CLI-config
 `host "registry.terraform.io"` block overriding `modules.v1` at this server makes
-`source =
-"terraform-aws-modules/<name>/aws"` resolve here over plain HTTP with no
-discovery request and no change to what the agent writes
-(docs/design/tf-module-registry-loopback.md §1).
+`source = "terraform-aws-modules/<name>/aws"` resolve here over plain HTTP with
+no discovery request and no change to the configuration that names it.
 
-The index tool is the tuned equipping row of docs/design/registry-index-tool.md
-design B: the nine tool names of terraform-mcp-server's `registry` toolset,
-answered from this manifest and this mirror, because v1.3.0 hard-codes the public
-registry URL and can neither be redirected here nor run offline.
+The index tool answers the nine tool names of terraform-mcp-server's `registry`
+toolset from this manifest and this mirror, because that server hard-codes the
+public registry URL and can neither be redirected here nor run offline.
 
 Nothing here opens an outbound connection: the manifest is the whole world, so
-an unvendored name or version is a 404 -- or, over MCP, a successful result --
-naming what exists rather than a passthrough to upstream. That is the property
-the arm's offline guarantee rests on, and both test files assert it by driving
-every endpoint and every tool under a `socket.connect` audit hook.
+an unmirrored name or version is a 404 -- or, over MCP, a successful result --
+naming what exists rather than a passthrough to upstream.
 
-Runs both inside the arm image (the compose sidecar is this image with this
-file as its command) and on the host as a gate subprocess
-(gates/tf_registry.py). Prints `PORT=<n>` once listening, then one
-`ACCESS <method> <path> <status>` line per request — the evidence that a module
-came from here and not from the network. See docs/gates.md#tf-registry.
+Prints `PORT=<n>` once listening, then one `ACCESS <method> <path> <status>`
+line per request -- the evidence that a module came from here and not from the
+network.
 """
 from __future__ import annotations
 
@@ -39,16 +32,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 NAMESPACE = "terraform-aws-modules"
-# The mirror the arm image bakes (arms/hcl-modules/environment/terraformrc).
+# The provider mirror /etc/terraform.d/cli.tfrc installs from.
 MIRROR_ROOT = Path("/opt/terraform-plugin-mirror")
 SYSTEM = "aws"
 PROTOCOL_VERSION = "2025-06-18"
-SERVER_NAME = "registry-index"
+SERVER_NAME = "terraform-registry-index"
 
 # The nine tools of terraform-mcp-server v1.3.0's `registry` toolset, names and
-# required inputs copied from docs/design/registry-index-tool.md §1. The names and
-# schemas are upstream's so that an agent or skill tuned against the real server
-# calls the same tools with the same arguments; `Index` below is what answers.
+# required inputs copied from upstream so that a client written against the real
+# server calls the same tools with the same arguments; `Index` below answers.
 _DOC_TYPES = ["resources", "data-sources", "functions", "guides", "overview", "actions", "list-resources"]
 
 
@@ -126,8 +118,8 @@ TOOLS = [
     },
 ]
 TOOL_NAMES = tuple(t["name"] for t in TOOLS)
-# Every refusal, over either channel, ends on this one phrase, so a skill or a
-# grader can match one string: `<what> is not available in this environment`.
+# Every refusal, over either channel, ends on this one phrase, so a client can
+# match one string: `<what> is not available in this environment`.
 UNAVAILABLE = "{what} is not available in this environment"
 DECLINED = UNAVAILABLE.format(what="{tool}") + "; {reason}"
 
@@ -383,8 +375,8 @@ def module_interface(module_dir: Path, relpaths: list[str]) -> dict:
     module version, read from its ROOT `.tf` files.
 
     Root files only: a registry module's `modules/<sub>/variables.tf` declares
-    the submodule's interface, not the one a `module` block in the agent's
-    workspace fills in. Submodules are listed by their registry `//` address
+    the submodule's interface, not the one a calling `module` block fills
+    in. Submodules are listed by their registry `//` address
     instead, which is what a caller would need to write to reach one.
     """
     inputs: dict[str, dict] = {}
@@ -485,9 +477,8 @@ class ProviderMirror:
     """The image's `filesystem_mirror` tree, read the way terraform reads it.
 
     `<root>/<host>/<namespace>/<type>/index.json` lists the mirrored versions and
-    `<version>.json` the platforms of each (`archives`) -- see
-    gates/oracle_falsifiability.py, which reads the same two files out of the
-    image. Packages and their hashes are all the mirror holds: no registry
+    `<version>.json` the platforms of each (`archives`). Packages and their
+    hashes are all the mirror holds: no registry
     documentation, which is why two of the nine tools decline in favour of AWS
     Docs MCP instead of inventing prose.
     """
@@ -525,10 +516,10 @@ class ProviderMirror:
 
 
 # The two sentences every declining answer ends on. Both are a SUCCESSFUL
-# result: an error reads to an agent as an outage worth retrying, while these
-# state the bound the agent is working inside and where to go instead.
+# result: an error reads to a client as an outage worth retrying, while these
+# state the bound of this environment and where to go instead.
 AWS_DOCS_HANDOFF = (
-    "provider documentation on this arm comes from the AWS Docs MCP server, which serves the "
+    "provider documentation in this environment comes from the AWS Docs MCP server, which serves the "
     "terraform-provider-aws resource, data-source and attribute pages; this environment's "
     "provider mirror holds provider packages only, with no registry documentation in it"
 )
@@ -551,7 +542,7 @@ SEARCH_PAGE_SIZE = 10
 
 class ArgumentError(Exception):
     """A caller mistake, not an environment bound: reported as an MCP error
-    result so the agent retries with the argument rather than reading the miss
+    result so the caller retries with the argument rather than reading the miss
     text as "this module does not exist"."""
 
 
@@ -560,9 +551,8 @@ class Index:
 
     One object shared by every request: the responder and the index tool are one
     process over one manifest, so they cannot disagree about what exists. Every
-    answer is deterministic -- sorted throughout, no time, no counters -- because
-    a tuned equipping row whose answers vary between trials is not a fixed
-    treatment.
+    answer is deterministic -- sorted throughout, no time, no counters -- so
+    two identical calls return identical bytes.
     """
 
     def __init__(self, manifest: Manifest, mirror: ProviderMirror):
@@ -643,7 +633,7 @@ class Index:
         module_id = _string(arguments, "module_id")
         # `//<path>` is this index's one addition to upstream's module_id: the
         # `iam` module's ROOT declares nothing at all, so without it the honest
-        # answer for the module an agent would actually call is empty.
+        # answer for the module a caller would actually use is empty.
         address, _, submodule = module_id.partition("//")
         submodule = submodule.strip("/")
         parts = address.strip("/").split("/")
@@ -800,7 +790,7 @@ class Index:
 
 def _document(payload: dict) -> str:
     """Sorted keys and fixed indent: two runs of one call are byte-identical,
-    which gates/tests/test_registry_index_tool.py asserts."""
+    which callers may rely on."""
     return json.dumps(payload, indent=2, sort_keys=True)
 
 
@@ -923,8 +913,7 @@ class Handler(BaseHTTPRequestHandler):
         self._text_404(f"no such archive: {filename}")
 
     def _search(self, query: str) -> None:
-        """Manifest-backed, decoys unmarked: a decoy that advertised itself as
-        one would hand the agent the selection answer the arm measures."""
+        """Manifest-backed: every mirrored module is listed the same way."""
         q = query.strip().lower()
         hits = []
         for name in self.manifest.names:
@@ -979,7 +968,7 @@ class Handler(BaseHTTPRequestHandler):
                 # The one error result: a malformed argument is the caller's to
                 # fix, and reporting it as a miss would read as "this does not
                 # exist". A bound of the ENVIRONMENT is a successful result
-                # instead -- an error there reads to an agent as an outage worth
+                # instead -- an error there reads to a client as an outage worth
                 # retrying, while the text states the bound it works inside.
                 text, is_error = f"{name}: {exc}", True
             return self._json(200, _rpc_ok(message.get("id"), {

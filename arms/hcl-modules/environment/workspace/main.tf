@@ -1,26 +1,16 @@
-# cdktn-bench hcl-modules arm — workspace entrypoint (agent-owned).
+# Modules and resources for this configuration. The `terraform` and
+# `provider "aws"` blocks live in ./provider.tf, which is shared
+# configuration: do not edit it or declare a second `provider "aws"` block
+# here.
 #
-# This is the starting scaffold baked into every generated task's agent
-# container (see ../../README.md and ../../../../specs/SCHEMA.md §2.4). The
-# generator overwrites this file wholesale per scenario — it is the ONLY file
-# in this workspace the agent is expected to (fully) rewrite.
-#
-# The provider bootstrap lives in ./provider.tf instead, on purpose: this file
-# is fully rewritten by a normal agent solution, so anything an agent might
-# legitimately delete cannot live here. Do not modify provider.tf.
-#
-# Registry modules resolve offline through the tf-registry sidecar, so a
-# `module` block is written exactly as it would be against the public registry:
+# Modules come from the registry, written as they would be against the public
+# one:
 #
 #   module "bucket" {
 #     source  = "terraform-aws-modules/s3-bucket/aws"
 #     version = "5.18.0"
 #   }
 #
-# Only the vendored module@version set is served; anything else fails `init`
-# with a message listing what is available. A `source` pointing at a local path
-# under /opt is not a registry source and is denied by the verifier
-# (DECISIONS.md Amendment 46 (c)).
-#
-# TODO(agent): add your module and resource blocks below. See the task
-# instruction for what to create.
+# Only the mirrored module versions are served; any other fails `init` with a
+# message listing what is available. Local-path module sources are not used in
+# this repository.

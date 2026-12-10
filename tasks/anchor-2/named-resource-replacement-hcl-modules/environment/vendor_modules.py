@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""Vendor the `terraform-aws-modules` set the `hcl_modules` arm serves offline.
+"""Vendor a pinned `terraform-aws-modules` set for an offline module registry.
 
-The tree is COMMITTED under `arms/hcl-modules/environment/modules/` and the
-image COPYs it, so the host gates and the container share bytes by
-construction and no module byte is fetched at image build time (DECISIONS.md
-Amendment 46 (b)). The pin is the upstream COMMIT SHA plus a per-file sha256
-over the pruned tree: codeload's gzip bytes differ between the `refs/tags/vX`
-and `<sha>` archives of one identical tree, so a tarball digest is not a pin
-(`docs/design/tf-module-registry-loopback.md` §5).
+The tree is committed beside the image build context and the image COPYs it,
+so no module byte is fetched at image build time. The pin is the upstream
+COMMIT SHA plus a per-file sha256 over the pruned tree: codeload's gzip bytes
+differ between the `refs/tags/vX` and `<sha>` archives of one identical tree,
+so a tarball digest is not a pin.
 
 Modes:
   (default)         fetch every pin from codeload, prune, write the tree and
@@ -22,7 +20,7 @@ Modes:
                     only; a moved tag is a finding, not a rewrite.
 
 Stdlib only and no non-`--root` path assumptions in `--verify`, because that
-mode runs inside the arm image where this file is the only Python that ships.
+mode runs inside the image, where this file is the only Python that ships.
 """
 
 from __future__ import annotations
@@ -69,7 +67,7 @@ def _sha256(data: bytes) -> str:
 
 
 def _get(url: str, *, accept: str | None = None, auth: bool = False) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "module-vendor"})
+    req = urllib.request.Request(url, headers={"User-Agent": "terraform-modules-vendor"})
     if accept:
         req.add_header("Accept", accept)
     # Unauthenticated api.github.com allows 60 requests an hour per IP, which
@@ -162,15 +160,10 @@ def extract_pruned(tar_bytes: bytes) -> dict[str, bytes]:
 
 
 def manifest_entry(pins: dict, mod: dict, files: dict[str, bytes]) -> dict:
-    """One module's row. Deliberately carries NO bench-authored judgement about
-    a module: the responder answers `/v1/modules/search` out of this file, and
-    the file itself is readable in the agent container (Amendment 46 (c)'s
-    "unreadable to the agent user" is void while every arm runs as root). A
-    `why` field naming a scenario would leak that scenario's reserved
-    vocabulary, and a `decoy` flag is the selection answer outright — the arm
-    measures whether a model picks the right module, so a machine-readable list
-    of the wrong ones is that measurement handed away. Both live only in the
-    pin file, which is a host-side input and reaches no build context."""
+    """One module's row: upstream facts only, because the responder answers
+    `/v1/modules/search` out of this file and every row must read alike.
+    Anything else the pin file records stays in the pin file, which reaches no
+    build context (docs/design/tf-module-registry-loopback.md)."""
     return {
         "name": mod["name"],
         "version": mod["version"],
@@ -345,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_ROOT,
         help="the directory holding <name>-<version>/ and manifest.json "
         f"(default: {DEFAULT_ROOT.relative_to(REPO_ROOT)}; "
-        "/opt/terraform-modules inside the arm image)",
+        "/opt/terraform-modules inside the image)",
     )
     parser.add_argument("--pins", type=Path, default=PINS_PATH)
     mode = parser.add_mutually_exclusive_group()

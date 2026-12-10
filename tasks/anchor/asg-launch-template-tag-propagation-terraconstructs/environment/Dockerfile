@@ -169,6 +169,10 @@ COPY app/main.ts ./main.ts
 # §2.4) -- the agent-owned resource file, split out of main.ts so a normal
 # agent solution can fully rewrite it without touching the App/provider
 # bootstrap in main.ts -- see ../README.md "Generated-task workspace split".
+# The arm-level app keeps the same two-file shape so `make preflight` exercises
+# the split. Every file COPY'd into this image is agent-readable, so rationale
+# lives here and generator/tests/test_agent_visible_vocabulary.py holds the
+# copies to plain workspace prose.
 COPY app/lib ./lib
 
 # --- bake the TypeScript compile once, at image-build time ---
@@ -194,6 +198,8 @@ RUN npx --no-install tsc -p tsconfig.json
 # --- version this arm's own synth output pins. Build-time network only;
 # --- nothing after this layer needs network (mirrors arms/hcl-raw's pattern
 # --- exactly — see arms/hcl-raw/environment/Dockerfile). ---
+# --- hashicorp/aws is the same version arms/hcl-raw and arms/hcl-modules mirror
+# --- (Amendment 60: one provider version across the Terraform-shaped arms).
 WORKDIR /opt/mirror-src
 COPY mirror-src/main.tf ./main.tf
 RUN terraform providers mirror /opt/terraform-plugin-mirror \

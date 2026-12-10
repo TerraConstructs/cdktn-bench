@@ -4,15 +4,10 @@ import { Construct } from "constructs";
 /**
  * Two service roles that share the same managed policies
  *
- * Generated skeleton -- generator/gen.py.
- * Empty on purpose: the agent fills this in per the task
- * instruction. Do not hand-edit; regenerate instead
- * (`make gen`).
+ * The stack's resources. The app entrypoint is bin/app.ts.
  */
 export class ScenarioStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
-
-    // TODO(agent): see the task instruction for what to create here.
   }
 }

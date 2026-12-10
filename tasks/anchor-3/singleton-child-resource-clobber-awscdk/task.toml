@@ -55,7 +55,7 @@ workspace_seed_sha256 = "e69ff7f501681085bb0fd811a679c026b75e6f7ff1ffe97ca7fb9ad
 # OUT-OF-BAND (specs/SCHEMA.md §2.8): sha256 of the neighbours
 # declaration, folded into the equipping hash like the seed digest,
 # so trials under different account premises are never pooled.
-neighbours_sha256 = "41abaccb267bb3c17e6653fd0a18960efe59968f78c76e4b579d793bd4133738"
+neighbours_sha256 = "89a8cdecac69920108a5e6932a45c11f8db092d93937eed9719b6a4c378714b3"
 category = "iac-abstraction"
 request_type = "mutation"
 aws_services = ["s3"]

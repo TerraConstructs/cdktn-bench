@@ -28,7 +28,7 @@ CONFIG = {'spec_id': 'toy-ssm-parameter',
  'toolchain': [('build', 'npx tsc -p tsconfig.json'),
                ('synth', 'npx cdktn synth'),
                ('tf-plan',
-                'cd cdktf.out/stacks/toy-ssm-parameter && rm -rf .terraform '
+                'cd cdktf.out/stacks/main-stack && rm -rf .terraform '
                 '.terraform.lock.hcl || exit 1\n'
                 'terraform init -input=false \\\n'
                 '  && terraform plan -input=false -out=plan.tfplan \\\n'
@@ -36,7 +36,7 @@ CONFIG = {'spec_id': 'toy-ssm-parameter',
                 'TF_RC=$?\n'
                 'cd /app/project || true\n'
                 'exit "$TF_RC"\n')],
- 'artifact': 'cdktf.out/stacks/toy-ssm-parameter/plan.json',
+ 'artifact': 'cdktf.out/stacks/main-stack/plan.json',
  'tier0': {'engine': 'jq', 'total': 5},
  'tier1': {'engine': 'opa',
            'header': 'OPA/Rego',
@@ -57,8 +57,7 @@ CONFIG = {'spec_id': 'toy-ssm-parameter',
  'neighbours': {'enabled_env': 'SPEC_NEIGHBOURS_ENABLED',
                 'gating_env': 'SPEC_NEIGHBOURS_GATING',
                 'result': 'neighbours-result.json',
-                'declaration': {'spec': 'toy-ssm-parameter',
-                                'resources': [{'check': 'legacy-greeting',
+                'declaration': {'resources': [{'check': 'legacy-greeting',
                                                'kind': 'ssm_parameter',
                                                'origin': 'out_of_band',
                                                'name_prefix': '/greeter/legacy-greeting',

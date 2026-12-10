@@ -204,8 +204,8 @@ def shared_body_resolved(spec: Spec, step: Step | None = None) -> str:
 ARM_BOOTSTRAP_FILE: dict[Arm, str] = {
     "awscdk": "bin/app.ts",
     "hcl_raw": "provider.tf",
-    # arms/hcl-modules/environment/workspace/provider.tf is hcl-raw's file with
-    # one tag changed: the two Terraform arms must not differ in provider
+    # arms/hcl-modules/environment/workspace/provider.tf is byte-identical to
+    # hcl-raw's: the two Terraform arms must not differ in provider
     # configuration, or every cross-arm comparison carries that confound.
     "hcl_modules": "provider.tf",
     "terraconstructs": "main.ts",
@@ -369,27 +369,16 @@ def shared_prefix(instruction_text: str, language_line: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# §0.1 AGENT-VISIBLE PROVENANCE STAMPS
+# AGENT-VISIBLE COMMENTS
 #
-# `environment/` is COPY'd into the agent image, so a provenance stamp in a file
-# under it is prompt surface. A stamp must therefore cite NO scenario: a
-# "from specs/<spec.id>.yaml" line puts the OPERATOR-FACING scenario id -- which
-# is allowed to name the pitfall -- in front of the agent on turn one, on every
-# arm (for `apigw-redeploy` that is literally step 2's verb, at the top of the
-# first file a step-1 agent opens).
-#
-# Rewriting the citation with `workspace_id` is not the fix -- it would name a
-# spec file that does not exist. The stamp addresses a BENCH MAINTAINER, who
-# holds the repo and does not need the file name spelled out (`make gen` with no
-# SPEC= prints its own usage). It is uniform across every scenario and arm, so
-# it carries exactly zero scenario information rather than "a little, but only
-# for some scenarios", which would itself signal something to hide.
-#
-# The scenario id is still recorded where it belongs: `task.toml [metadata]`,
-# host-side, never uploaded to the agent's container.
-SKELETON_PROVENANCE_LINE = "Generated skeleton -- generator/gen.py."
-ENTRYPOINT_PROVENANCE_LINE = "Generated entrypoint -- generator/gen.py."
-REGENERATE_HINT = "make gen"
+# Every comment these emitters write is read by the agent on turn one, so it
+# reads as an ordinary repository's: what the file is and which file is fixed,
+# in engineering terms. No generator provenance, no `make gen`, no TODO
+# addressed to an agent, no scenario id, and none of the study's vocabulary
+# (grading, oracle, verifier, arm, task, benchmark). Generator provenance and
+# the scenario id live in `task.toml [metadata]`, host-side. Enforced over the
+# emitted bytes by generator/tests/test_agent_visible_vocabulary.py.
+# ---------------------------------------------------------------------------
 
 
 class SeedContractError(RuntimeError):
@@ -401,12 +390,9 @@ def seed_entry_body(spec: Spec, arm: Arm) -> str | None:
     `output_contract.entry_file` -- or None for a greenfield spec.
 
     Verbatim, with no generator header of any kind, is the whole point
-    (design memo §7 rule 3 / SCHEMA.md §2.7): the skeleton headers
-    (`Generated skeleton -- generator/gen.py`, `Empty on purpose`,
-    `TODO(agent)`) tell the agent the file is bench scaffolding, which invites
-    meta-reasoning about planted traps. Regeneration drift is already caught by
-    the `gen-sync` CI check (clean tree after `make gen`), so the header is not
-    load-bearing for that.
+    (SCHEMA.md §2.7): a header telling the agent the file is scaffolding
+    invites meta-reasoning about planted traps. Regeneration drift is caught by
+    the `gen-sync` CI check (clean tree after `make gen`).
 
     Because there is no wrapper, the seed author owns the whole file -- so the
     per-arm structural contract each arm's bootstrap file depends on is checked
@@ -463,16 +449,11 @@ def awscdk_stack_skeleton(spec: Spec) -> str:
         /**
          * {spec.workspace_header()}
          *
-         * {SKELETON_PROVENANCE_LINE}
-         * Empty on purpose: the agent fills this in per the task
-         * instruction. Do not hand-edit; regenerate instead
-         * (`{REGENERATE_HINT}`).
+         * The stack's resources. The app entrypoint is bin/app.ts.
          */
         export class ScenarioStack extends cdk.Stack {{
           constructor(scope: Construct, id: string, props?: cdk.StackProps) {{
             super(scope, id, props);
-
-            // TODO(agent): see the task instruction for what to create here.
           }}
         }}
         """
@@ -480,6 +461,11 @@ def awscdk_stack_skeleton(spec: Spec) -> str:
 
 
 def awscdk_bin_app_ts(spec: Spec) -> str:
+    """The awscdk app entrypoint. Standard `new cdk.App()` with the default
+    synthesizer: `cdk deploy` assumes the `cdk-hnb659fds-*` bootstrap roles,
+    which the mutating agent role (AdministratorAccess, Amendment 24: both arms
+    deploy with equal authority) can assume, and CloudFormation runs as the
+    AdministratorAccess cfn-exec-role, so no arm deploys with more authority."""
     return textwrap.dedent(
         f"""\
         #!/usr/bin/env node
@@ -488,22 +474,12 @@ def awscdk_bin_app_ts(spec: Spec) -> str:
         import {{ ScenarioStack }} from "../lib/scenario-stack";
 
         /**
-         * {ENTRYPOINT_PROVENANCE_LINE}
-         * Regenerate, do not hand-edit.
+         * CDK app entrypoint; do not edit. The stack's resources are defined
+         * in lib/scenario-stack.ts.
          *
-         * No `env: {{ account, region }}` on purpose -- synth-only oracle
-         * tiers never need AWS credentials or environment lookups
-         * (`cdk synth --no-lookups`).
-         *
-         * Standard `new cdk.App()` (default synthesizer): live `cdk deploy`
-         * uses the CDKToolkit bootstrap roles (`cdk-hnb659fds-*`, created by
-         * deploy.sh's `cdk bootstrap`). The mutation agent runs as
-         * `QALocalInvocationApplicationAdmin` (AdministratorAccess, DECISIONS.md
-         * Amendment 24), which can assume those roles -- so this is the normal,
-         * representative awscdk deploy path, deploying with the same broad
-         * authority the hcl-raw arm's terraform gets (arm parity). CloudFormation
-         * runs as the bootstrap cfn-exec-role, itself AdministratorAccess, so no
-         * arm gets more authority than the other.
+         * No `env` is set, so the stack is environment-agnostic and
+         * `cdk synth --no-lookups` needs no AWS credentials. `cdk deploy` uses
+         * the account's standard CDK bootstrap roles.
          */
         const app = new cdk.App();
 
@@ -538,34 +514,30 @@ def hcl_raw_main_tf(spec: Spec, arm: Arm = "hcl_raw") -> str:
     # rule its verifier enforces -- every call the ROOT module makes resolves
     # from the registry, never from a local path -- is a fact about the
     # workspace the agent must be able to read somewhere. It is stated here,
-    # in the workspace, and not in instruction.md, which stays byte-identical
-    # across arms except for the one language line (SCHEMA.md §8.2 point 2).
-    blocks = "module and resource blocks" if arm == "hcl_modules" else "resource blocks"
+    # as a repository convention, and not in instruction.md, which stays
+    # byte-identical across arms except for the one language line (SCHEMA.md
+    # §8.2 point 2).
+    blocks = "Modules and resources" if arm == "hcl_modules" else "Resources"
     header = textwrap.dedent(
         f"""\
         # {spec.workspace_header()}
         #
-        # {SKELETON_PROVENANCE_LINE}
-        # This is YOUR file -- add your {blocks} below. The provider
-        # bootstrap (the `terraform` and `provider "aws"` blocks) lives in
-        # the separate, pre-seeded ./provider.tf -- do not create a second
-        # `provider "aws"` block here, and do not modify provider.tf. Do not
-        # hand-edit this header; regenerate instead
-        # (`{REGENERATE_HINT}`).
+        # {blocks} for this configuration. The `terraform` and `provider "aws"`
+        # blocks live in ./provider.tf, which is shared configuration: do not
+        # edit it or declare a second `provider "aws"` block here.
         """
     )
     if arm == "hcl_modules":
         header += textwrap.dedent(
             """\
             #
-            # A `module` block is written exactly as it would be against the
-            # public registry (`source = "terraform-aws-modules/<name>/aws"`,
-            # with a `version`); this environment's registry endpoint serves
-            # them. A `source` naming a local path is not a registry source and
-            # the verifier denies it.
+            # Modules come from the registry, written as they would be against
+            # the public one (`source = "terraform-aws-modules/<name>/aws"`, with
+            # a `version`). Local-path module sources are not used in this
+            # repository.
             """
         )
-    return header + "\n# TODO(agent): see the task instruction for what to create here.\n"
+    return header
 
 
 def terraconstructs_main_ts(spec: Spec) -> str:
@@ -594,10 +566,8 @@ def terraconstructs_main_ts(spec: Spec) -> str:
         f"""\
         // {spec.workspace_header()}
         //
-        // {ENTRYPOINT_PROVENANCE_LINE} App +
-        // provider bootstrap ONLY -- NOT the file you edit (see
-        // lib/scenario-stack.ts for that). Do not hand-edit; regenerate
-        // instead (`{REGENERATE_HINT}`).
+        // App and provider configuration; do not edit. The stack's resources
+        // are defined in lib/scenario-stack.ts.
         import {{ App }} from "cdktn";
         import {{ ScenarioStack }} from "./lib/scenario-stack";
 
@@ -626,20 +596,14 @@ def terraconstructs_stack_skeleton(spec: Spec) -> str:
         f"""\
         // {spec.workspace_header()}
         //
-        // {SKELETON_PROVENANCE_LINE}
-        // This is YOUR file -- the App/provider bootstrap (imports this
-        // class and instantiates it) lives in ../main.ts; do not modify
-        // that file. Empty on purpose: the agent fills this in per the task
-        // instruction. Do not hand-edit this header; regenerate instead
-        // (`{REGENERATE_HINT}`).
+        // The stack's resources. The app and provider configuration live in
+        // ../main.ts.
         import {{ Construct }} from "constructs";
         import {{ AwsStack, AwsStackProps }} from "terraconstructs/lib/aws";
 
         export class ScenarioStack extends AwsStack {{
           constructor(scope: Construct, id: string, props: AwsStackProps) {{
             super(scope, id, props);
-
-            // TODO(agent): see the task instruction for what to create here.
           }}
         }}
         """
@@ -658,8 +622,8 @@ def patch_awscdk_preflight(text: str) -> str:
     to assert on. write_environment() below byte-copies this same script
     into every generated task's environment/ (it ships in the image via
     that task's own Dockerfile COPY), but ALSO overwrites lib/ with an
-    empty-on-purpose ScenarioStack skeleton (awscdk_stack_skeleton() --
-    no resources at all, just a TODO comment for the agent) instantiated as
+    empty ScenarioStack skeleton (awscdk_stack_skeleton() -- no resources
+    at all) instantiated as
     stack id "ScenarioStack" (awscdk_bin_app_ts()). Left unpatched, this
     script would `cdk synth` a real "ScenarioStack.template.json" and then
     hard-require "ExampleStack.template.json" containing an
@@ -685,7 +649,7 @@ def patch_awscdk_preflight(text: str) -> str:
 def patch_terraconstructs_preflight(spec: Spec, text: str) -> str:
     """Same problem as patch_awscdk_preflight(), for terraconstructs:
     arms/terraconstructs/environment/preflight.sh is written for the
-    arm-level dev image's PreflightStack (stack id "cdktn-bench-preflight",
+    arm-level dev image's PreflightStack (stack id "preflight",
     with a real Bucket + LogGroup), but write_environment() overwrites
     app/main.ts with an empty ScenarioStack skeleton instantiated under
     stack id `spec.workspace_identity()` (terraconstructs_main_ts()). Patched
@@ -702,11 +666,11 @@ def patch_terraconstructs_preflight(spec: Spec, text: str) -> str:
     `Spec._terraconstructs_artifact_path_matches_workspace_identity` enforces
     at spec-load time."""
     text = text.replace(
-        'OUT_FILE="cdktf.out/stacks/cdktn-bench-preflight/cdk.tf.json"',
+        'OUT_FILE="cdktf.out/stacks/preflight/cdk.tf.json"',
         f'OUT_FILE="cdktf.out/stacks/{spec.workspace_identity()}/cdk.tf.json"',
     )
     text = text.replace(
-        'const path = "cdktf.out/stacks/cdktn-bench-preflight/cdk.tf.json";',
+        'const path = "cdktf.out/stacks/preflight/cdk.tf.json";',
         f'const path = "cdktf.out/stacks/{spec.workspace_identity()}/cdk.tf.json";',
     )
     old_node_check = (
@@ -738,7 +702,7 @@ def patch_terraconstructs_preflight(spec: Spec, text: str) -> str:
     assert old_node_check in text, "arms/terraconstructs preflight.sh's node check drifted"
     text = text.replace(old_node_check, new_node_check)
     text = text.replace(
-        'STACK_DIR="cdktf.out/stacks/cdktn-bench-preflight"',
+        'STACK_DIR="cdktf.out/stacks/preflight"',
         f'STACK_DIR="cdktf.out/stacks/{spec.workspace_identity()}"',
     )
     return text
@@ -4009,8 +3973,11 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         # against the state it finds after the agent phase. Unchanged means the
         # agent applied NOTHING and would otherwise have inherited the seed's
         # own convergence as a `converged` verdict. See SEED_STATE_IDENTITY_JQ.
+        # No scenario id and no arm: /logs is readable by the agent, the id may
+        # name the pitfall, and the verifier reads only these two fields
+        # (generator/tests/test_seed_deploy.py pins the key set).
         jq -n --arg identity "$seed_state_identity" \\
-          '{{outcome:"seed_deployed", scenario:"{spec.id}", arm:"{arm}", state_identity:$identity}}' \\
+          '{{outcome:"seed_deployed", state_identity:$identity}}' \\
           > {SEED_DEPLOY_RECEIPT_PATH} \\
           || fail seed_unverifiable "could not write the seed receipt to {SEED_DEPLOY_RECEIPT_PATH} -- the verifier fails closed without it" 3
 

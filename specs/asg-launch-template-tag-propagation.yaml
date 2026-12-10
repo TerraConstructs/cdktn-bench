@@ -119,8 +119,8 @@
 #
 # HARNESS FACT (checked directly against arms/hcl-raw/environment/workspace/
 # provider.tf, which the agent cannot edit -- see gen.py's ownership_note):
-# that file ALREADY declares `default_tags { tags = { project = "platform",
-# arm = "hcl-raw" } }` on the shared `provider "aws" {}` block. This is
+# that file ALREADY declares `default_tags { tags = { project = "platform"
+# } }` on the shared `provider "aws" {}` block. This is
 # unrelated to (and does not satisfy) this scenario's CostCenter/Environment
 # requirement -- `aws_autoscaling_group` has no `tags`/`tags_all` attribute
 # for default_tags to merge into at all, and the pre-existing default_tags

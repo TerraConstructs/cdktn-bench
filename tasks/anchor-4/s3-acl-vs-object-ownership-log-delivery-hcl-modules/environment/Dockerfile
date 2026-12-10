@@ -239,6 +239,13 @@ RUN set -eu; \
 # --- declares the UNION of every provider the vendored module tree names, not
 # --- just hashicorp/aws: `terraform init` resolves a module's whole tree, so a
 # --- provider only a never-called submodule declares still has to be present.
+# --- The entries are every distinct `source = "<namespace>/<name>"` under
+# --- ./modules/ except `kreuzwerker/docker` (lambda's docker-build submodule
+# --- needs a Docker daemon the agent container has not got, and mirroring it
+# --- took 370s of a 415s step against Harbor's 600s build_timeout_sec);
+# --- generator/tests/test_hcl_modules_image.py recomputes that set. `aws` is
+# --- pinned to the same version as arms/hcl-raw so the Terraform-shaped arms
+# --- resolve identical provider schemas (Amendments 48 and 60).
 WORKDIR /opt/mirror-src
 COPY mirror-src/main.tf ./main.tf
 RUN terraform providers mirror /opt/terraform-plugin-mirror \
@@ -284,6 +291,16 @@ COPY tf-registry/responder.py /opt/tf-registry/responder.py
 # --- registry.terraform.io host block that points `modules.v1` at the sidecar.
 # --- TF_CLI_CONFIG_FILE makes this the default for every `terraform`
 # --- invocation in the container, agent trials included. See ./terraformrc.
+# --- `tf-registry` there is the compose service of the sidecar
+# --- (./docker-compose.yaml; Amendment 46 (a): the sidecar is this image, and
+# --- (g): allow_internet stays at Harbor's default because the forced host
+# --- block, not the network policy, masks the public registry). The URL is
+# --- static, so ./preflight.sh and gates/tf_registry.py substitute 127.0.0.1
+# --- into a copy rather than editing it. The provider_installation block is
+# --- byte-identical to arms/hcl-raw's (test_hcl_modules_image.py).
+# --- Like every file COPY'd here, terraformrc, mirror-src/main.tf and the
+# --- fixtures are agent-readable: they carry plain prose only, and the
+# --- rationale lives in this file and docs/design/tf-module-registry-loopback.md.
 COPY terraformrc /etc/terraform.d/cli.tfrc
 ENV TF_CLI_CONFIG_FILE=/etc/terraform.d/cli.tfrc \
     TF_IN_AUTOMATION=true \
@@ -310,6 +327,13 @@ RUN chmod +x ./preflight.sh
 # never treats as entry_file makes it structurally impossible for such a
 # rewrite to delete the provider block — see ../../hcl-raw/README.md
 # "Generated-task workspace split".
+#
+# provider.tf is byte-identical to arms/hcl-raw's: the two Terraform arms
+# differ only in whether the agent composes registry modules, so a provider
+# configuration difference would confound every cross-arm comparison. Every
+# file COPY'd here is agent-readable, so the rationale lives in this file and
+# generator/tests/test_agent_visible_vocabulary.py holds the copies to plain
+# workspace prose.
 WORKDIR /app/project
 COPY workspace/provider.tf ./provider.tf
 COPY workspace/main.tf ./main.tf

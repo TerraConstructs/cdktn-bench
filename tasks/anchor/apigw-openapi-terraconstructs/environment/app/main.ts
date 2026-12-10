@@ -1,16 +1,14 @@
 // API Gateway REST API from an OpenAPI spec, with per-route Lambda integrations
 //
-// Generated entrypoint -- generator/gen.py. App +
-// provider bootstrap ONLY -- NOT the file you edit (see
-// lib/scenario-stack.ts for that). Do not hand-edit; regenerate
-// instead (`make gen`).
+// App and provider configuration; do not edit. The stack's resources
+// are defined in lib/scenario-stack.ts.
 import { App } from "cdktn";
 import { ScenarioStack } from "./lib/scenario-stack";
 
 const app = new App();
-new ScenarioStack(app, "apigw-openapi", {
+new ScenarioStack(app, "main-stack", {
   environmentName: "platform",
-  gridUUID: "apigw-openapi",
+  gridUUID: "main-stack",
   providerConfig: {
     region: "us-east-1",
   },

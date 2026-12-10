@@ -92,7 +92,7 @@ instruction:
         # per every tf_jsonpath below -- not raw `cdktn synth` output
         # (resource.<type>.<id> shape, which has no `planned_values` key at
         # all and would make every tf_jsonpath resolve to nothing).
-        artifact_path: cdktf.out/stacks/toy-ssm-parameter/plan.json
+        artifact_path: cdktf.out/stacks/main-stack/plan.json
         synth_command: "npx cdktn synth"
         json_fields: []
 

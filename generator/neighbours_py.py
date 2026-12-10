@@ -339,7 +339,7 @@ def seed(decl, aws, suffix=None):
             {"check": res["check"], "kind": res["kind"], "origin": res["origin"],
              "physical_name": name, "fingerprint": fp}
         )
-    return {"outcome": RECORDED, "spec": decl.get("spec", ""), "resources": entries}
+    return {"outcome": RECORDED, "resources": entries}
 
 
 def declared_mismatch(res, fp):
@@ -660,7 +660,6 @@ class FakeAws:
 
 
 SELFTEST_DECLARATION = {
-    "spec": "selftest",
     "resources": [
         {"check": "b", "kind": "s3_bucket", "origin": "out_of_band", "name_prefix": "selftest-b",
          "marker_key": "m.txt", "marker_body": "marker"},
@@ -753,7 +752,8 @@ def build_declaration(spec) -> dict:
     """The neighbours declaration: what the seeding creates and fingerprints,
     and what the survival tier checks the record against. Written verbatim to
     `pre_invoke/neighbours.json` and into `tests/verify.py`'s config, so both
-    halves read one document."""
+    halves read one document. Carries no scenario id: the record the seeding
+    writes from it lands in /logs, which the agent can read."""
     oob = {r.id: r for r in (spec.out_of_band.resources if spec.out_of_band else [])}
     resources = []
     for ref in spec.verifier.neighbours.resources:
@@ -767,7 +767,7 @@ def build_declaration(spec) -> dict:
         else:
             entry = {"check": ref.id, "kind": ref.kind, "origin": "seed", "physical_name": ref.physical_name}
         resources.append(entry)
-    return {"spec": spec.id, "resources": resources}
+    return {"resources": resources}
 
 
 def declaration_json(spec) -> str:

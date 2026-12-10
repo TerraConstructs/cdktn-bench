@@ -1,11 +1,11 @@
-# Preflight fixture 2 of 3: a module whose OWN source resolves a second module.
+# Preflight fixture 2 of 4: a module whose OWN source resolves a second module.
 #
 # route53 6.5.1's main.tf:114 calls `terraform-aws-modules/kms/aws` at 4.0.0
 # with no `count`/`for_each` on the call, so `init` must fetch kms 4.0.0 from
-# the sidecar even though `enable_dnssec` defaults false and the key is never
-# created. That second hop is why the allowlist carries kms twice (4.2.2, the
-# version an agent would pick, and this pinned 4.0.0): a responder that served
-# only the newest version of each name would pass fixture 1 and fail here.
+# the registry even though `enable_dnssec` defaults false and the key is never
+# created. That second hop is why the registry carries kms twice (4.2.2, the
+# newest, and this pinned 4.0.0): a registry that served only the newest
+# version of each name would pass fixture 1 and fail here.
 terraform {
   required_version = ">= 1.15"
   required_providers {
@@ -16,11 +16,9 @@ terraform {
   }
 }
 
-# Dummy, non-functional credentials plus the four skip_* flags arms/hcl-raw's
-# preflight fixture uses — never used to sign a real API call. `validate` needs
-# none of this; it is here so the fixture is the shape a task workspace has, and
-# so a future plan attempt has one less thing to change. See
-# ../../../../hcl-raw/README.md "What `terraform plan` needs".
+# Dummy, non-functional credentials plus `skip_*` flags — never used to sign a
+# real API call. `validate` needs none of this; it keeps the fixture
+# plannable without network access.
 provider "aws" {
   region = "us-east-1"
 
@@ -34,8 +32,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "platform"
-      arm     = "hcl-modules"
+      project = "preflight"
     }
   }
 }
@@ -44,5 +41,5 @@ module "preflight_zone" {
   source  = "terraform-aws-modules/route53/aws"
   version = "6.5.1"
 
-  name = "hcl-modules-preflight.example.com"
+  name = "preflight.example.com"
 }

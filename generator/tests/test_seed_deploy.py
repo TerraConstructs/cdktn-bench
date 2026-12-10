@@ -1074,7 +1074,7 @@ def test_a_proven_seed_lets_grading_proceed(tmp_path: Path) -> None:
     rc, logs = _run_test_sh_gate(
         tmp_path,
         "hcl_raw",
-        receipt={"outcome": "seed_deployed", "scenario": "named-resource-replacement"},
+        receipt={"outcome": "seed_deployed"},
         env={"SPEC_SEED_DEPLOY_REQUIRED": "true"},
     )
     assert rc == 0
@@ -1491,6 +1491,9 @@ def test_the_sandbox_reaches_seed_deployed_on_every_arm(tmp_path: Path) -> None:
         assert proof == {"outcome": "seed_deployed"}, f"{arm}: {proof}\n{out}"
         receipt = json.loads((box["logs"] / "seed-deploy-receipt.json").read_text())
         assert receipt["outcome"] == "seed_deployed"
+        # /logs is agent-readable, so the receipt names neither the scenario
+        # nor the arm.
+        assert set(receipt) == {"outcome", "state_identity"}, f"{arm}: {receipt}"
         # The receipt must carry the identity of the state THIS run deployed,
         # or the idempotence tier cannot tell it from the agent's.
         assert receipt["state_identity"], f"{arm}: receipt has no state_identity"
@@ -1501,6 +1504,30 @@ def test_the_sandbox_reaches_seed_deployed_on_every_arm(tmp_path: Path) -> None:
             )
         else:
             assert receipt["state_identity"] == "lineage=1f3c0a5e-seed;serial=7"
+
+
+def test_nothing_the_seed_leaves_for_the_agent_names_the_scenario(tmp_path: Path) -> None:
+    """ScriptRunner deletes /pre_invoke and /logs/pre_invoke before the agent
+    phase; everything else this script writes is readable by the agent. None of
+    it may carry the operator-facing scenario id, which may name the pitfall."""
+    _needs_bash_and_jq()
+    spec_id = _raw()["id"]
+    for arm in ARMS:
+        box = _seed_sandbox(tmp_path, arm)
+        rc, _, out = _run_seed_pre_invoke(box)
+        assert rc == 0, f"{arm}: seed proof exited {rc}\n{out}"
+        survivors = [
+            f
+            for d in (box["logs"], box["project"])
+            for f in d.rglob("*")
+            if f.is_file() and (box["logs"] / "pre_invoke") not in f.parents
+        ]
+        assert survivors, f"{arm}: the sandbox left nothing to scan"
+        for f in survivors:
+            assert spec_id not in f.read_text(errors="ignore"), (
+                f"{arm}: {f.relative_to(box['root'])} "
+                f"names the scenario id {spec_id!r} and survives into the agent phase"
+            )
 
 
 @pytest.mark.parametrize(

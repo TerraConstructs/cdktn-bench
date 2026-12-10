@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# preflight.sh — runs INSIDE the hcl-raw arm image.
-#
-# Proves the arm's toolchain works fully offline: terraform CLI + the
-# pre-warmed hashicorp/aws provider filesystem mirror are enough to
-# `init` and `validate` a minimal aws_s3_bucket config with zero network
-# access. `terraform plan` is attempted too (best-effort, dummy static
-# credentials) but is NOT required to pass this gate — see README.md
-# "What `terraform plan` needs" for why plan has a strictly higher bar
-# than validate.
+# Toolchain self-check: the terraform CLI and the local hashicorp/aws provider
+# mirror are enough to `init` and `validate` a minimal aws_s3_bucket
+# configuration with no network access. `terraform plan` is attempted too
+# (best-effort, dummy static credentials) but is not required to pass: plan
+# needs a configured provider client, validate only the provider schema.
 #
 # Exit code 0 iff terraform version + init + validate all succeed.
 set -euo pipefail
@@ -15,7 +11,7 @@ set -euo pipefail
 FIXTURES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/fixtures" && pwd)"
 
 echo "###############################################"
-echo "# hcl-raw preflight"
+echo "# terraform toolchain preflight"
 echo "###############################################"
 
 echo
@@ -23,7 +19,7 @@ echo "== terraform version =="
 terraform version
 
 echo
-echo "== jq version (bundled for oracle/verifier tooling) =="
+echo "== jq version =="
 jq --version
 
 echo
@@ -51,9 +47,8 @@ if terraform plan -input=false -out=/tmp/hcl-raw-preflight.tfplan 2>&1; then
 else
   plan_status=$?
   echo
-  echo "plan: did not succeed offline (exit ${plan_status}) — see README.md" \
-       "\"What terraform plan needs\" for the caveats this can hit" \
-       "(e.g. no network reachability to AWS endpoints at all)." >&2
+  echo "plan: did not succeed offline (exit ${plan_status}); plan needs a" \
+       "configured provider client, which can require reaching AWS endpoints." >&2
 fi
 
 echo

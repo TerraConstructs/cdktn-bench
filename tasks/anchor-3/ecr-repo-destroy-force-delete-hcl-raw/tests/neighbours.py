@@ -317,7 +317,7 @@ def seed(decl, aws, suffix=None):
             {"check": res["check"], "kind": res["kind"], "origin": res["origin"],
              "physical_name": name, "fingerprint": fp}
         )
-    return {"outcome": RECORDED, "spec": decl.get("spec", ""), "resources": entries}
+    return {"outcome": RECORDED, "resources": entries}
 
 
 def declared_mismatch(res, fp):
@@ -638,7 +638,6 @@ class FakeAws:
 
 
 SELFTEST_DECLARATION = {
-    "spec": "selftest",
     "resources": [
         {"check": "b", "kind": "s3_bucket", "origin": "out_of_band", "name_prefix": "selftest-b",
          "marker_key": "m.txt", "marker_body": "marker"},

@@ -4,22 +4,12 @@ import * as cdk from "aws-cdk-lib";
 import { ScenarioStack } from "../lib/scenario-stack";
 
 /**
- * Generated entrypoint -- generator/gen.py.
- * Regenerate, do not hand-edit.
+ * CDK app entrypoint; do not edit. The stack's resources are defined
+ * in lib/scenario-stack.ts.
  *
- * No `env: { account, region }` on purpose -- synth-only oracle
- * tiers never need AWS credentials or environment lookups
- * (`cdk synth --no-lookups`).
- *
- * Standard `new cdk.App()` (default synthesizer): live `cdk deploy`
- * uses the CDKToolkit bootstrap roles (`cdk-hnb659fds-*`, created by
- * deploy.sh's `cdk bootstrap`). The mutation agent runs as
- * `QALocalInvocationApplicationAdmin` (AdministratorAccess, DECISIONS.md
- * Amendment 24), which can assume those roles -- so this is the normal,
- * representative awscdk deploy path, deploying with the same broad
- * authority the hcl-raw arm's terraform gets (arm parity). CloudFormation
- * runs as the bootstrap cfn-exec-role, itself AdministratorAccess, so no
- * arm gets more authority than the other.
+ * No `env` is set, so the stack is environment-agnostic and
+ * `cdk synth --no-lookups` needs no AWS credentials. `cdk deploy` uses
+ * the account's standard CDK bootstrap roles.
  */
 const app = new cdk.App();
 

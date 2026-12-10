@@ -465,6 +465,36 @@ def test_the_toy_pre_invoke_seeds_and_records(tmp_path: Path) -> None:
     assert len(json.loads(state.read_text())["buckets"]) == 1
 
 
+def test_the_record_left_for_the_agent_phase_names_no_scenario(tmp_path: Path) -> None:
+    """/logs outside /logs/pre_invoke survives into the agent phase and is
+    readable by the agent, so nothing there may carry the scenario id."""
+    proc, root, record, _ = _run_pre_invoke(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    spec_id = load_spec(TOY).id
+    survivors = [
+        f for f in (root / "logs").rglob("*")
+        if f.is_file() and (root / "logs" / "pre_invoke") not in f.parents
+    ]
+    assert record in survivors
+    for f in survivors:
+        assert spec_id not in f.read_text(), f"{f.name} names {spec_id!r}"
+    assert "spec" not in json.loads(record.read_text())
+
+
+def test_no_declaration_in_the_corpus_names_its_scenario() -> None:
+    """The record is built from the declaration, so a declaration that named
+    its scenario would put the id in /logs for every spec, not only the toy."""
+    paths = [p for p in sorted((REPO_ROOT / "specs").glob("*.yaml")) if p.name != "split.yaml"]
+    checked = 0
+    for spec in (load_spec(p) for p in paths + [TOY]):
+        for arm in spec.arms.enabled_arms():
+            decl = gen.task_dir(spec, arm) / "pre_invoke" / "neighbours.json"
+            if decl.is_file():
+                checked += 1
+                assert spec.id not in decl.read_text(), decl
+    assert checked, "no task ships a neighbours declaration; this test checks nothing"
+
+
 def test_a_refused_create_aborts_the_pre_invoke(tmp_path: Path) -> None:
     proc, root, record, _ = _run_pre_invoke(
         tmp_path, fail={"iam create-role": "An error occurred (AccessDenied)"})

@@ -327,7 +327,11 @@ class TestSeedEmission:
     def test_greenfield_specs_still_get_the_empty_skeleton(self) -> None:
         spec = load_spec(REPO_ROOT / "specs" / "ecs-swappiness.yaml")
         assert gen.seed_entry_body(spec, "hcl_raw") is None
-        assert "TODO(agent)" in gen.hcl_raw_main_tf(spec)
+        skeleton = gen.hcl_raw_main_tf(spec)
+        assert skeleton.startswith(f"# {spec.workspace_header()}\n")
+        assert all(ln.startswith("#") for ln in skeleton.splitlines()), (
+            "a greenfield skeleton is a comment header and nothing else"
+        )
 
 
 # ---------------------------------------------------------------------------

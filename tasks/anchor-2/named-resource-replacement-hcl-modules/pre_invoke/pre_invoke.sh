@@ -261,8 +261,11 @@ python3 /pre_invoke/neighbours.py seed /pre_invoke/neighbours.json /logs/pre_inv
 # against the state it finds after the agent phase. Unchanged means the
 # agent applied NOTHING and would otherwise have inherited the seed's
 # own convergence as a `converged` verdict. See SEED_STATE_IDENTITY_JQ.
+# No scenario id and no arm: /logs is readable by the agent, the id may
+# name the pitfall, and the verifier reads only these two fields
+# (generator/tests/test_seed_deploy.py pins the key set).
 jq -n --arg identity "$seed_state_identity" \
-  '{outcome:"seed_deployed", scenario:"named-resource-replacement", arm:"hcl_modules", state_identity:$identity}' \
+  '{outcome:"seed_deployed", state_identity:$identity}' \
   > /logs/seed-deploy-receipt.json \
   || fail seed_unverifiable "could not write the seed receipt to /logs/seed-deploy-receipt.json -- the verifier fails closed without it" 3
 

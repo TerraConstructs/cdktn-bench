@@ -28,7 +28,7 @@ CONFIG = {'spec_id': 's3-lambda-log-retention',
  'toolchain': [('build', 'npx tsc -p tsconfig.json'),
                ('synth', 'npx cdktn synth'),
                ('tf-plan',
-                'cd cdktf.out/stacks/s3-lambda-log-retention && rm -rf .terraform '
+                'cd cdktf.out/stacks/main-stack && rm -rf .terraform '
                 '.terraform.lock.hcl || exit 1\n'
                 'terraform init -input=false \\\n'
                 '  && terraform plan -input=false -out=plan.tfplan \\\n'
@@ -36,7 +36,7 @@ CONFIG = {'spec_id': 's3-lambda-log-retention',
                 'TF_RC=$?\n'
                 'cd /app/project || true\n'
                 'exit "$TF_RC"\n')],
- 'artifact': 'cdktf.out/stacks/s3-lambda-log-retention/plan.json',
+ 'artifact': 'cdktf.out/stacks/main-stack/plan.json',
  'tier0': {'engine': 'jq', 'total': 6},
  'tier1': {'engine': 'opa',
            'header': 'OPA/Rego',

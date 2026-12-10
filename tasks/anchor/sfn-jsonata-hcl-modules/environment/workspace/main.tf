@@ -1,17 +1,10 @@
 # Step Functions order-batch transform (JSONata query language)
 #
-# Generated skeleton -- generator/gen.py.
-# This is YOUR file -- add your module and resource blocks below. The provider
-# bootstrap (the `terraform` and `provider "aws"` blocks) lives in
-# the separate, pre-seeded ./provider.tf -- do not create a second
-# `provider "aws"` block here, and do not modify provider.tf. Do not
-# hand-edit this header; regenerate instead
-# (`make gen`).
+# Modules and resources for this configuration. The `terraform` and `provider "aws"`
+# blocks live in ./provider.tf, which is shared configuration: do not
+# edit it or declare a second `provider "aws"` block here.
 #
-# A `module` block is written exactly as it would be against the
-# public registry (`source = "terraform-aws-modules/<name>/aws"`,
-# with a `version`); this environment's registry endpoint serves
-# them. A `source` naming a local path is not a registry source and
-# the verifier denies it.
-
-# TODO(agent): see the task instruction for what to create here.
+# Modules come from the registry, written as they would be against
+# the public one (`source = "terraform-aws-modules/<name>/aws"`, with
+# a `version`). Local-path module sources are not used in this
+# repository.

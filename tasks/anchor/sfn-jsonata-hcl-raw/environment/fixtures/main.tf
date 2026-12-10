@@ -1,8 +1,8 @@
-# Minimal preflight fixture for the hcl-raw arm's toolchain gate.
+# Minimal fixture for the toolchain self-check (../preflight.sh).
 #
 # `terraform validate` needs nothing beyond the provider *schema*, which comes
 # from the plugin binary in the filesystem mirror — no credentials, no network,
-# no AWS account. That's the hard offline requirement this arm must satisfy.
+# no AWS account.
 #
 # `terraform plan` is a different story: the AWS provider still has to
 # *configure* an SDK client, and depending on provider version/config it may
@@ -10,8 +10,7 @@
 # account id for ARN construction) or the EC2 instance-metadata service. The
 # four `skip_*` flags below plus static dummy credentials are what let plan
 # succeed against a brand-new (no prior state, no data sources) resource
-# without ever reaching the network — see README.md "What `terraform plan`
-# needs" for the full breakdown of which flag suppresses which network call.
+# without ever reaching the network.
 terraform {
   required_version = ">= 1.15"
   required_providers {
@@ -37,12 +36,11 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = "platform"
-      arm     = "hcl-raw"
+      project = "preflight"
     }
   }
 }
 
 resource "aws_s3_bucket" "preflight" {
-  bucket = "hcl-raw-preflight-example"
+  bucket = "preflight-example"
 }
