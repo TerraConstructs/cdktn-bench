@@ -83,7 +83,7 @@ from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 POLL_TIMEOUT_S = 180
 POLL_INTERVAL_S = 5
 
-REST_API_NAME = "apigw-redeploy-api"
+REST_API_NAME = "greeting-service-api"
 STAGE_NAME = "prod"
 # The routes this step's prompt asks for, and the ONLY routes this file knows
 # about. Deliberately not "the routes so far" or "the initial routes" --

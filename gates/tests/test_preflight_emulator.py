@@ -282,7 +282,7 @@ def test_a_seeded_files_task_matches_its_arm_plus_the_generator_block():
 
 
 @pytest.mark.parametrize("edit", [
-    lambda t: t.replace("COPY workspace/openapi/widgets-api.json ./openapi/widgets-api.json\n", ""),
+    lambda t: t.replace("COPY workspace/docs/widgets-api.md ./docs/widgets-api.md\n", ""),
     lambda t: t.replace("WORKDIR /app/project\nCOPY workspace/", "WORKDIR /app/project\nRUN true\nCOPY workspace/"),
     lambda t: t + "RUN true\n",
 ])

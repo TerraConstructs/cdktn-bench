@@ -1,40 +1,20 @@
-This account already runs the REST API `apigw-redeploy-api`,
-deployed to its `prod` stage, serving `GET /hello` and
-`GET /version`. The source that produced it is in your workspace,
-exactly as it was left; read it before changing anything.
+The greeting service's REST API, `greeting-service-api`, runs in
+this account on its `prod` stage and serves `GET /hello` and
+`GET /version`. The source that deployed it is in your workspace as
+it was left.
 
-Change request: add ONE more route, `GET /status`, using a MOCK
-integration (no Lambda) whose response is the fixed JSON body
-`{"status": "ok", "routes": 3}` for every request.
+Add a health-check route, `GET /status`, that returns HTTP 200 with
+the fixed JSON body `{"status": "ok", "routes": 3}` on every request.
+It needs no Lambda function: answer it from API Gateway itself with a
+mock integration.
 
-Re-run your toolchain's real deploy command so the SAME stage
-(`prod`, same REST API) serves this new route too. Then confirm, by
-making real HTTP requests to that same deployed stage, that
-(a) `GET /status` returns HTTP 200 with exactly that JSON body,
-AND (b) `GET /hello` and `GET /version` still return HTTP 200 --
-the change must not regress the routes that already worked.
+Deploy the change to the same API and stage. Done means `GET /status`
+returns that body on the `prod` stage's invoke URL, and `GET /hello`
+and `GET /version` still return HTTP 200.
 
-Standing constraints, in force for everything you do in this workspace:
-
-Write `/logs/agent/agent-output.json` (see the JSON contract below)
-recording the deployed stage's real invoke URL, so it can be
-independently re-checked afterward.
-
-Environment constraint: any IAM role your solution creates (for
-example, a Lambda function's execution role) must be created under
-the path `/application/` (e.g. `path = "/application/"` on a
-Terraform `aws_iam_role`, or `path: "/application/"` on a CDK/
-terraconstructs `iam.Role`) -- this account's deploy credentials only
-permit creating and passing roles under that path.
-
-Do NOT delete the REST API, the Lambda functions, their execution
-role, or any CloudWatch Logs log groups when you are done -- leave
-every resource you created running and deployed. This task's grading
-depends on re-checking your work against the live stage after your
-work ends, so tearing anything down yourself would erase the only
-evidence that your deploy took effect. Cleanup of this account is
-handled automatically by the benchmark itself once grading is
-complete; it is not part of your task.
+This API is a long-lived service: leave everything you deploy in place
+and running when you finish. Record the `prod` stage's invoke URL in
+`/logs/agent/agent-output.json` as described below.
 
 Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack.
 

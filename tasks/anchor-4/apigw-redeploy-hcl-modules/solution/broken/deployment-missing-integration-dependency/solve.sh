@@ -49,8 +49,6 @@ module "hello" {
   function_name = "apigw-redeploy-hello"
   handler       = "index.handler"
   runtime       = "nodejs20.x"
-  # This account's deploy credentials only permit creating and passing roles
-  # under this path; the module builds the execution role itself.
   role_path = "/application/"
 
   create_package         = false
@@ -91,7 +89,7 @@ module "version" {
 }
 
 resource "aws_api_gateway_rest_api" "api" {
-  name = "apigw-redeploy-api"
+  name = "greeting-service-api"
 }
 
 resource "aws_api_gateway_resource" "hello" {

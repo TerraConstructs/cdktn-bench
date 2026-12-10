@@ -47,7 +47,7 @@ export class ScenarioStack extends AwsStack {
         "exports.handler = async () => ({ statusCode: 200, body: 'get' });",
       ),
     });
-    // BUG: not part of the seeded OpenAPI spec -- exists only to push the
+    // BUG: not part of the seeded design note -- exists only to push the
     // total method count to 4, violating route-count-correct.
     const deleteWidgetFn = new compute.LambdaFunction(this, "DeleteWidgetFn", {
       runtime: compute.Runtime.NODEJS_20_X,

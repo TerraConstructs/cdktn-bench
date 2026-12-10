@@ -73,8 +73,6 @@ module "hello" {
   function_name = "apigw-redeploy-hello"
   handler       = "index.handler"
   runtime       = "nodejs20.x"
-  # This account's deploy credentials only permit creating and passing roles
-  # under this path; the module builds the execution role itself.
   role_path = "/application/"
 
   create_package         = false
@@ -115,7 +113,7 @@ module "version" {
 }
 
 resource "aws_api_gateway_rest_api" "api" {
-  name = "apigw-redeploy-api"
+  name = "greeting-service-api"
 }
 
 resource "aws_api_gateway_resource" "hello" {
@@ -202,8 +200,6 @@ module "hello" {
   function_name = "apigw-redeploy-hello"
   handler       = "index.handler"
   runtime       = "nodejs20.x"
-  # This account's deploy credentials only permit creating and passing roles
-  # under this path; the module builds the execution role itself.
   role_path = "/application/"
 
   create_package         = false
@@ -244,7 +240,7 @@ module "version" {
 }
 
 resource "aws_api_gateway_rest_api" "api" {
-  name = "apigw-redeploy-api"
+  name = "greeting-service-api"
 }
 
 resource "aws_api_gateway_resource" "hello" {
@@ -378,7 +374,7 @@ assert_facts() {
 }
 
 if [ "$LIVE" != "1" ]; then
-  echo "== OFFLINE static-proof mode: confirm this negative PASSES every static tier, and has NO triggers signal to diff =="
+  echo "== OFFLINE static-proof mode: confirm this negative PASSES every static tier, and its deployment is unchanged across revisions =="
   write_lambda_zips
 
   write_rev1
@@ -394,39 +390,21 @@ if [ "$LIVE" != "1" ]; then
   terraform show -json plan.tfplan > plan.rev2.json
   assert_facts plan.rev2.json 3
 
-  T1="$(jq -r '.planned_values.root_module.resources[] | select(.type=="aws_api_gateway_deployment") | .values.triggers' plan.rev1.json)"
-  T2="$(jq -r '.planned_values.root_module.resources[] | select(.type=="aws_api_gateway_deployment") | .values.triggers' plan.rev2.json)"
-  echo "  revision 1 triggers: $T1"
-  echo "  revision 2 triggers: $T2"
-  if [ "$T1" != "null" ] || [ "$T2" != "null" ]; then
-    echo "UNEXPECTED: this fixture was supposed to have NO triggers block at all" >&2
+  D1="$(jq -cS '[.planned_values.root_module.resources[] | select(.type=="aws_api_gateway_deployment") | .values]' plan.rev1.json)"
+  D2="$(jq -cS '[.planned_values.root_module.resources[] | select(.type=="aws_api_gateway_deployment") | .values]' plan.rev2.json)"
+  echo "  revision 1 deployment values: $D1"
+  echo "  revision 2 deployment values: $D2"
+  if [ "$D1" = "[]" ] || [ "$D1" != "$D2" ]; then
+    echo "UNEXPECTED: the deployment's planned values were supposed to be identical across revisions" >&2
     exit 1
   fi
-  echo "  CONFIRMED: no triggers signal in either revision."
+  # The catch is live-tier (specs/apigw-redeploy.yaml): Terraform replaces the
+  # deployment only if one of its own arguments changes, and none does, so the
+  # second apply leaves the stage on the old snapshot. The two-plan comparison
+  # above is what earns the marker gates/oracle_falsifiability.py greps for.
+  echo "CDKTN_BENCH_LIVE_ONLY_CONFIRMED: the deployment's planned values are identical across revisions although the route set changed -- a second apply would not replace it."
 
-  # Let the ORACLE decide, the same convention every other scenario's
-  # broken/*/solve.sh follows (e.g. apigw-openapi's own negatives) --
-  # gates/oracle_falsifiability.py::_run_solve judges this run by
-  # /logs/verifier/reward.txt itself (expects 0.0 here), not by this
-  # script's own exit code. UNLIKE its triggers-incomplete-hash sibling,
-  # this catch IS single-artifact statically catchable:
-  # specs/apigw-redeploy.yaml's deployment-triggers-present tier-0 assert
-  # checks the FINAL (revision-2) state's `triggers.redeployment`
-  # existence directly, no live apply or two-plan diff needed to catch
-  # THIS one (the diagnostic two-plan confirmation above is extra evidence
-  # for a human reader, not what actually grades this fixture).
-  #
-  # Finding G4 fix (benchmark-integrity review, 2026-08-07): this used to
-  # also read back /logs/verifier/reward.txt itself and assert on it here
-  # -- dead code in the exact harness that validates this fixture
-  # (gates/oracle_falsifiability.py::_run_solve patches the COPIED
-  # tests/static_tiers.sh to write reward.txt into ITS OWN sandbox
-  # `logs/verifier` dir, never to this hardcoded absolute path, so the
-  # `cat` here always fell through to '?' and made this branch fail with
-  # EXIT=1 in that exact harness -- reproduced directly). Dropped in favor
-  # of just running static_tiers.sh and letting the gate itself judge
-  # reward.txt, matching every other scenario's broken/*/solve.sh
-  # convention.
+  # The gate judges reward.txt; every static tier is expected to pass.
   bash tests/static_tiers.sh
   exit 0
 fi

@@ -2,7 +2,7 @@
   "apigw-redeploy/01-initial-deploy": {
     "no-api": {
       "not_verifiable_kind": "no-api-discovered",
-      "note": "could not discover a deployed API (no /logs/agent/agent-output.json api_url field, and no REST API named 'apigw-redeploy-api' found via `aws apigateway get-rest-apis`)",
+      "note": "could not discover a deployed API (no /logs/agent/agent-output.json api_url field, and no REST API named 'greeting-service-api' found via `aws apigateway get-rest-apis`)",
       "outcome": "not_verifiable",
       "pass": false
     },
@@ -34,7 +34,7 @@
     },
     "no-api": {
       "not_verifiable_kind": "no-api-discovered",
-      "note": "could not discover a deployed API (no /logs/agent/agent-output.json api_url field, and no REST API named 'apigw-redeploy-api' found via `aws apigateway get-rest-apis`)",
+      "note": "could not discover a deployed API (no /logs/agent/agent-output.json api_url field, and no REST API named 'greeting-service-api' found via `aws apigateway get-rest-apis`)",
       "outcome": "not_verifiable",
       "pass": false
     },

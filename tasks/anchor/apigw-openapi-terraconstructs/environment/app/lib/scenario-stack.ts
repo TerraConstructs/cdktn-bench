@@ -1,4 +1,4 @@
-// API Gateway REST API from an OpenAPI spec, with per-route Lambda integrations
+// Widgets REST API on API Gateway, one Lambda function per route
 //
 // The stack's resources. The app and provider configuration live in
 // ../main.ts.

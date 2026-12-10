@@ -15,8 +15,7 @@ which every solution/**/solve.sh ends with).
 
 STEP '01-initial-deploy' oracle (SCHEMA.md §2.6): a SUBSET of this spec's
 structural_asserts: rest-api-exists, deployment-exists, lambda-function-exists,
-proxy-integration-wired, deployment-triggers-present,
-deployment-depends-on-all-methods.
+proxy-integration-wired, deployment-depends-on-all-methods.
 
 It lives in steps/01-initial-deploy/tests/, never in the shared tests/: Harbor
 uploads the shared tests dir during EVERY step's verification and only empties
@@ -41,7 +40,7 @@ CONFIG = {'spec_id': 'apigw-redeploy',
                 '-refresh=false -out=plan.tfplan && terraform show -json '
                 'plan.tfplan > plan.json')],
  'artifact': 'plan.json',
- 'tier0': {'engine': 'jq', 'total': 5},
+ 'tier0': {'engine': 'jq', 'total': 4},
  'tier1': {'engine': 'opa',
            'header': 'OPA/Rego',
            'policy': 'policy.rego',

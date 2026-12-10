@@ -28,7 +28,7 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const api = new compute.RestApi(this, "RedeployApi", {
-      restApiName: "apigw-redeploy-api",
+      restApiName: "greeting-service-api",
       deploy: false,
     });
 

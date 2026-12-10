@@ -37,7 +37,7 @@ rm -rf cdktf.out
 npx --no-install cdktn synth
 echo
 
-OUT_FILE="cdktf.out/stacks/main-stack/cdk.tf.json"
+OUT_FILE="cdktf.out/stacks/widgets-api/cdk.tf.json"
 if [ ! -f "$OUT_FILE" ]; then
   echo "FAIL: expected synth output not found at $OUT_FILE"
   find cdktf.out -maxdepth 3 -type f || true
@@ -47,7 +47,7 @@ fi
 echo "=== validating synthesized Terraform JSON ==="
 node <<'NODE'
 const fs = require("fs");
-const path = "cdktf.out/stacks/main-stack/cdk.tf.json";
+const path = "cdktf.out/stacks/widgets-api/cdk.tf.json";
 const doc = JSON.parse(fs.readFileSync(path, "utf8"));
 
 const resourceTypes = Object.keys(doc.resource || {});
@@ -64,7 +64,7 @@ echo
 echo "=== provider filesystem mirror contents ==="
 find /opt/terraform-plugin-mirror -type f | sort
 
-STACK_DIR="cdktf.out/stacks/main-stack"
+STACK_DIR="cdktf.out/stacks/widgets-api"
 echo
 echo "=== terraform init (offline: filesystem_mirror only, no direct{} fallback) ==="
 ( cd "$STACK_DIR" && rm -rf .terraform .terraform.lock.hcl && terraform init -input=false )

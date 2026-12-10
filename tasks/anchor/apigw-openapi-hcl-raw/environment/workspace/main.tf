@@ -1,4 +1,4 @@
-# API Gateway REST API from an OpenAPI spec, with per-route Lambda integrations
+# Widgets REST API on API Gateway, one Lambda function per route
 #
 # Resources for this configuration. The `terraform` and `provider "aws"`
 # blocks live in ./provider.tf, which is shared configuration: do not

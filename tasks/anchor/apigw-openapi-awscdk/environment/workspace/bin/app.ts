@@ -14,5 +14,5 @@ import { ScenarioStack } from "../lib/scenario-stack";
 const app = new cdk.App();
 
 new ScenarioStack(app, "ScenarioStack", {
-  description: "API Gateway REST API from an OpenAPI spec, with per-route Lambda integrations",
+  description: "Widgets REST API on API Gateway, one Lambda function per route",
 });

@@ -7,7 +7,7 @@ verbatim copy of its arm's Dockerfile, which COPYs only the NAMED arm-level
 workspace paths it knows about (`COPY workspace/provider.tf ./provider.tf`, ...).
 The generator, meanwhile, writes extra files into the task's workspace dir —
 spec `seeded_files` (specs/SCHEMA.md §2.5), e.g. apigw-openapi's
-`openapi/widgets-api.json` and `lambda/placeholder.zip`. Those files therefore
+`docs/widgets-api.md` and `lambda/placeholder.zip`. Those files therefore
 existed on the HOST (in the build context, and in the sandbox tree
 gates/oracle_falsifiability.py copies directly — which is exactly what masked
 the bug) but were never inside the agent's container, while the generated
@@ -223,7 +223,7 @@ def test_guard_fails_when_a_copy_is_dropped(tmp_path: Path) -> None:
             sources, f"workspace/{p.relative_to(env_dir / 'workspace').as_posix()}"
         )
     ]
-    assert uncovered == ["lambda/placeholder.zip", "openapi/widgets-api.json"]
+    assert uncovered == ["docs/widgets-api.md", "lambda/placeholder.zip"]
 
 
 def test_copy_parser_handles_the_shapes_the_arm_dockerfiles_use() -> None:

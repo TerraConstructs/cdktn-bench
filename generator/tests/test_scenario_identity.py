@@ -142,10 +142,9 @@ def _prompt_literals(spec: Spec, arm: str) -> set[str]:
     """Tokens built FROM the scenario id that the agent's own prompt hands it.
 
     The only admissible reason to scrub a token before a leak scan is that the
-    agent is TOLD it — `apigw-redeploy-api` is the REST API's required name and
-    step 01's prompt says "named EXACTLY `apigw-redeploy-api`". Such a token
-    reveals exactly as much as the prompt does, which is the definition of not
-    a leak.
+    agent is TOLD it — e.g. a resource name the prompt requires, built from
+    the spec id. Such a token reveals exactly as much as the prompt does, which
+    is the definition of not a leak.
 
     Derived from the emitted prompt rather than declared in a list, so it
     cannot drift: a token stops being scrubbed the moment the prompt stops

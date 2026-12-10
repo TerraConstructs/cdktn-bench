@@ -39,10 +39,6 @@ ASSERTS = [
     ('proxy-integration-wired',
      '.planned_values.root_module.resources | .[] | select(.type=="aws_api_gateway_integration") | .values.type',
      'contains', 'AWS_PROXY'),
-    # $.planned_values.root_module.resources[?(@.type=='aws_api_gateway_deployment')].values.triggers.redeployment
-    ('deployment-triggers-present',
-     '.planned_values.root_module.resources | .[] | select(.type=="aws_api_gateway_deployment") | .values.triggers.redeployment',
-     'exists', None),
 ]
 
 if len(sys.argv) != 2:

@@ -40,7 +40,7 @@ CONFIG = {'spec_id': 'apigw-redeploy',
                 '-refresh=false -out=plan.tfplan && terraform show -json '
                 'plan.tfplan > plan.json')],
  'artifact': 'plan.json',
- 'tier0': {'engine': 'jq', 'total': 6},
+ 'tier0': {'engine': 'jq', 'total': 5},
  'tier1': {'engine': 'opa',
            'header': 'OPA/Rego',
            'policy': 'policy.rego',

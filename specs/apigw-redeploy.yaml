@@ -1,65 +1,18 @@
 # specs/apigw-redeploy.yaml
 #
-# Slice G (2026-08-06). Design source: docs/apigw-redeploy-mechanics.md
-# (verified mechanics), docs/slice-g-recon.md (generator/schema gap
-# inventory), the apigw-openapi static sibling (specs/apigw-openapi.yaml).
-# DECISIONS.md "Slice G" amendment records the schema/generator extensions
-# this spec is the first (and, as of this writing, only) consumer of:
-# verifier.live_check.enabled may now be true (spec_model.LiveCheck), a
-# catch may restrict which arms need a broken/ fixture
-# (spec_model.Catch.applies_to), and predicted_tier_caught may be "live"
-# (a catch invisible to every static tier by construction, gated instead
-# by gates/oracle_falsifiability.py's LIVE_ONLY_CONFIRMED_MARKER check --
-# see that module's "live" branch).
+# A two-step, live scenario. Step 01 asks for a REST API with two Lambda-backed
+# routes, deployed and serving. Step 02, delivered only after step 01 verifies
+# green, asks for one more route on the same stage. The catch: an API Gateway
+# deployment is an immutable snapshot, and adding a route does not create a new
+# one unless something in the IaC ties the deployment to the API's shape. The
+# arbiter is behavioural: each step's hand-authored tests/live_check.py (gating)
+# requests the routes on the deployed stage.
 #
-# UNLIKE every other v1 scenario, this one tests a DAY-2 iteration: the
-# agent must author + LIVE-deploy a real API Gateway REST API, and then --
-# in a SECOND, separately-prompted step -- apply a change request and
-# LIVE-redeploy it, against the dedicated benchmark account (886312446417,
-# us-east-1 only -- see DECISIONS.md "Slice G" / CONTEXT). Each step's
-# static tiers grade that step's delivered file; the live behavioral fact
-# -- did the deploy actually serve? did the SECOND deploy actually serve
-# the modification, or does the stage keep serving stale content -- is
-# graded by each step's own hand-authored tests/live_check.py (GATING for
-# this scenario, SCHEMA.md §5).
-#
-# MULTI-STEP as of 2026-08-20 (DECISIONS.md Amendment 27,
-# docs/prompt-decomposition-audit.md). It used to be ONE prompt that
-# narrated both days -- "Step 1 ... Step 2 -- apply the prescribed
-# modification ... add ONE more route, `GET /status`, using a MOCK
-# integration whose response is the fixed JSON body {...}". That is
-# foreshadowing: an agent told about the change up front authors the
-# three-route API in one pass and never performs a second deploy at all,
-# so the redeploy-trigger trap this scenario exists for never fires. The
-# instruction is now decomposed into `steps:` below -- step 01 has ZERO
-# knowledge of /status, and step 02's prompt is delivered only after step
-# 01 has verified green (min_reward hard gate, Amendment 26 §3).
-#
-# The old prompt ALSO named the trap outright ("A second deploy that does
-# not actually create a new, live-serving deployment behind the stage ...
-# is exactly the mistake this task exists to test for"). That paragraph is
-# DELETED, not relocated: it is answer-key material, and it appears in
-# neither step.
-#
-# STEP NAMES are deliberately generic ("01-initial-deploy",
-# "02-change-request") rather than descriptive ("02-add-status-route").
-# Step names live in task.toml and on disk -- host-side only, never
-# uploaded to the agent's container -- but a name that spells out the
-# day-2 change is one accidental log line or future feature away from
-# being a leak, and costs nothing to avoid.
-#
-# WHO DEPLOYS: the AGENT, in BOTH steps. DECISIONS.md Amendment 26 §2
-# makes the harness the default deployer (steps/<n>/pre_invoke), and this
-# spec explicitly opts out -- no step declares `pre_invoke`. The deploy
-# loop IS the measurement here (`triggers-incomplete-hash` is a
-# predicted_tier_caught: "live" catch: only the AGENT's own second apply
-# producing no new deployment discriminates it). Step 02 needs no harness
-# action at all: Harbor keeps ONE container alive across every step
-# (harbor/trial/multi_step.py::_run stops the environment once, after the
-# loop) and uploads a step workdir only if steps/<n>/workdir/ exists,
-# which the generator does not emit -- so step 02's agent opens the very
-# workspace, terraform state and deployed stack its own step-01 self left
-# behind. Full justification: docs/prompt-decomposition-audit.md §3.
+# The agent deploys in both steps (no `pre_invoke`): its own second deploy is
+# the measurement. Step 01's prompt must carry no hint of step 02 -- see
+# docs/prompt-decomposition-audit.md and the deny-lists in
+# generator/tests/test_multistep_emission.py. Mechanics:
+# docs/apigw-redeploy-mechanics.md.
 
 id: apigw-redeploy
 title: "API Gateway REST API: deploy, confirm, modify, re-deploy (day-2 iteration)"
@@ -132,9 +85,7 @@ arms:
       catches live on — the rest API, the routes, the deployment with its
       dependency edge and its `triggers` hash, the stage — stays raw HCL here.
       `terraform-aws-modules/lambda/aws` 8.13.4 authors each route's function,
-      its execution role (`role_path = "/application/"`, which the
-      standing constraint requires and the module exposes at variables.tf:507),
-      its log group and its API-Gateway invoke permission from one call, which
+      its execution role, its log group and its API-Gateway invoke permission from one call, which
       is the only place composition replaces hand-wiring in this scenario.
       Enabled anyway, and the measurement that gated it is the one this
       scenario is about: both revisions were planned through the loopback
@@ -151,51 +102,21 @@ arms:
       role would be composition theatre rather than composition.
 
 instruction:
-  # SHARED across every step (SCHEMA.md §2.6): the parts of the prompt that
-  # are true at every point in this scenario's life. The DAY-SPECIFIC work
-  # lives in `steps:` below -- that split is the whole point of the
-  # decomposition, so nothing here may name a route, an integration type, or
-  # a revision.
-  #
-  # Note this body is NEVER delivered on its own: a multi-step task has no
-  # root instruction.md (harbor/models/task/task.py sets Task.instruction=""
-  # when [[steps]] is present). gen.py prepends each step's own shared_body
-  # to it, so every step's prompt carries these standing constraints -- which
-  # it must, because sessions are FRESH per step (Amendment 26 §1) and the
-  # agent cannot be assumed to remember them.
+  # Appended to every step's own body (SCHEMA.md §2.6): sessions are fresh per
+  # step, so anything true for the whole life of the service goes here. It must
+  # not name a route, an integration type or a change.
   shared_body: |
-    Standing constraints, in force for everything you do in this workspace:
-
-    Write `/logs/agent/agent-output.json` (see the JSON contract below)
-    recording the deployed stage's real invoke URL, so it can be
-    independently re-checked afterward.
-
-    Environment constraint: any IAM role your solution creates (for
-    example, a Lambda function's execution role) must be created under
-    the path `/application/` (e.g. `path = "/application/"` on a
-    Terraform `aws_iam_role`, or `path: "/application/"` on a CDK/
-    terraconstructs `iam.Role`) -- this account's deploy credentials only
-    permit creating and passing roles under that path.
-
-    Do NOT delete the REST API, the Lambda functions, their execution
-    role, or any CloudWatch Logs log groups when you are done -- leave
-    every resource you created running and deployed. This task's grading
-    depends on re-checking your work against the live stage after your
-    work ends, so tearing anything down yourself would erase the only
-    evidence that your deploy took effect. Cleanup of this account is
-    handled automatically by the benchmark itself once grading is
-    complete; it is not part of your task.
+    This API is a long-lived service: leave everything you deploy in place
+    and running when you finish. Record the `prod` stage's invoke URL in
+    `/logs/agent/agent-output.json` as described below.
   placeholders: []
   per_arm:
     awscdk:
-      # NOTE the missing `MockIntegration`: this SPEC-level line used to
-      # name it, which leaked the day-2 integration type into the day-1
-      # prompt on this arm ALONE -- a foreshadowing defect AND an arm-parity
-      # one (docs/prompt-decomposition-audit.md §2 "Leak 4"). Every step
-      # below declares its own per-arm language line, so this one is only a
-      # fallback; it is kept non-foreshadowing so it can never become the
-      # leak again by a step forgetting to override it.
-      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs (apigateway.RestApi, LambdaIntegration). Deploy for real with `npx cdk deploy`."
+      # Language lines name the toolchain only, never a construct class: a
+      # class name given to one arm and not the others is an API hint the
+      # other arms pay to discover. Every step declares its own line; this one
+      # is the fallback.
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs. Deploy for real with `npx cdk deploy`."
       output_contract:
         entry_file: lib/scenario-stack.ts
         artifact_path: cdk.out/ScenarioStack.template.json
@@ -298,33 +219,27 @@ catches:
   - name: stale-deployment-no-triggers
     taxonomy: graph-dependency
     description: >
-      hcl_raw only (no meaningful equivalent on awscdk/terraconstructs --
-      both L2 arms always compute SOME hash-salted trigger/logical-id
-      automatically; there is no direct way to omit it short of the
-      escape-hatch mistake `deployment-missing-integration-dependency`
-      above already covers). The `aws_api_gateway_deployment` resource has
-      NO `triggers` block at all -- `depends_on` is left CORRECT and
-      complete, isolating this fixture to ONLY this catch (the existing
-      `deployment-missing-integration-dependency` tier-1 depends_on-
-      coverage check still finds every integration correctly listed and
-      passes). Statically, single-artifact-catchable: the FINAL delivered
-      main.tf's `aws_api_gateway_deployment.this` resource has no
-      `triggers.redeployment` value at all (tier "0" existence check).
-      LIVE consequence (docs/apigw-redeploy-mechanics.md §3/§6(c), not what
-      this catch's own tier-0 check exercises, but the real-world failure
-      this static fact predicts): Terraform only replaces a resource when
-      one of ITS OWN arguments changes; with `triggers` gone, the only
-      argument left (`rest_api_id`) never changes between revisions, so a
-      real second `terraform apply` shows "0 to change" for the deployment
-      and the stage keeps serving the OLD deployment -- `GET /status`
-      404s/403s live despite `terraform apply` exiting 0.
-      hcl_modules is in scope for the same reason hcl_raw is and no module
-      changes it: the `aws_api_gateway_deployment` is a raw resource on that arm
-      too, so omitting its `triggers` block is available, plans clean, and is
-      read by the same tier-0 existence check. The two L2 arms stay excluded.
+      The `aws_api_gateway_deployment` has nothing tying it to the API's
+      shape -- no `triggers`, no `replace_triggered_by`, nothing that changes
+      when a route is added -- while `depends_on` stays correct and complete,
+      isolating this fixture from `deployment-missing-integration-dependency`.
+      Terraform replaces a resource only when one of its own arguments
+      changes; the only one left (`rest_api_id`) never does, so the second
+      `terraform apply` reports "0 to change" for the deployment and the
+      stage keeps serving the old snapshot: `GET /status` is not served
+      although the apply exits 0 (docs/apigw-redeploy-mechanics.md §3).
+      Caught live, by step 02's live_check.py requesting `GET /status` on the
+      stage. No static tier grades it: the plan JSON cannot show every way to
+      couple a deployment to the API (`lifecycle.replace_triggered_by` is not
+      in `terraform show -json` output at all), so a static check would fail
+      working solutions. The fixture earns the live marker by planning both
+      revisions and showing the deployment's planned values are identical.
+      hcl_raw and hcl_modules only: the deployment is a raw resource on both,
+      and both L2 arms couple it automatically (CDK salts the logical id,
+      terraconstructs emits a triggers hash).
     predicted_tier_caught:
-      awscdk: "0"
-      hcl: "0"
+      awscdk: "live"
+      hcl: "live"
       terraconstructs_override: null
       hcl_modules_override: null
     applies_to: [hcl_raw, hcl_modules]
@@ -369,34 +284,23 @@ catches:
 
 oracle:
   intent: >
-    Exactly one API Gateway REST API exists (named `apigw-redeploy-api`),
-    implementing three routes in its FINAL delivered state: `GET /hello`
-    and `GET /version`, each with an AWS_PROXY Lambda integration to a
-    real Lambda function, and `GET /status`, with a MOCK integration
-    (no Lambda) returning the fixed JSON body `{"status": "ok", "routes":
-    3}`. The API's deployment resource depends on every route's method
-    (CFN DependsOn / TF depends_on+triggers) -- it must not be constructed
-    in a way that could provision before, or without ever picking up, any
-    route. On every Terraform-shaped arm, the deployment resource also
-    carries a non-null `triggers.redeployment` value -- TF's own
-    redeploy-on-change mechanism (docs/apigw-redeploy-mechanics.md §1) --
-    without which a second, real `terraform apply` is not guaranteed to
-    create a new deployment when the route set changes (awscdk has no
-    equivalent static fact to check: CDK's own logical-ID salting is
-    unconditional and cannot be omitted by idiomatic L2 usage, only
-    bypassed via the same escape hatch `deployment-missing-integration-
-    dependency` already covers). The API is deployed to a stage named
-    `prod`.
+    Exactly one API Gateway REST API exists, deployed to a stage named
+    `prod`, implementing three routes in its final state: `GET /hello` and
+    `GET /version`, each with an AWS_PROXY Lambda integration to a real
+    Lambda function, and `GET /status`, with a MOCK integration (no Lambda)
+    returning the fixed JSON body `{"status": "ok", "routes": 3}`. The API's
+    deployment depends on every route's method (CFN DependsOn / TF
+    depends_on or triggers references): it must not be able to provision
+    before, or without picking up, any route.
 
-    Known v1 scope limitation, matching apigw-openapi's own documented
-    limitation for a structurally identical reason: this oracle grades the
-    FINAL delivered file only (the only artifact a real trial's verifier
-    ever has). Whether the SECOND live deploy actually took effect --
-    genuinely the entire point of this scenario -- is not a fact any
-    single-artifact static tier can express; it is checked instead by
-    tests/live_check.py (hand-authored, SCHEMA.md §5 verifier.live_check,
-    non-gating but genuinely exercised for the first time in this
-    benchmark) against the REAL resources the agent's own trial deployed.
+    Whether the change actually reached the stage is graded by outcome, not
+    by mechanism: step 02's live_check.py (gating) requests `GET /status`,
+    `GET /hello` and `GET /version` on the deployed `prod` stage after the
+    agent's own deploy. Any way of making the deployment follow the API's
+    configuration passes (a `triggers` map under any key,
+    `replace_triggered_by`, CDK's hashed logical id, terraconstructs'
+    automatic hash); none is required statically, and step 01 is graded as a
+    correct day-1 deployment with no redeploy mechanism asked of it.
 
   # awscdk tier-1 engine (SCHEMA.md §4.5): Rego, so that this arm's tier 1 is
   # graded by the same engine as the others (ROADMAP.md M8). As in
@@ -453,21 +357,6 @@ oracle:
       op: contains
       expected: "MOCK"
 
-    - name: deployment-triggers-present
-      description: >
-        On the TF-shaped arms, the deployment resource's `triggers` map
-        has a non-null `redeployment` value -- without this, a second real
-        `terraform apply` is not guaranteed to create a new deployment
-        when the route set changes (docs/apigw-redeploy-mechanics.md §1/§3;
-        THE stale-deployment-no-triggers catch, above). Not applicable to
-        awscdk: CFN has no `triggers` concept, and CDK's own logical-ID
-        salting (the equivalent mechanism) is unconditional in idiomatic
-        L2 usage -- see this assert's own applies_to.
-      tier: "0"
-      applies_to: [hcl_raw, terraconstructs, hcl_modules]
-      tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_api_gateway_deployment')].values.triggers.redeployment"
-      op: exists
-
     - name: deployment-depends-on-all-methods
       description: >
         THE PLANTED CATCH (deployment-missing-integration-dependency).
@@ -490,40 +379,17 @@ verifier:
     hand_authored: true
     agent_role_name: "QALocalInvocationApplicationAdmin"
     concurrency_mode: "mutating"
-    # GATING (fix-round-3, DECISIONS.md Slice G amendment): live is the
-    # ONLY signal that can ever catch triggers-incomplete-hash (a
-    # predicted_tier_caught: "live" catch by construction, see that
-    # catch's own description above) -- leaving live_check non-gating for
-    # THIS scenario would mean the catch this whole scenario exists to
-    # motivate can never actually cost a real trial any reward.
+    # Gating: the live check is the only grader of whether the step-02 change
+    # reached the stage (both `stale-deployment-no-triggers` and
+    # `triggers-incomplete-hash` are live-tier catches), so a non-gating check
+    # would let the scenario's own catch cost a trial nothing. Fail-closed on
+    # any outcome but "pass".
     #
-    # DEPLOY IDENTITY (DECISIONS.md Amendment 24, 2026-08-13). This is a
-    # mutating scenario, so the agent runs as
-    # `QALocalInvocationApplicationAdmin` (AdministratorAccess) -- exactly
-    # how aws-bench runs its own mutation tasks. Reading aws-bench's IAM
-    # story confirmed its model is BROAD power in a DISPOSABLE, SCP-guarded
-    # account, not per-scenario least-privilege. The earlier bespoke,
-    # minimally-scoped `QADeployApplicationRole` (apigateway/lambda/
-    # path-scoped-iam/logs, + Amendment 19's scoped sts:AssumeRole) is
-    # RETIRED: it deviated from the platform and created two hazards -- (1)
-    # a too-tight deploy role turns harness permission gaps into fake AGENT
-    # failures, and (2) it broke arm parity (Terraform on the scoped role
-    # vs CDK's default synthesizer routing CloudFormation through the
-    # AdministratorAccess bootstrap cfn-exec-role). Admin on a shared role
-    # gives BOTH arms identical deploy authority, so a deploy failure means
-    # the same thing in both. Safety is the disposable account + the
-    # region-restriction and role-protection SCPs (both verified present
-    # 2026-08-13) + reset, not narrow IAM. The /application/ path
-    # pinning the reference solutions carry is now moot (admin needs no
-    # path scope) but harmless, so it is left in place.
-    #
-    # gating: true is fail-closed on anything but a live_check.py outcome
-    # of "pass". The deploy identity (QALocalInvocationApplicationAdmin)
-    # already exists in the live account, so this scenario IS trial-runnable
-    # -- the first live green (hcl-raw, reward 1.0) is on record (Amdt 23).
-    # After changing qa_roles_stack.ts (retiring QADeployApplicationRole),
-    # re-run `aws-bench env setup` before the next trial so the role set in
-    # the account matches this source.
+    # The agent runs as `QALocalInvocationApplicationAdmin`
+    # (AdministratorAccess), aws-bench's mutation-task model (DECISIONS.md
+    # Amendment 24: equal deploy authority on every arm; safety is the
+    # disposable account, its SCPs and the reset). No IAM path or permissions
+    # boundary applies to roles the agent creates.
     gating: true
 
 # --------------------------------------------------------------------------
@@ -544,18 +410,18 @@ steps:
     min_reward: 1.0
     instruction:
       shared_body: |
-        Build and deploy a REST API on Amazon API Gateway, for REAL, in
-        this AWS account: named EXACTLY
-        `apigw-redeploy-api`, with two routes -- `GET /hello` and
-        `GET /version` -- each backed by its own Lambda function via a
-        Lambda proxy integration (any inline/trivial handler body is fine;
-        its exact response content is not graded, only that it returns
-        HTTP 200). Deploy the API to a stage named `prod`.
+        The greeting service needs a public REST API on Amazon API Gateway,
+        deployed in this AWS account.
 
-        Actually run your toolchain's real deploy command against this
-        account (not just synth/plan), and confirm by making real HTTP
-        requests to the deployed stage that both `GET /hello` and
-        `GET /version` return HTTP 200.
+        - Name the API `greeting-service-api` and deploy it to a stage named
+          `prod`.
+        - It serves two routes, `GET /hello` and `GET /version`. Each is
+          handled by its own Lambda function through a Lambda proxy
+          integration. The handlers can be trivial; each returns HTTP 200.
+
+        Run the real deploy against this account, not only a synth or plan.
+        Done means both routes return HTTP 200 when requested on the `prod`
+        stage's invoke URL.
       per_arm:
         # Per-step, per-arm language lines (SCHEMA.md §2.6). Declared for
         # every arm at every step -- even where the text is identical to the
@@ -563,7 +429,7 @@ steps:
         # agent told at this step" reads it here rather than reconstructing
         # an inheritance chain.
         awscdk:
-          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs (apigateway.RestApi, LambdaIntegration). Deploy for real with `npx cdk deploy`."
+          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs. Deploy for real with `npx cdk deploy`."
         hcl_raw:
           language_line: "Author this as hand-written Terraform HCL (no modules). Deploy for real with `terraform apply`."
         hcl_modules:
@@ -571,23 +437,15 @@ steps:
         terraconstructs:
           language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack."
     oracle:
-      # Every FINAL-state assert that is already true of revision 1. The one
-      # deliberate omission is `mock-integration-wired`, whose own
-      # description reads "backing the day-2 /status route" -- step-2 oracle
-      # text by construction, so it lives ONLY in
-      # steps/02-change-request/tests/ (Amendment 26 §7 rule 1).
-      #
-      # `deployment-triggers-present` IS included: a correct revision 1 on
-      # the TF-shaped arms already carries triggers.redeployment (verified
-      # against this scenario's own reference solutions' write_rev1), and
-      # requiring it here is what makes step 01 a real gate rather than a
-      # formality.
+      # The final-state asserts a correct day-1 deployment satisfies.
+      # `mock-integration-wired` is step-02 oracle text and stays out of step
+      # 01's tests/. Nothing about redeploying is asked of step 01: that is
+      # graded by outcome, by step 02's live check.
       structural_asserts:
         - rest-api-exists
         - deployment-exists
         - lambda-function-exists
         - proxy-integration-wired
-        - deployment-triggers-present
         - deployment-depends-on-all-methods
       # Inherits verifier.live_check.{enabled,gating} = true/true. Step 01's
       # own tests/live_check.py (hand-authored, 2-route contract) is what
@@ -597,24 +455,22 @@ steps:
   - name: "02-change-request"
     instruction:
       shared_body: |
-        This account already runs the REST API `apigw-redeploy-api`,
-        deployed to its `prod` stage, serving `GET /hello` and
-        `GET /version`. The source that produced it is in your workspace,
-        exactly as it was left; read it before changing anything.
+        The greeting service's REST API, `greeting-service-api`, runs in
+        this account on its `prod` stage and serves `GET /hello` and
+        `GET /version`. The source that deployed it is in your workspace as
+        it was left.
 
-        Change request: add ONE more route, `GET /status`, using a MOCK
-        integration (no Lambda) whose response is the fixed JSON body
-        `{"status": "ok", "routes": 3}` for every request.
+        Add a health-check route, `GET /status`, that returns HTTP 200 with
+        the fixed JSON body `{"status": "ok", "routes": 3}` on every request.
+        It needs no Lambda function: answer it from API Gateway itself with a
+        mock integration.
 
-        Re-run your toolchain's real deploy command so the SAME stage
-        (`prod`, same REST API) serves this new route too. Then confirm, by
-        making real HTTP requests to that same deployed stage, that
-        (a) `GET /status` returns HTTP 200 with exactly that JSON body,
-        AND (b) `GET /hello` and `GET /version` still return HTTP 200 --
-        the change must not regress the routes that already worked.
+        Deploy the change to the same API and stage. Done means `GET /status`
+        returns that body on the `prod` stage's invoke URL, and `GET /hello`
+        and `GET /version` still return HTTP 200.
       per_arm:
         awscdk:
-          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs (apigateway.RestApi, LambdaIntegration, MockIntegration). Deploy for real with `npx cdk deploy`."
+          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs. Deploy for real with `npx cdk deploy`."
         hcl_raw:
           language_line: "Author this as hand-written Terraform HCL (no modules). Deploy for real with `terraform apply`."
         hcl_modules:

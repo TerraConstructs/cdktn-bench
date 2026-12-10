@@ -115,27 +115,14 @@ TEMPORAL_TOKENS = (
     "second apply",
 )
 
-# THE ONE ACCEPTED RESIDUAL, and it is accepted for a reason that is MECHANICALLY
-# CHECKED (`test_the_accepted_residual_is_really_prompt_content` below), not
-# asserted in prose: `apigw-redeploy-api` is the REST API's own required name,
-# and STEP 01'S OWN PROMPT TELLS THE AGENT TO USE IT ("named EXACTLY
-# `apigw-redeploy-api`"). A token the agent is explicitly instructed to type
-# cannot also be a secret kept from it -- the leak test is "does this reveal
-# MORE than this step's prompt does?", and by construction this reveals exactly
-# as much. It is load-bearing besides: live_check.py discovers the deployed API
-# by it, and every reference/broken fixture writes it.
-#
-# WHAT IS NO LONGER HERE, and why this list is a tuple of one: the bare spec id
-# `apigw-redeploy` used to be scrubbed too, "because every generated file's
-# header cites it". That was not a residual, it was a hole. `redeploy` IS this
-# scenario's step-2 verb; the id was stamped into `environment/app/main.ts` as
-# the ScenarioStack construct id and gridUUID and into every arm's skeleton
-# header, and this scrub deleted it before TEMPORAL_TOKENS' own "redeploy"
-# entry could ever match. The generator now stamps `Spec.workspace_identity()`
-# (SCHEMA.md §0.1) -- `hello-version-api`, deny-list-validated at spec-load
-# time -- and the id reaches no agent-visible file at all, which
-# `generator/tests/test_scenario_identity.py` asserts corpus-wide.
-ACCEPTED_RESIDUALS = ("apigw-redeploy-api",)
+# Tokens scrubbed before the foreshadowing scan. An entry is admissible only if
+# step 01's own prompt hands it to the agent (a name the agent is told to type
+# reveals nothing the prompt does not), which
+# `test_the_accepted_residual_is_really_prompt_content` checks mechanically.
+# Empty: the REST API's required name (`greeting-service-api`) carries no
+# deny-listed token, and the spec id never reaches an agent-visible file
+# (`Spec.workspace_identity()`, asserted by test_scenario_identity.py).
+ACCEPTED_RESIDUALS: tuple[str, ...] = ()
 
 # ARM BOILERPLATE residuals, scrubbed ONLY from the `environment/` scan below.
 # These phrases live in the shared arm image sources (arms/<arm>/environment/**)
@@ -441,7 +428,7 @@ def test_instruction_rel_paths_matches_disk(spec: Spec) -> None:
 def test_step_prompts_carry_the_spec_level_standing_constraints(spec: Spec) -> None:
     """Sessions are fresh per step (Amendment 26 §1), so constraints stated
     once at step 1 would be invisible to every later step's agent."""
-    marker = "/application/"
+    marker = "leave everything you deploy in place"
     for arm in ARMS:
         for step in spec.steps or []:
             text = (task_dir(spec, arm) / "steps" / step.name / "instruction.md").read_text()
@@ -604,14 +591,16 @@ def test_step_names_must_be_consecutive() -> None:
         Spec.model_validate(raw)
 
 
-def test_per_step_language_line_overrides_the_spec_level_one(spec: Spec) -> None:
-    """Leak 4's fix: the arm-specific construct hint for the day-2 integration
-    type must appear at step 02 and nowhere earlier."""
-    first, final = (spec.steps or [])[0], (spec.steps or [])[-1]
-    assert "MockIntegration" not in build_instruction_md(spec, "awscdk", first)
-    assert "MockIntegration" in build_instruction_md(spec, "awscdk", final)
-    # ... and not via the spec-level fallback either.
-    assert "MockIntegration" not in spec.instruction.per_arm.awscdk.language_line
+def test_language_lines_name_no_construct_class(spec: Spec) -> None:
+    """A language line names the toolchain only. A construct class named on one
+    arm is an API hint the other arms pay to discover, and a day-2 class named
+    at step 01 is foreshadowing too."""
+    hints = ("RestApi", "LambdaIntegration", "MockIntegration")
+    for arm in ARMS:
+        for step in spec.steps or []:
+            text = build_instruction_md(spec, arm, step)
+            assert not [h for h in hints if h in text], (arm, step.name)
+    assert not [h for h in hints if h in spec.instruction.per_arm.awscdk.language_line]
 
 
 def test_multi_step_spec_without_workspace_title_is_refused() -> None:

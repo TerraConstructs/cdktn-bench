@@ -52,7 +52,7 @@ export class ScenarioStack extends cdk.Stack {
         "exports.handler = async () => ({ statusCode: 200, body: 'get' });",
       ),
     });
-    // BUG: not part of the seeded OpenAPI spec -- exists only to push the
+    // BUG: not part of the seeded design note -- exists only to push the
     // total method count to 4, violating route-count-correct.
     const deleteWidgetFn = new lambda.Function(this, "DeleteWidgetFn", {
       runtime: lambda.Runtime.NODEJS_20_X,

@@ -138,7 +138,7 @@ resource "aws_api_gateway_integration" "get_widget" {
   uri                     = module.get_widget.lambda_function_invoke_arn
 }
 
-# BUG: not part of the seeded OpenAPI spec -- exists only to push the total
+# BUG: not part of the seeded design note -- exists only to push the total
 # aws_api_gateway_method count to 4.
 module "delete_widget" {
   source  = "terraform-aws-modules/lambda/aws"

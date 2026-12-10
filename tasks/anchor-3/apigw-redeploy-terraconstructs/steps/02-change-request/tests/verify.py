@@ -48,7 +48,7 @@ CONFIG = {'spec_id': 'apigw-redeploy',
                 'cd /app/project || true\n'
                 'exit "$TF_RC"\n')],
  'artifact': 'cdktf.out/stacks/hello-version-api/plan.json',
- 'tier0': {'engine': 'jq', 'total': 6},
+ 'tier0': {'engine': 'jq', 'total': 5},
  'tier1': {'engine': 'opa',
            'header': 'OPA/Rego',
            'policy': 'policy.rego',

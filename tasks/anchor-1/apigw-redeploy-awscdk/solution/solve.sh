@@ -85,17 +85,12 @@ export class ScenarioStack extends cdk.Stack {
     super(scope, id, props);
 
     const api = new apigateway.RestApi(this, "RedeployApi", {
-      restApiName: "apigw-redeploy-api",
+      restApiName: "greeting-service-api",
       deployOptions: { stageName: "prod" },
     });
 
-    // Explicit, path-scoped execution role (Amendment 16's flagged gap):
-    // QADeployApplicationRole's IamRoleLifecycleScoped/IamPassRoleScoped
-    // statements only permit iam:CreateRole/PassRole under
-    // arn:aws:iam::<account>:role/application/* -- letting Lambda's
-    // default L2 behavior auto-create an unnamed role at IAM's default
-    // path (`/`) would AccessDeny under that role. Shared by both
-    // functions, matching the other arms' single `lambda_exec` role.
+    // One execution role shared by both functions, matching the other
+    // arms' single `lambda_exec` role.
     const execRole = new iam.Role(this, "LambdaExecRole", {
       path: "/application/",
       assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),
@@ -147,17 +142,12 @@ export class ScenarioStack extends cdk.Stack {
     super(scope, id, props);
 
     const api = new apigateway.RestApi(this, "RedeployApi", {
-      restApiName: "apigw-redeploy-api",
+      restApiName: "greeting-service-api",
       deployOptions: { stageName: "prod" },
     });
 
-    // Explicit, path-scoped execution role (Amendment 16's flagged gap):
-    // QADeployApplicationRole's IamRoleLifecycleScoped/IamPassRoleScoped
-    // statements only permit iam:CreateRole/PassRole under
-    // arn:aws:iam::<account>:role/application/* -- letting Lambda's
-    // default L2 behavior auto-create an unnamed role at IAM's default
-    // path (`/`) would AccessDeny under that role. Shared by both
-    // functions, matching the other arms' single `lambda_exec` role.
+    // One execution role shared by both functions, matching the other
+    // arms' single `lambda_exec` role.
     const execRole = new iam.Role(this, "LambdaExecRole", {
       path: "/application/",
       assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),

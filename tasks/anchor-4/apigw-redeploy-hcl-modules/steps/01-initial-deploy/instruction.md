@@ -1,37 +1,19 @@
-Build and deploy a REST API on Amazon API Gateway, for REAL, in
-this AWS account: named EXACTLY
-`apigw-redeploy-api`, with two routes -- `GET /hello` and
-`GET /version` -- each backed by its own Lambda function via a
-Lambda proxy integration (any inline/trivial handler body is fine;
-its exact response content is not graded, only that it returns
-HTTP 200). Deploy the API to a stage named `prod`.
+The greeting service needs a public REST API on Amazon API Gateway,
+deployed in this AWS account.
 
-Actually run your toolchain's real deploy command against this
-account (not just synth/plan), and confirm by making real HTTP
-requests to the deployed stage that both `GET /hello` and
-`GET /version` return HTTP 200.
+- Name the API `greeting-service-api` and deploy it to a stage named
+  `prod`.
+- It serves two routes, `GET /hello` and `GET /version`. Each is
+  handled by its own Lambda function through a Lambda proxy
+  integration. The handlers can be trivial; each returns HTTP 200.
 
-Standing constraints, in force for everything you do in this workspace:
+Run the real deploy against this account, not only a synth or plan.
+Done means both routes return HTTP 200 when requested on the `prod`
+stage's invoke URL.
 
-Write `/logs/agent/agent-output.json` (see the JSON contract below)
-recording the deployed stage's real invoke URL, so it can be
-independently re-checked afterward.
-
-Environment constraint: any IAM role your solution creates (for
-example, a Lambda function's execution role) must be created under
-the path `/application/` (e.g. `path = "/application/"` on a
-Terraform `aws_iam_role`, or `path: "/application/"` on a CDK/
-terraconstructs `iam.Role`) -- this account's deploy credentials only
-permit creating and passing roles under that path.
-
-Do NOT delete the REST API, the Lambda functions, their execution
-role, or any CloudWatch Logs log groups when you are done -- leave
-every resource you created running and deployed. This task's grading
-depends on re-checking your work against the live stage after your
-work ends, so tearing anything down yourself would erase the only
-evidence that your deploy took effect. Cleanup of this account is
-handled automatically by the benchmark itself once grading is
-complete; it is not part of your task.
+This API is a long-lived service: leave everything you deploy in place
+and running when you finish. Record the `prod` stage's invoke URL in
+`/logs/agent/agent-output.json` as described below.
 
 Author this as Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls. Deploy for real with `terraform apply`.
 

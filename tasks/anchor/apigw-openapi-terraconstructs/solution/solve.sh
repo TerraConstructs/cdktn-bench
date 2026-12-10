@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reference solution -- HAND-AUTHORED (SCHEMA.md §8.2 point 8). Implements
-# all three routes from the seeded openapi/widgets-api.json (GET /widgets,
+# all three routes from the seeded docs/widgets-api.md (GET /widgets,
 # POST /widgets, GET /widgets/{id}) via terraconstructs' L2
 # compute.RestApi/addResource/addMethod/LambdaIntegration -- verified
 # directly (2026-08-06) to reproduce aws-cdk-lib's own automatic dependency

@@ -68,7 +68,7 @@ resource "aws_lambda_function" "get_widget" {
   filename      = "${path.module}/lambda/placeholder.zip"
 }
 
-# BUG: not part of the seeded OpenAPI spec -- exists only to push the total
+# BUG: not part of the seeded design note -- exists only to push the total
 # aws_api_gateway_method count to 4, violating route-count-correct.
 resource "aws_lambda_function" "delete_widget" {
   function_name = "delete-widget"

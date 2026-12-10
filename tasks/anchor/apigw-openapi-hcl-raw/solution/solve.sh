@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reference solution -- HAND-AUTHORED (SCHEMA.md §8.2 point 8). Implements
-# all three routes from the seeded openapi/widgets-api.json (GET /widgets,
+# all three routes from the seeded docs/widgets-api.md (GET /widgets,
 # POST /widgets, GET /widgets/{id}) as hand-written Terraform HCL: one
 # aws_api_gateway_method + aws_api_gateway_integration (AWS_PROXY) per
 # route, one aws_lambda_function + aws_lambda_permission per route

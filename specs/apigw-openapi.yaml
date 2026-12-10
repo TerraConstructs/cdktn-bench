@@ -1,18 +1,21 @@
 # specs/apigw-openapi.yaml
 #
-# Seed scenario 4 (Slice D). Design source: docs/iac-abstraction-aws-bench-plan.md
-# Phase 1 seed-scenario table, row `apigw-openapi` ("cross-resource graph
-# dependency: API Gateway deployment race"); iac-abstraction-benchmark-prereg.md
-# §5 (graph-dependency catch taxonomy). v1 scope is static-only (synth/plan,
-# never deploy) -- the redeploy-consistency half of this catch family (does a
-# NEW deployment actually get created when a route changes) needs a live
-# `terraform apply`/`cdk deploy` across two revisions to observe, which this
-# benchmark's v1 oracle (synth/plan-only, DECISIONS.md) cannot express. That
-# half is explicitly deferred to the Phase 2 mutation track (prereg §11) --
-# see provenance.prereg_section_refs and the catch's own description below.
+# A static (synth/plan) scenario: a REST API with three routes, each backed by
+# its own Lambda function. The catch is the API Gateway deployment race -- a
+# deployment with no dependency edge to every route's method can snapshot the
+# API before the routes exist (prereg §5, graph-dependency).
+#
+# The routes reach the agent as a prose design note, not as an OpenAPI
+# document: a machine-readable OpenAPI file invites importing it as the REST
+# API's body, a shape that sidesteps the catch and that this oracle (which
+# counts API Gateway methods) does not accept.
 
 id: apigw-openapi
-title: "API Gateway REST API from an OpenAPI spec, with per-route Lambda integrations"
+# `title` is stamped into the skeleton headers (a single-step spec has no
+# `workspace_title`), so it says only what the prompt says. `workspace_id` is
+# the agent-visible stack id: the spec id names the OpenAPI origin.
+title: "Widgets REST API on API Gateway, one Lambda function per route"
+workspace_id: widgets-api
 difficulty: 3
 services: [apigateway, lambda, iam]
 
@@ -64,24 +67,15 @@ arms:
 
 instruction:
   shared_body: |
-    A small OpenAPI 3 specification describing a "Widgets" HTTP API is
-    provided read-only in your workspace. It has three routes across two
-    paths. Implement an Amazon API Gateway REST API that provides every
-    route the specification describes: each route is its own API Gateway
-    resource and method, individually reachable and individually wired --
-    not an API whose routes exist only inside an imported OpenAPI document
-    body. For each route, create a Lambda function to handle it and wire a
-    Lambda proxy integration from that route to its function, granting API
-    Gateway permission to invoke the function. Deploy the API to a stage so
-    all three routes are reachable.
+    The Widgets service needs a REST API on Amazon API Gateway. The
+    operations it serves are described in `docs/widgets-api.md`.
 
-    Two supporting files are seeded read-only in your workspace: the
-    OpenAPI 3 spec itself, at `openapi/widgets-api.json`, describing the
-    exact routes to implement; and a placeholder Lambda deployment package,
-    at `lambda/placeholder.zip`, which you may reference if your toolchain
-    requires an existing code archive rather than inline source (its
-    contents are not graded -- only that a real Lambda function exists and
-    is correctly wired).
+    Each operation is handled by its own Lambda function through a Lambda
+    proxy integration, and API Gateway must be allowed to invoke each
+    function. Deploy the API to a stage so that every operation is
+    reachable.
+
+    `lambda/placeholder.zip` is a placeholder Lambda deployment package.
   placeholders: []
   per_arm:
     awscdk:
@@ -114,79 +108,31 @@ instruction:
       language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn."
       output_contract:
         entry_file: lib/scenario-stack.ts
-        artifact_path: cdktf.out/stacks/main-stack/plan.json
+        artifact_path: cdktf.out/stacks/widgets-api/plan.json
         synth_command: "npx cdktn synth"
         json_fields: []
 
+# Both seeded files are path + one line in the prompt. The design note is prose
+# on purpose (see the header). The package is text because seeded_files content
+# is written verbatim as text and a zip is binary; `terraform plan` only hashes
+# it (filebase64sha256), and this scenario never applies.
 seeded_files:
-  - path: openapi/widgets-api.json
+  - path: docs/widgets-api.md
     content: |
-      {
-        "openapi": "3.0.3",
-        "info": {
-          "title": "Widgets API",
-          "version": "1.0.0"
-        },
-        "paths": {
-          "/widgets": {
-            "get": {
-              "operationId": "listWidgets",
-              "summary": "List all widgets",
-              "responses": {
-                "200": {
-                  "description": "OK"
-                }
-              }
-            },
-            "post": {
-              "operationId": "createWidget",
-              "summary": "Create a widget",
-              "responses": {
-                "201": {
-                  "description": "Created"
-                }
-              }
-            }
-          },
-          "/widgets/{id}": {
-            "get": {
-              "operationId": "getWidget",
-              "summary": "Get a widget by id",
-              "parameters": [
-                {
-                  "name": "id",
-                  "in": "path",
-                  "required": true,
-                  "schema": {
-                    "type": "string"
-                  }
-                }
-              ],
-              "responses": {
-                "200": {
-                  "description": "OK"
-                },
-                "404": {
-                  "description": "Not found"
-                }
-              }
-            }
-          }
-        }
-      }
+      # Widgets API
+
+      Client apps use three operations on widgets:
+
+      - **List widgets** -- `GET /widgets` returns every widget (200).
+      - **Create a widget** -- `POST /widgets` creates one (201).
+      - **Get a widget** -- `GET /widgets/{id}` returns the widget with that
+        id (200), or 404 if there is none.
+
+      Each operation has its own handler, so the three can be changed and
+      released independently.
   - path: lambda/placeholder.zip
     content: |
-      placeholder lambda deployment package -- not a real zip archive.
-      `terraform plan` only needs this file to EXIST on disk so
-      filebase64sha256()/filename can resolve a source_code_hash at plan
-      time; it never unzips or otherwise validates the content (that only
-      happens on a real `apply`, which this benchmark's v1 oracle never
-      runs -- DECISIONS.md, synth/plan-only). awscdk and terraconstructs
-      solutions do not need this file at all (both have an inline-code
-      construct: aws_cdk_lib.aws_lambda.Code.fromInline /
-      terraconstructs compute.Code.fromInline), so it exists purely for
-      hcl_raw, which has no inline-code equivalent -- a real
-      aws_lambda_function resource always requires a code package.
+      placeholder deployment package
 
 catches:
   - name: deployment-missing-integration-dependency
@@ -231,7 +177,7 @@ catches:
     taxonomy: typed-value-trap
     description: >
       An extra, unnecessary API Gateway method exists beyond the three
-      routes the seeded OpenAPI spec describes (GET /widgets, POST
+      routes the seeded design note describes (GET /widgets, POST
       /widgets, GET /widgets/{id}) -- e.g. a stray DELETE method wired onto
       an existing resource. This is a pure CARDINALITY fact
       (`route-count-correct`): the tier-0 jq-compiled op table (SCHEMA.md
@@ -264,7 +210,7 @@ catches:
 oracle:
   intent: >
     Exactly one API Gateway REST API exists, implementing every route the
-    seeded OpenAPI spec describes (GET /widgets, POST /widgets, GET
+    seeded design note describes (GET /widgets, POST /widgets, GET
     /widgets/{id} -- three routes total): one API Gateway method per route,
     each with an AWS_PROXY Lambda integration pointing at a real Lambda
     function, and each such function has an attached resource policy
@@ -384,7 +330,7 @@ oracle:
     - name: route-count-correct
       description: >
         Exactly three API Gateway methods exist -- one per route in the
-        seeded OpenAPI spec (GET /widgets, POST /widgets, GET
+        seeded design note (GET /widgets, POST /widgets, GET
         /widgets/{id}). This is an exact-count fact, which the tier-0
         jq-compiled op table (SCHEMA.md §4.2's `eq`/`in`/etc, none of which
         express "count of matched nodes") cannot express directly -- kept

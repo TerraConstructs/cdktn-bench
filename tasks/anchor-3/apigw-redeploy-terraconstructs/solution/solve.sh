@@ -66,19 +66,12 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const api = new compute.RestApi(this, "RedeployApi", {
-      restApiName: "apigw-redeploy-api",
+      restApiName: "greeting-service-api",
       deployOptions: { stageName: "prod" },
     });
 
-    // Explicit, path-scoped execution role (Amendment 16's flagged gap):
-    // QADeployApplicationRole's IamRoleLifecycleScoped/IamPassRoleScoped
-    // statements only permit iam:CreateRole/PassRole under
-    // arn:aws:iam::<account>:role/application/* -- letting
-    // LambdaFunction's default L2 behavior auto-create an unnamed role at
-    // IAM's default path (`/`) would AccessDeny under that role. Shared by
-    // both functions, matching the other arms' single `lambda_exec` role.
-    // `iam.Role` supports `path` here identically to aws-cdk-lib (verified
-    // against terraconstructs@0.2.13's own role.d.ts). NOTE:
+    // One execution role shared by both functions, matching the other
+    // arms' single `lambda_exec` role. NOTE:
     // `ManagedPolicy.fromAwsManagedPolicyName` takes (scope, id, name) here,
     // NOT aws-cdk-lib's single-arg (name) shape -- verified against
     // terraconstructs@0.2.13's own managed-policy.d.ts.
@@ -136,19 +129,12 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const api = new compute.RestApi(this, "RedeployApi", {
-      restApiName: "apigw-redeploy-api",
+      restApiName: "greeting-service-api",
       deployOptions: { stageName: "prod" },
     });
 
-    // Explicit, path-scoped execution role (Amendment 16's flagged gap):
-    // QADeployApplicationRole's IamRoleLifecycleScoped/IamPassRoleScoped
-    // statements only permit iam:CreateRole/PassRole under
-    // arn:aws:iam::<account>:role/application/* -- letting
-    // LambdaFunction's default L2 behavior auto-create an unnamed role at
-    // IAM's default path (`/`) would AccessDeny under that role. Shared by
-    // both functions, matching the other arms' single `lambda_exec` role.
-    // `iam.Role` supports `path` here identically to aws-cdk-lib (verified
-    // against terraconstructs@0.2.13's own role.d.ts). NOTE:
+    // One execution role shared by both functions, matching the other
+    // arms' single `lambda_exec` role. NOTE:
     // `ManagedPolicy.fromAwsManagedPolicyName` takes (scope, id, name) here,
     // NOT aws-cdk-lib's single-arg (name) shape -- verified against
     // terraconstructs@0.2.13's own managed-policy.d.ts.

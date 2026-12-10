@@ -225,7 +225,7 @@ RUN chmod +x /usr/local/bin/preflight.sh
 # the arm Dockerfiles' deliberate named-COPY discipline. Generated — regenerate
 # with `make gen` / `make gen-all`, never hand-edit (SCHEMA.md §0).
 WORKDIR /app/project
+COPY app/docs/widgets-api.md ./docs/widgets-api.md
 COPY app/lambda/placeholder.zip ./lambda/placeholder.zip
-COPY app/openapi/widgets-api.json ./openapi/widgets-api.json
 
 CMD ["/usr/local/bin/preflight.sh"]

@@ -39,7 +39,6 @@ JS
 cat > main.tf <<'TF'
 resource "aws_iam_role" "lambda_exec" {
   name = "apigw-redeploy-lambda-exec"
-  # Amendment 16's flagged gap -- see solution/solve.sh's identical comment.
   path = "/application/"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -75,7 +74,7 @@ resource "aws_lambda_function" "version" {
 }
 
 resource "aws_api_gateway_rest_api" "api" {
-  name = "apigw-redeploy-api"
+  name = "greeting-service-api"
 }
 
 resource "aws_api_gateway_resource" "hello" {

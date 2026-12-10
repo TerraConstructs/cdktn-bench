@@ -83,7 +83,7 @@ Two call shapes:
   post-trial reset, see above): `python3 live_check.py` with no args.
   Discovers the agent's deployed API (from
   /logs/agent/agent-output.json's `api_url` field if present, else by the
-  fixed REST API name `apigw-redeploy-api` via `aws apigateway
+  fixed REST API name `greeting-service-api` via `aws apigateway
   get-rest-apis`/`get-stages`) and runs check_ok() against it, writing a
   JSON report (always including an `outcome` key -- "pass" / "fail_stale"
   / "not_verifiable", see main()'s own inline comment) to stdout
@@ -130,7 +130,7 @@ POLL_INTERVAL_S = 5
 REGRESSION_POLL_TIMEOUT_S = 30
 
 EXPECTED_STATUS_BODY = {"status": "ok", "routes": 3}
-REST_API_NAME = "apigw-redeploy-api"
+REST_API_NAME = "greeting-service-api"
 STAGE_NAME = "prod"
 
 AGENT_OUTPUT_PATH = Path("/logs/agent/agent-output.json")
@@ -382,7 +382,7 @@ def main() -> int:
     #                        triggers-incomplete-hash.
     #   "not_verifiable" -- no deployed API could be discovered at all (no
     #                        /logs/agent/agent-output.json api_url field,
-    #                        and no REST API named apigw-redeploy-api found
+    #                        and no REST API named greeting-service-api found
     #                        via `aws apigateway get-rest-apis`), or AWS
     #                        never answered the discovery call within
     #                        tests/_live_lib.py's retry budget

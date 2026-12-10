@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reference solution -- HAND-AUTHORED (SCHEMA.md §8.2 point 8). Implements
-# all three routes from the seeded openapi/widgets-api.json (GET /widgets,
+# all three routes from the seeded docs/widgets-api.md (GET /widgets,
 # POST /widgets, GET /widgets/{id}) via idiomatic L2
 # RestApi/addResource/addMethod/LambdaIntegration, which wires the
 # deployment's DependsOn AND every Lambda permission automatically (see
