@@ -570,8 +570,17 @@ that nothing ever runs is a trap for the next reader.
 ```yaml
 seeded_files:
   - path: <string, relative to /app/project, no leading "/" and no "..">
-    content: <string, written verbatim>
+    content: <string, written verbatim as UTF-8>
+  - path: lambda/placeholder.zip
+    content_base64: <string, decoded and written as raw bytes>
 ```
+
+Each entry sets exactly one of `content` (text) and `content_base64` (binary).
+A binary artifact goes through `content_base64`: a "zip" that is one line of
+prose reads as broken to an agent that unzips or deploys it, which measures the
+seed rather than the agent. `apigw-openapi`'s `lambda/placeholder.zip` is a real
+deflate zip with one `index.js` handler, pinned by
+`generator/tests/test_seeded_files.py`.
 
 Added by the `apigw-openapi` scenario (2026-08-06) — the first spec needing
 to ship a **read-only reference input** into the agent's workspace that
@@ -618,7 +627,8 @@ Validation (`generator/spec_model.py`):
   known bootstrap filename (`bin/app.ts` / `provider.tf` / `main.ts`,
   mirroring `generator/gen.py::ARM_BOOTSTRAP_FILE`) — a seeded file must
   never collide with a file the generator or the agent already owns.
-- `content` must be non-empty.
+- exactly one of `content` and `content_base64` is set; `content_base64` must
+  be strict base64; the written bytes must be non-empty.
 - `path` values must be unique within the list.
 
 Every seeded file's existence is a **spec-level fact, not an arm-specific
@@ -1223,6 +1233,24 @@ rejects an empty token, an embedded newline or single quote, a first token
 starting with `-` (it must be the service name), and the harness-owned
 `--profile` / `--region` / `--endpoint-url` / `--output`.
 
+**`{{account_id}}` is the one substitution.** It may appear in an `aws` token
+(not the first), in `jsonpath`, and in any string inside `expected`; any other
+`{{...}}` is refused at load. When a spec uses it, `pre_invoke.sh` reads the
+account id once from `aws sts get-caller-identity` before the deploy, refuses
+anything that is not 12 digits (`seed_unverifiable`), and splices it into those
+words as `"$SEED_ACCOUNT_ID"`; a spec that never uses it emits no such step. It
+exists for S3 bucket names: they are global, and one spec's arms run
+concurrently on different shard accounts (`generator/shards.py`), so a fixed
+name lets only the first arm's seed create the bucket. A seeded bucket is
+therefore named `<stem>-<account id>`, a common real convention: the seed
+derives it (`data.aws_caller_identity` on the Terraform arms, which plan reads
+even under `-refresh=false`; `this.account` on both TypeScript arms, a
+`Ref: AWS::AccountId` join in a CloudFormation template and the same data
+source under terraconstructs), the hand-authored live check reads it from
+sts:GetCallerIdentity, and a `seed_assert` pins the stem (a 12-digit regex on
+the planned Terraform value, the exact `Fn::Join` on awscdk). Offline the
+account is the gate stub's, under the emulator pre-flight the emulator's.
+
 **`timeout_sec` is NOT scaled by `--timeout-multiplier`.** `_run_phase_script`
 passes `phase.timeout_sec` straight to `ScriptRunner`, unlike the agent and
 verifier timeouts which go through `Trial._resolve_timeout_sec`. aws-bench's own
@@ -1319,10 +1347,12 @@ policy needs the prefix: the SCPs restrict regions and protect the reset roles,
 the agent role has no permissions boundary, and the reset diffs the account
 against its baseline with no name-based preserve list. The seeded workload
 (§2.7) and every name an instruction asks for follow the same rule, or the
-prefix alone would tell the agent which resources are its own. A fixed S3
-bucket name has no per-trial suffix and S3 names are global, so it carries the
-fictional organisation prefix `harbrook-`, and so do that spec's bucket
-neighbours (`docs/out-of-band-neighbours.md`).
+prefix alone would tell the agent which resources are its own. S3 names are
+global, so a seeded workload bucket carries the fictional organisation prefix
+`harbrook-` and ends in the account id (§2.7.1, `{{account_id}}`), which keeps
+it unique across the shard accounts one spec's arms run in at once; that spec's
+bucket neighbours carry the prefix too and are unique through their per-trial
+suffix (`docs/out-of-band-neighbours.md`).
 
 **Requirements**, each enforced by `spec_model.Spec`:
 

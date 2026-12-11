@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Deliberately-BAD reference solution -- HAND-AUTHORED (SCHEMA.md §8.2
-# point 8). Violates the tags-only-on-the-asg-resource catch on this arm:
-# an inline `tags: {...}` object literal passed to
-# AutoScalingGroupProps, which declares no such field. Reward must be 0.0
-# from the toolchain step itself (`npm run build` -> tsc) -- verified
-# directly at authoring time against the pinned aws-cdk-lib 2.263.0 typings
-# (CommonAutoScalingGroupProps/AutoScalingGroupProps have no `tags` member)
-# and TypeScript's excess-property check on a fresh object literal
-# (TS2353 "Object literal may only specify known properties"). No
-# structural_assert or tier-1 policy is ever reached; cdk.out is never
-# even produced.
+# point 8). Violates the tags-only-on-the-asg-resource catch in the form an
+# agent reaches once tsc refuses a `tags:` prop on the group: it tags the
+# Auto Scaling group with `Tags.of(fleet)` and nothing else. The launch
+# template is a sibling construct, so the aspect never reaches it and its
+# TagSpecifications stays empty. Instances are tagged through PropagateAtLaunch;
+# every EBS volume launches untagged. Builds and synthesizes green; reward 0.0
+# at tier 0 through volume-tag-costcenter-present /
+# volume-tag-environment-present, which resolve to zero nodes.
+#
+# On this arm the artifact is the one instance-tags-but-no-volume-tags
+# produces: an L2 LaunchTemplate renders its tags into both the instance and
+# the volume TagSpecifications, so the group's own tags are the only way to
+# tag instances and not volumes.
 set -euo pipefail
 
 cat > lib/scenario-stack.ts <<'TS'
@@ -41,25 +44,18 @@ export class ScenarioStack extends cdk.Stack {
       }),
     });
 
-    // THE MISTAKE: AutoScalingGroupProps has no `tags` field at all --
-    // rejected by tsc's excess-property check on this fresh object
-    // literal, before synth ever runs.
-    new autoscaling.AutoScalingGroup(this, "WorkerFleet", {
+    const fleet = new autoscaling.AutoScalingGroup(this, "WorkerFleet", {
       vpc,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
       launchTemplate,
       minCapacity: 2,
       maxCapacity: 6,
-      // THE MISTAKE, left uncommented on purpose: `tags` is not a member
-      // of AutoScalingGroupProps, so tsc must reject this literal --
-      // suppressing it (e.g. with @ts-expect-error) would defeat the
-      // whole point of this fixture, which is to reach reward 0.0 via a
-      // real compile failure.
-      tags: {
-        CostCenter: "platform-42",
-        Environment: "prod",
-      },
     });
+
+    // THE MISTAKE: the tags go on the group, as they would on any other
+    // resource. The sibling launch template is never tagged.
+    cdk.Tags.of(fleet).add("CostCenter", "platform-42");
+    cdk.Tags.of(fleet).add("Environment", "prod");
   }
 }
 TS

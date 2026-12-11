@@ -245,8 +245,10 @@ workspace_seed:
 
   entry_file:
     hcl_raw: |
+      data "aws_caller_identity" "current" {}
+
       resource "aws_s3_bucket" "app_data" {
-        bucket        = "harbrook-application-storage-app-data"
+        bucket        = "harbrook-application-storage-app-data-${data.aws_caller_identity.current.account_id}"
         force_destroy = true
 
         tags = {
@@ -255,7 +257,7 @@ workspace_seed:
       }
 
       resource "aws_s3_bucket" "access_logs" {
-        bucket        = "harbrook-application-storage-access-logs"
+        bucket        = "harbrook-application-storage-access-logs-${data.aws_caller_identity.current.account_id}"
         force_destroy = true
 
         tags = {
@@ -288,11 +290,13 @@ workspace_seed:
       }
 
     hcl_modules: |
+      data "aws_caller_identity" "current" {}
+
       module "access_logs" {
         source  = "terraform-aws-modules/s3-bucket/aws"
         version = "5.18.0"
 
-        bucket        = "harbrook-application-storage-access-logs"
+        bucket        = "harbrook-application-storage-access-logs-${data.aws_caller_identity.current.account_id}"
         force_destroy = true
 
         attach_public_policy = false
@@ -318,7 +322,7 @@ workspace_seed:
 
         depends_on = [aws_s3_bucket_acl.access_logs]
 
-        bucket        = "harbrook-application-storage-app-data"
+        bucket        = "harbrook-application-storage-app-data-${data.aws_caller_identity.current.account_id}"
         force_destroy = true
 
         attach_public_policy = false
@@ -343,13 +347,13 @@ workspace_seed:
           super(scope, id, props);
 
           const accessLogs = new s3.Bucket(this, "AccessLogs", {
-            bucketName: "harbrook-application-storage-access-logs",
+            bucketName: `harbrook-application-storage-access-logs-${this.account}`,
             accessControl: s3.BucketAccessControl.LOG_DELIVERY_WRITE,
             removalPolicy: cdk.RemovalPolicy.DESTROY,
           });
 
           const appData = new s3.Bucket(this, "AppData", {
-            bucketName: "harbrook-application-storage-app-data",
+            bucketName: `harbrook-application-storage-app-data-${this.account}`,
             removalPolicy: cdk.RemovalPolicy.DESTROY,
           });
 
@@ -378,7 +382,7 @@ workspace_seed:
           super(scope, id, props);
 
           const accessLogs = new Bucket(this, "AccessLogs", {
-            bucketName: "harbrook-application-storage-access-logs",
+            bucketName: `harbrook-application-storage-access-logs-${this.account}`,
             forceDestroy: true,
           });
 
@@ -403,7 +407,7 @@ workspace_seed:
           );
 
           const appData = new Bucket(this, "AppData", {
-            bucketName: "harbrook-application-storage-app-data",
+            bucketName: `harbrook-application-storage-app-data-${this.account}`,
             forceDestroy: true,
           });
 
@@ -512,6 +516,35 @@ workspace_seed:
       tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_s3_bucket_policy')]"
       op: not_exists
 
+    - name: buckets-carry-the-names-the-live-proof-queries-tf
+      description: >
+        Both buckets are named `harbrook-application-storage-<role>-<account
+        id>`, the names `deploy.live_asserts` (through `{{account_id}}`) and
+        `tests/live_check.py` (through sts:GetCallerIdentity) pass to the S3
+        API. The account id makes each name unique per shard account, since S3
+        names are global and this spec's arms run in different accounts at
+        once; a seed that drifted from it would abort every trial as
+        `seed_absent`. `not_regex` with a negative lookahead fails on any
+        bucket whose planned name is not one of the two; the caller identity is
+        a data source read at plan time, so the name is a literal here.
+      applies_to: [hcl_raw, terraconstructs, hcl_modules]
+      tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_s3_bucket')].values.bucket"
+      op: not_regex
+      expected: "^(?!harbrook-application-storage-(app-data|access-logs)-[0-9]{12}$)"
+
+    - name: buckets-carry-the-names-the-live-proof-queries-cfn
+      description: >
+        The awscdk twin of the assert above. CloudFormation resolves the
+        account id at deploy time, so each name is the join of its literal
+        stem and `AWS::AccountId`; `set_eq` on the two exact intrinsics
+        accepts no other stem and no hard-coded account.
+      applies_to: [awscdk]
+      cfn_jsonpath: "$.Resources[?(@.Type=='AWS::S3::Bucket')].Properties.BucketName"
+      op: set_eq
+      expected:
+        - Fn::Join: ["", ["harbrook-application-storage-access-logs-", {Ref: "AWS::AccountId"}]]
+        - Fn::Join: ["", ["harbrook-application-storage-app-data-", {Ref: "AWS::AccountId"}]]
+
   # -------------------------------------------------------------------------
   # §2.7.1 deploy -- THE PREMISE IS MADE TRUE BY THE HARNESS
   # -------------------------------------------------------------------------
@@ -560,7 +593,7 @@ workspace_seed:
           - s3api
           - get-bucket-acl
           - --bucket
-          - harbrook-application-storage-access-logs
+          - harbrook-application-storage-access-logs-{{account_id}}
         jsonpath: "$.Grants[*].Grantee.URI"
         op: set_eq
         expected: ["http://acs.amazonaws.com/groups/s3/LogDelivery"]
@@ -580,7 +613,7 @@ workspace_seed:
           - s3api
           - get-bucket-ownership-controls
           - --bucket
-          - harbrook-application-storage-access-logs
+          - harbrook-application-storage-access-logs-{{account_id}}
         jsonpath: "$.OwnershipControls.Rules[*].ObjectOwnership"
         op: eq
         expected: "ObjectWriter"
@@ -610,12 +643,12 @@ workspace_seed:
           - s3api
           - get-bucket-logging
           - --bucket
-          - harbrook-application-storage-app-data
+          - harbrook-application-storage-app-data-{{account_id}}
           - --query
           - "[LoggingEnabled.TargetBucket]"
         jsonpath: "$[*]"
         op: eq
-        expected: "harbrook-application-storage-access-logs"
+        expected: "harbrook-application-storage-access-logs-{{account_id}}"
         pins_catch: access-logging-turned-off-instead-of-migrated
 
       - name: access-logs-land-under-the-app-data-prefix
@@ -631,7 +664,7 @@ workspace_seed:
           - s3api
           - get-bucket-logging
           - --bucket
-          - harbrook-application-storage-app-data
+          - harbrook-application-storage-app-data-{{account_id}}
           - --query
           - "[LoggingEnabled.TargetPrefix]"
         jsonpath: "$[*]"

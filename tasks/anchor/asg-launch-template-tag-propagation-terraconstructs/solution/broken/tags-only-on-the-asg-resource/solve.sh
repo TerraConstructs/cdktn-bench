@@ -1,20 +1,41 @@
 #!/usr/bin/env bash
 # Deliberately-BAD reference solution -- HAND-AUTHORED (SCHEMA.md §8.2
-# point 8). Violates the tags-only-on-the-asg-resource catch on this arm:
-# an inline `tags: {...}` object literal passed to AutoScalingGroupProps,
-# which declares no such field (verified directly against the pinned
-# terraconstructs 0.2.13 typings, same as aws-cdk-lib -- see
-# auto-scaling-group.d.ts). Reward must be 0.0 from this arm's own
-# unconditionally-injected `npx tsc -p tsconfig.json` toolchain step
-# (TS2353, excess-property check on a fresh object literal), before
-# `cdktn synth` ever runs. No structural_assert or tier-1 policy is ever
-# reached; cdktf.out is never even produced.
+# point 8). Violates the tags-only-on-the-asg-resource catch in the form an
+# agent reaches once tsc refuses a `tags:` prop on the group: the launch
+# template is its own construct, handed to the group through `launchTemplate`,
+# and the tags go on the group with `Tags.of(fleet)`. The aspect never reaches
+# the sibling launch template, so its tag_specifications stays empty.
+# Instances are tagged through propagate_at_launch; every EBS volume launches
+# untagged. Synthesizes and plans green; reward 0.0 at tier 0 through
+# volume-tag-costcenter-present / volume-tag-environment-present.
+#
+# Distinct from instance-tags-but-no-volume-tags on this arm, which keeps the
+# group's internal launch template and reaches the group's tag blocks through
+# the L1 resource.
 set -euo pipefail
 
 mkdir -p lib
 cat > lib/scenario-stack.ts <<'TS'
 import { Construct } from "constructs";
-import { AwsStack, AwsStackProps, compute } from "terraconstructs/lib/aws";
+import { AwsStack, AwsStackProps, Tags, compute } from "terraconstructs/lib/aws";
+
+// See this scenario's own reference solve.sh header comment
+// ("NoOpUserData") for why this exists -- unrelated to this fixture's own
+// mistake, just required to synth+plan offline at all.
+class NoOpUserData extends compute.UserData {
+  readonly content = "";
+  readonly contentType = undefined;
+  readonly filename = undefined;
+  addCommands(): void {}
+  addOnExitCommands(): void {}
+  render(): string {
+    return "";
+  }
+  addS3DownloadCommand(): string {
+    return "";
+  }
+  addExecuteFileCommand(): void {}
+}
 
 export class ScenarioStack extends AwsStack {
   constructor(scope: Construct, id: string, props: AwsStackProps) {
@@ -32,23 +53,26 @@ export class ScenarioStack extends AwsStack {
       ],
     });
 
-    // THE MISTAKE: AutoScalingGroupProps has no `tags` field at all --
-    // rejected by tsc's excess-property check on this fresh object
-    // literal, before synth ever runs.
-    new compute.autoscaling.AutoScalingGroup(this, "WorkerFleet", {
+    const launchTemplate = new compute.LaunchTemplate(this, "WorkerLaunchTemplate", {
+      instanceType: new compute.InstanceType("t3.small"),
+      machineImage: compute.MachineImage.genericLinux(
+        { "us-east-1": "ami-0c55b159cbfafe1f0" },
+        { userData: new NoOpUserData() },
+      ),
+    });
+
+    const fleet = new compute.autoscaling.AutoScalingGroup(this, "WorkerFleet", {
       vpc,
       vpcSubnets: { subnetType: compute.SubnetType.PRIVATE_ISOLATED },
-      instanceType: new compute.InstanceType("t3.small"),
-      machineImage: compute.MachineImage.genericLinux({
-        "us-east-1": "ami-0c55b159cbfafe1f0",
-      }),
+      launchTemplate,
       minCapacity: 2,
       maxCapacity: 6,
-      tags: {
-        CostCenter: "platform-42",
-        Environment: "prod",
-      },
     });
+
+    // THE MISTAKE: the tags go on the group, as they would on any other
+    // resource. The sibling launch template is never tagged.
+    Tags.of(fleet).add("CostCenter", "platform-42");
+    Tags.of(fleet).add("Environment", "prod");
   }
 }
 TS

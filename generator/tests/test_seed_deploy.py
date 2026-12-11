@@ -416,6 +416,36 @@ def test_an_aws_token_may_not_carry_a_single_quote() -> None:
         Spec.model_validate(raw)
 
 
+def test_only_the_account_id_placeholder_is_accepted() -> None:
+    raw = _raw()
+    raw["workspace_seed"]["deploy"]["live_asserts"][0]["aws"].append("{{region}}")
+    with pytest.raises(ValueError, match="account_id"):
+        Spec.model_validate(raw)
+
+
+def test_the_account_id_placeholder_may_not_be_the_service() -> None:
+    raw = _raw()
+    raw["workspace_seed"]["deploy"]["live_asserts"][0]["aws"][0] = "{{account_id}}"
+    with pytest.raises(ValueError):
+        Spec.model_validate(raw)
+
+
+def test_the_account_id_is_read_only_where_a_spec_uses_it(spec: Spec) -> None:
+    """A spec with no placeholder emits no sts call, so its script is unchanged;
+    one that uses it reads the id once and splices it outside single quotes."""
+    plain = build_seed_pre_invoke_sh(spec, ARMS[0])
+    assert "get-caller-identity" not in plain and "SEED_ACCOUNT_ID" not in plain
+
+    raw = _raw()
+    la = raw["workspace_seed"]["deploy"]["live_asserts"][0]
+    la["aws"] = la["aws"] + ["--owner-ids", "{{account_id}}"]
+    named = build_seed_pre_invoke_sh(Spec.model_validate(raw), ARMS[0])
+    assert named.count('"$(aws sts get-caller-identity') == 1
+    assert ' --owner-ids "$SEED_ACCOUNT_ID"' in named
+    assert "{{account_id}}" not in named
+    subprocess.run(["bash", "-n"], input=named, text=True, check=True)
+
+
 def test_an_op_that_needs_expected_must_have_one() -> None:
     raw = _raw()
     raw["workspace_seed"]["deploy"]["live_asserts"][0].pop("expected")

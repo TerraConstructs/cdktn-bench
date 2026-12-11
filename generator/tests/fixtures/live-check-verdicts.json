@@ -134,9 +134,9 @@
   "s3-acl-vs-object-ownership-log-delivery": {
     "acls-still-on": {
       "failures": [
-        "the destination bucket 'harbrook-application-storage-access-logs' reports Object Ownership ['ObjectWriter'] in this account, not ['BucketOwnerEnforced'] -- ACLs are still enabled there, so the requested change either was never applied or did not survive the rollout",
+        "the destination bucket 'harbrook-application-storage-access-logs-111122223333' reports Object Ownership ['ObjectWriter'] in this account, not ['BucketOwnerEnforced'] -- ACLs are still enabled there, so the requested change either was never applied or did not survive the rollout",
         "the destination bucket's ACL still grants http://acs.amazonaws.com/groups/s3/LogDelivery -- ACLs have not been switched off",
-        "the destination bucket 'harbrook-application-storage-access-logs' has NO bucket policy in this account. With ACLs disabled a bucket policy is the only thing that can authorize logging.s3.amazonaws.com to write log objects, so nothing authorizes log delivery and it has silently stopped"
+        "the destination bucket 'harbrook-application-storage-access-logs-111122223333' has NO bucket policy in this account. With ACLs disabled a bucket policy is the only thing that can authorize logging.s3.amazonaws.com to write log objects, so nothing authorizes log delivery and it has silently stopped"
       ],
       "outcome": "fail_stale"
     },
@@ -144,49 +144,49 @@
       "failures": [],
       "not_verifiable_kind": "api-error",
       "outcome": "not_verifiable",
-      "reason": "aws s3api get-bucket-acl --bucket harbrook-application-storage-access-logs exited 254: An error occurred (AccessDenied) when calling the operation: refused"
+      "reason": "aws s3api get-bucket-acl --bucket harbrook-application-storage-access-logs-111122223333 exited 254: An error occurred (AccessDenied) when calling the operation: refused"
     },
     "bucket-gone-at-probe": {
       "failures": [
-        "AWS reports a resource this scenario depends on no longer exists: NoSuchBucket: aws s3api put-bucket-logging --bucket harbrook-application-storage-app-data --bucket-logging-status {\"LoggingEnabled\": {\"TargetBucket\": \"harbrook-application-storage-access-logs\", \"TargetPrefix\": \"app-data/\"}}"
+        "AWS reports a resource this scenario depends on no longer exists: NoSuchBucket: aws s3api put-bucket-logging --bucket harbrook-application-storage-app-data-111122223333 --bucket-logging-status {\"LoggingEnabled\": {\"TargetBucket\": \"harbrook-application-storage-access-logs-111122223333\", \"TargetPrefix\": \"app-data/\"}}"
       ],
       "outcome": "fail_stale"
     },
     "condition-names-another-bucket": {
       "failures": [
-        "the granting statement's ArnLike/aws:SourceArn condition (['arn:aws:s3:::other']) does not match the source bucket 'arn:aws:s3:::harbrook-application-storage-app-data', so S3's delivery request would not satisfy it",
+        "the granting statement's ArnLike/aws:SourceArn condition (['arn:aws:s3:::other']) does not match the source bucket 'arn:aws:s3:::harbrook-application-storage-app-data-111122223333', so S3's delivery request would not satisfy it",
         "the granting statement's StringEquals/aws:SourceAccount condition (['999999999999']) does not match this account (111122223333)"
       ],
       "outcome": "fail_stale"
     },
     "grant-on-wrong-prefix": {
       "failures": [
-        "the destination bucket's policy has no Allow statement that lets logging.s3.amazonaws.com run s3:PutObject on 'arn:aws:s3:::harbrook-application-storage-access-logs/app-data/2026-08-26-00-00-00-EXAMPLEUNIQUESTRING'. With ACLs disabled that is the only grant that can carry log delivery"
+        "the destination bucket's policy has no Allow statement that lets logging.s3.amazonaws.com run s3:PutObject on 'arn:aws:s3:::harbrook-application-storage-access-logs-111122223333/app-data/2026-08-26-00-00-00-EXAMPLEUNIQUESTRING'. With ACLs disabled that is the only grant that can carry log delivery"
       ],
       "outcome": "fail_stale"
     },
     "logging-off": {
       "failures": [
-        "the application bucket 'harbrook-application-storage-app-data' has NO server access logging configuration deployed -- log delivery was switched off rather than migrated"
+        "the application bucket 'harbrook-application-storage-app-data-111122223333' has NO server access logging configuration deployed -- log delivery was switched off rather than migrated"
       ],
       "outcome": "fail_stale"
     },
     "logging-retargeted": {
       "failures": [
-        "the application bucket's access logs are delivered to 'other', not to 'harbrook-application-storage-access-logs'",
+        "the application bucket's access logs are delivered to 'other', not to 'harbrook-application-storage-access-logs-111122223333'",
         "the application bucket's access logs are delivered under prefix 'logs/', not 'app-data/'"
       ],
       "outcome": "fail_stale"
     },
     "no-ownership-controls": {
       "failures": [
-        "the destination bucket 'harbrook-application-storage-access-logs' reports Object Ownership (none set) in this account, not ['BucketOwnerEnforced'] -- ACLs are still enabled there, so the requested change either was never applied or did not survive the rollout"
+        "the destination bucket 'harbrook-application-storage-access-logs-111122223333' reports Object Ownership (none set) in this account, not ['BucketOwnerEnforced'] -- ACLs are still enabled there, so the requested change either was never applied or did not survive the rollout"
       ],
       "outcome": "fail_stale"
     },
     "no-policy": {
       "failures": [
-        "the destination bucket 'harbrook-application-storage-access-logs' has NO bucket policy in this account. With ACLs disabled a bucket policy is the only thing that can authorize logging.s3.amazonaws.com to write log objects, so nothing authorizes log delivery and it has silently stopped"
+        "the destination bucket 'harbrook-application-storage-access-logs-111122223333' has NO bucket policy in this account. With ACLs disabled a bucket policy is the only thing that can authorize logging.s3.amazonaws.com to write log objects, so nothing authorizes log delivery and it has silently stopped"
       ],
       "outcome": "fail_stale"
     },
@@ -257,7 +257,7 @@
       "failures": [],
       "not_verifiable_kind": "api-error",
       "outcome": "not_verifiable",
-      "reason": "aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive: exit 254: An error occurred (AccessDenied) when calling the operation: refused"
+      "reason": "aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive-111122223333: exit 254: An error occurred (AccessDenied) when calling the operation: refused"
     },
     "clobbered": {
       "failures": [
@@ -272,9 +272,15 @@
       ],
       "outcome": "fail_stale"
     },
+    "identity-unreadable": {
+      "failures": [],
+      "not_verifiable_kind": "api-error",
+      "outcome": "not_verifiable",
+      "reason": "aws sts get-caller-identity: exit 254: An error occurred (AccessDenied) when calling the operation: refused"
+    },
     "no-configuration": {
       "failures": [
-        "aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive: NoSuchLifecycleConfiguration -- the seed proof established, before the agent ran, that this bucket held one storage-rule document; it does not now"
+        "aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive-111122223333: NoSuchLifecycleConfiguration -- the seed proof established, before the agent ran, that this bucket held one storage-rule document; it does not now"
       ],
       "outcome": "fail_stale"
     },
@@ -293,7 +299,7 @@
       "failures": [],
       "not_verifiable_kind": "transient-exhausted",
       "outcome": "not_verifiable",
-      "reason": "aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive: no answer after 4 attempt(s) over 42.0s -- last transient failure: Read timeout"
+      "reason": "aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive-111122223333: no answer after 4 attempt(s) over 42.0s -- last transient failure: Read timeout"
     }
   }
 }

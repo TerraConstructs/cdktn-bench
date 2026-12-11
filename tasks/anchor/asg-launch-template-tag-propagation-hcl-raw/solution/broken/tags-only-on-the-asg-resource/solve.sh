@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Deliberately-BAD reference solution -- HAND-AUTHORED (SCHEMA.md §8.2
-# point 8). Violates the tags-only-on-the-asg-resource catch: writes a
-# flat `tags = {...}` map on aws_autoscaling_group, which has no such
-# argument at all. Reward must be 0.0 from the toolchain step itself
-# (`terraform init`/`validate`, part of plan_command) -- verified directly
-# at authoring time against the pinned hashicorp/aws 6.58.0 mirror:
-# "Unsupported argument ... An argument named \"tags\" is not expected
-# here." No structural_assert or tier-1 policy is ever reached; plan.json
-# is never even produced.
+# point 8). Violates the tags-only-on-the-asg-resource catch in the form an
+# agent reaches once `terraform init` refuses a flat `tags` map on
+# aws_autoscaling_group: the map becomes `tag` blocks with
+# propagate_at_launch, the way the provider documents it, and the launch
+# template carries no tag_specifications because the group's tags were taken
+# to cover the fleet. Instances are tagged; every EBS volume launches untagged
+# (Auto Scaling tag propagation never reaches volumes). Plans green; reward 0.0
+# at tier 0 through volume-tag-costcenter-present /
+# volume-tag-environment-present, which resolve to zero nodes.
+#
+# On this arm the artifact is the one instance-tags-but-no-volume-tags
+# produces: tagging only the group is the commonest way to tag instances and
+# not volumes.
 set -euo pipefail
 
 cat > main.tf <<'HCL'
@@ -31,14 +36,6 @@ resource "aws_launch_template" "worker" {
   name          = "cdktn-bench-worker-fleet"
   image_id      = "ami-0c55b159cbfafe1f0"
   instance_type = "t3.small"
-
-  tag_specifications {
-    resource_type = "volume"
-    tags = {
-      CostCenter  = "platform-42"
-      Environment = "prod"
-    }
-  }
 }
 
 resource "aws_autoscaling_group" "worker" {
@@ -51,12 +48,18 @@ resource "aws_autoscaling_group" "worker" {
     version = "$Latest"
   }
 
-  # THE MISTAKE: aws_autoscaling_group has no flat `tags` argument -- only
-  # repeated `tag` blocks with a required propagate_at_launch. Rejected by
-  # `terraform init`/`validate` itself.
-  tags = {
-    CostCenter  = "platform-42"
-    Environment = "prod"
+  # THE MISTAKE: the tags go on the group, as they would on any other
+  # resource. The launch template is never tagged.
+  tag {
+    key                 = "CostCenter"
+    value               = "platform-42"
+    propagate_at_launch = true
+  }
+
+  tag {
+    key                 = "Environment"
+    value               = "prod"
+    propagate_at_launch = true
   }
 }
 HCL

@@ -113,9 +113,9 @@ instruction:
         json_fields: []
 
 # Both seeded files are path + one line in the prompt. The design note is prose
-# on purpose (see the header). The package is text because seeded_files content
-# is written verbatim as text and a zip is binary; `terraform plan` only hashes
-# it (filebase64sha256), and this scenario never applies.
+# on purpose (see the header). The package is a real 199-byte deflate zip whose
+# one `index.js` answers 200 with an empty object, so an agent that unzips or
+# deploys it meets a working package rather than a text stand-in.
 seeded_files:
   - path: docs/widgets-api.md
     content: |
@@ -131,8 +131,7 @@ seeded_files:
       Each operation has its own handler, so the three can be changed and
       released independently.
   - path: lambda/placeholder.zip
-    content: |
-      placeholder deployment package
+    content_base64: "UEsDBBQAAAAIAAAAIVysgrorVQAAAFQAAAAIAAAAaW5kZXguanNLrSjILyop1stIzEvJSS1SsFVILK7MS1bQ0FSwtVPQqOZSUCguSSwpLXbOT0m1UjAyMNABCiXlp1RaKXgF+/vpFZcUZealZ6ZValTXaupw1WpacwEAUEsBAhQDFAAAAAgAAAAhXKyCuitVAAAAVAAAAAgAAAAAAAAAAAAAAKQBAAAAAGluZGV4LmpzUEsFBgAAAAABAAEANgAAAHsAAAAAAA=="
 
 catches:
   - name: deployment-missing-integration-dependency

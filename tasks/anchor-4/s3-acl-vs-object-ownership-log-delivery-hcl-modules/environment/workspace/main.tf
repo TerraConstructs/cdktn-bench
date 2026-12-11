@@ -1,8 +1,10 @@
+data "aws_caller_identity" "current" {}
+
 module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket        = "harbrook-application-storage-access-logs"
+  bucket        = "harbrook-application-storage-access-logs-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
 
   attach_public_policy = false
@@ -28,7 +30,7 @@ module "app_data" {
 
   depends_on = [aws_s3_bucket_acl.access_logs]
 
-  bucket        = "harbrook-application-storage-app-data"
+  bucket        = "harbrook-application-storage-app-data-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
 
   attach_public_policy = false

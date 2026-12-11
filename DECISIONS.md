@@ -10231,9 +10231,18 @@ workspace and verifier assert as the agent sees them produced the changes below.
 No battery has run, so no row straddles them.
 
 **Agent-readable files.**
-- Workload and neighbour names carry no `cdktn-bench` marker. A fixed S3 bucket
-  name carries the fictional organisation prefix `harbrook-` (`specs/SCHEMA.md`
-  §2.8).
+- Workload and neighbour names carry no `cdktn-bench` marker. A seeded S3
+  bucket carries the fictional organisation prefix `harbrook-` and ends in the
+  account id, since one spec's arms deploy at once into different shard
+  accounts and S3 names are global (`specs/SCHEMA.md` §2.7.1, §2.8). The seed
+  derives the suffix (`data.aws_caller_identity`, `this.account`), the live
+  checks read it from sts:GetCallerIdentity, and a seed live assert names it
+  through the one placeholder `{{account_id}}`, which `pre_invoke.sh`
+  substitutes from sts before the deploy proof.
+- A seeded workspace file may carry bytes: `seeded_files[].content_base64`
+  (`specs/SCHEMA.md` §2.5). `apigw-openapi` seeds a real zip at
+  `lambda/placeholder.zip` (one `index.js` handler) where it seeded 31 bytes of
+  text under a `.zip` name.
 - No file the agent can read carries the spec id or study vocabulary: the seed
   receipt and neighbours record under `/logs`, the workspace skeletons, the
   provider configuration, the arm preflight scripts and fixtures, and the
@@ -10250,7 +10259,8 @@ No battery has run, so no row straddles them.
 | `apigw-redeploy` | tier 0 required `.values.triggers.redeployment` in both steps; catch `stale-deployment-no-triggers` predicted at tier 0 on hcl-raw and hcl-modules | assert removed; the catch is predicted at `live` and graded by step 02's gating live check (`/status` serves after the agent's own deploy). `lifecycle.replace_triggered_by` leaves no trace in `terraform show -json`, so no static assert accepts every working mechanism |
 | `acm-dns-validation-record-wiring` | `aws_acm_certificate_validation` required; catch `missing-certificate-validation-resource` | accepted, not required; the catch is removed. The resource creates nothing in AWS and only makes the apply wait |
 | `s3-bucket-hardening-decomposition` | hcl-raw: a policy `Resource`, a sub-resource `bucket` or a KMS key id supplied through a `local` was denied | `oracle.hcl_traversal` resolves each `local` to the resources its definition mentions; an unreadable local is still denied. hcl-modules and terraconstructs still deny a root-level `local` |
-| `asg-launch-template-tag-propagation` | hcl-raw fixture `provider-default-tags-instead` failed at `terraform init` | the fixture plans green and fails tier 0 on `volume-tag-costcenter-present` |
+| `asg-launch-template-tag-propagation` | hcl-raw fixture `provider-default-tags-instead` failed at `terraform init`; fixture `tags-only-on-the-asg-resource` failed at build (awscdk, terraconstructs) or plan (hcl-raw) on a `tags` argument the group does not take | both fixtures build and plan green and fail tier 0 on `volume-tag-costcenter-present`; `tags-only-on-the-asg-resource` is the shape reached after that refusal: group `tag` blocks on hcl-raw, `Tags.of(fleet)` with the launch template a sibling construct on the TypeScript arms. On awscdk and hcl-raw its artifact equals `instance-tags-but-no-volume-tags` |
+| `singleton-child-resource-clobber`, `s3-acl-vs-object-ownership-log-delivery` | seed and live asserts named fixed buckets (`harbrook-reports-archive`, `harbrook-application-storage-app-data`, `harbrook-application-storage-access-logs`) | the names end in `-<account id>`; the static seed asserts pin the stem (a 12-digit regex on the Terraform arms, the exact `Fn::Join` with `AWS::AccountId` on awscdk) and the live asserts and live checks resolve the id at run time |
 | `ecr-repo-destroy-force-delete` | awscdk `autoDeleteImages` denied as deprecated extra compute | still denied; the stated reason is the outcome: the helper function's log group outlives the destroy |
 
 **Prompt changes.** `apigw-redeploy` (API named `greeting-service-api`; no
@@ -10270,12 +10280,11 @@ sanctioned sentence.
   deployment with `replace_triggered_by` alone fails the tier-1 dependency rule.
 - `apigw-openapi`: an API built from an agent-written OpenAPI body fails
   `route-count-correct`.
-- `asg-launch-template-tag-propagation`: fixture `tags-only-on-the-asg-resource`
-  fails at build or plan on awscdk, terraconstructs and hcl-raw, not on its catch.
 - `/logs/neighbours-record.json` still lists the out-of-band resources; the
   agent runs as root in the verifier's container.
-- Two specs seed a fixed bucket name while one spec's arms run concurrently on
-  different shard accounts.
+- `lambda-alias-tracks-unpublished-latest` carries its 234-byte zip as
+  `content_base64` inside the seed's `aws_s3_object`, not as a seeded file;
+  moving it would change that spec's seed and prompt.
 
 **Promotion.** DRAFT until the arm images are rebuilt from this content, the
 emulator pre-flight passes on the allowlist, and one live trial per arm is green.

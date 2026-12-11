@@ -23,7 +23,7 @@ export class ScenarioStack extends cdk.Stack {
     super(scope, id, props);
 
     new s3.Bucket(this, "Reports", {
-      bucketName: "harbrook-reports-archive",
+      bucketName: `harbrook-reports-archive-${this.account}`,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
       lifecycleRules: [
         {

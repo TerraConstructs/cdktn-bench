@@ -59,7 +59,7 @@ from verify_py import (  # noqa: E402
     build_verify_py,
 )
 import equipping as equipping_material  # noqa: E402
-from spec_model import Arm, Spec, Step, load_spec  # noqa: E402
+from spec_model import ACCOUNT_ID_PLACEHOLDER, Arm, Spec, Step, load_spec  # noqa: E402
 from oracles.emit import emit_oracles  # noqa: E402
 from gates.equipping import _discover_equipping_files, harbor_equipping_offenders  # noqa: E402
 from split import spec_group  # noqa: E402
@@ -723,7 +723,7 @@ def write_seeded_files(spec: Spec, workspace: Path) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.exists():
             dest.chmod(0o644)
-        dest.write_text(f.content)
+        dest.write_bytes(f.data())
         dest.chmod(0o444)
 
 
@@ -3709,7 +3709,7 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         # operator the exact bytes that contradicted it.
         out = f"/logs/pre_invoke/seed-{index:02d}.json"
         err = f"/logs/pre_invoke/seed-{index:02d}.err"
-        argv = " ".join(shlex.quote(t) for t in a.aws)
+        argv = " ".join(_seed_shell_word(t) for t in a.aws)
         jq_filter = jsonpath_to_jq(a.jsonpath)
         # The `description` is the WHY, carried into the emitted script so an
         # operator reading a failed seed's stdout.log beside this file learns
@@ -3741,11 +3741,11 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
                     "python3 /pre_invoke/ops.py --one "
                     + shlex.quote(a.name)
                     + " "
-                    + shlex.quote(jq_filter)
+                    + _seed_shell_word(jq_filter)
                     + " "
                     + shlex.quote(a.op)
                     + " "
-                    + shlex.quote(json.dumps(a.expected))
+                    + _seed_shell_word(json.dumps(a.expected))
                     + f" {out} || rc=$?",
                     # ANY rc OUTSIDE {0,1,2} IS UNRESOLVABLE, not contradicted.
                     # An `elif rc -ne 0` here would sweep 126/127 (ops.py not
@@ -3891,6 +3891,7 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
           || fail seed_unverifiable "/pre_invoke/ops.py did not answer its own --selftest with {OPS_SELFTEST_OK}, so it cannot be trusted to resolve a live assert (a truncated upload, a python3 that cannot run it, or a jq it cannot drive). NOT a claim about the account" 3
         __NEIGHBOURS_GUARD__
         cd /app/project || fail seed_unverifiable "no /app/project in this container" 3
+        __SEED_ACCOUNT_ID__
 
         # ---- 1. DEPLOY -------------------------------------------------------
         # The arm's OWN output_contract.deploy_command, verbatim -- the same
@@ -3992,12 +3993,41 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         """
     )
     neighbours = spec.verifier.neighbours.enabled
+    names_account = any(
+        ACCOUNT_ID_PLACEHOLDER in json.dumps([a.aws, a.jsonpath, a.expected])
+        for a in seed.deploy.live_asserts
+    )
     return (
         template.replace("__STATE_PROOF__", state_proof)
+        .replace("__SEED_ACCOUNT_ID__\n", SEED_ACCOUNT_ID_BLOCK if names_account else "")
         .replace("__LIVE_PROOF__", live_proof)
         .replace("__NEIGHBOURS_GUARD__\n", NEIGHBOURS_SEED_GUARD if neighbours else "\n")
         .replace("__NEIGHBOURS_SEED__", NEIGHBOURS_SEED_BLOCK if neighbours else "")
     )
+
+
+def _seed_shell_word(text: str) -> str:
+    """`text` as one shell word, each ACCOUNT_ID_PLACEHOLDER expanded from
+    $SEED_ACCOUNT_ID. Safe unquoted: SEED_ACCOUNT_ID_BLOCK admits 12 digits only."""
+    parts = text.split(ACCOUNT_ID_PLACEHOLDER)
+    if len(parts) == 1:
+        return shlex.quote(text)
+    return '"$SEED_ACCOUNT_ID"'.join(shlex.quote(p) if p else "" for p in parts)
+
+
+# Emitted only when a live assert names ACCOUNT_ID_PLACEHOLDER (SCHEMA.md
+# §2.7.1). Before the deploy, so an unreadable identity spends nothing.
+SEED_ACCOUNT_ID_BLOCK = (
+    "# The live asserts below name resources by this account's id.\n"
+    'SEED_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text '
+    '2>/logs/pre_invoke/account-id.err)" \\\n'
+    '  || fail seed_unverifiable "aws sts get-caller-identity failed, so the account id '
+    'the live asserts name is unknown: $(head -c 400 /logs/pre_invoke/account-id.err). '
+    'NOT a claim about the account" 3\n'
+    '[[ "$SEED_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] \\\n'
+    '  || fail seed_unverifiable "aws sts get-caller-identity answered '
+    "'$SEED_ACCOUNT_ID', not a 12-digit account id. NOT a claim about the account\" 3\n"
+)
 
 
 # The blocks a verifier.neighbours pre_invoke.sh gains (SCHEMA.md §2.8). The

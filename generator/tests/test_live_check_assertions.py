@@ -155,6 +155,7 @@ ECR = {
 
 # --- singleton-child-resource-clobber ---------------------------------------
 
+SINGLETON_ACCOUNT = "111122223333"
 LOGS_RULE = {"ID": "logs", "Status": "Enabled", "Filter": {"Prefix": "logs/"}, "Expiration": {"Days": 30}}
 EXPORTS_RULE = {
     "ID": "exports", "Status": "Enabled", "Filter": {"Prefix": "exports/"},
@@ -166,7 +167,17 @@ EXTRA_RULE = {"ID": "tmp", "Status": "Enabled", "Filter": {"Prefix": "tmp/"}, "E
 def _singleton(answer) -> Callable:
     def arrange(module, setattr_):
         setattr_(module, "POLL_TIMEOUT_S", 0)
-        setattr_(module, "run_aws", fake_run_aws(module, {"get-bucket-lifecycle-configuration": answer}))
+        setattr_(module, "run_aws", fake_run_aws(module, {
+            "get-caller-identity": {"Account": SINGLETON_ACCOUNT},
+            "get-bucket-lifecycle-configuration": answer,
+        }))
+    return arrange
+
+
+def _singleton_identity(answer) -> Callable:
+    def arrange(module, setattr_):
+        setattr_(module, "POLL_TIMEOUT_S", 0)
+        setattr_(module, "run_aws", fake_run_aws(module, {"get-caller-identity": answer}))
     return arrange
 
 
@@ -183,6 +194,7 @@ SINGLETON = {
     "extra-rule": (_singleton({"Rules": [LOGS_RULE, EXPORTS_RULE, EXTRA_RULE]}),
                    _statuses(SINGLETON_NAMES, "pass", "pass", "pass", "fail")),
     "api-error": (_singleton(err("AccessDenied")), []),
+    "identity-unreadable": (_singleton_identity(err("AccessDenied")), []),
     "transient": (_singleton("TRANSIENT"), []),
 }
 
@@ -190,8 +202,8 @@ SINGLETON = {
 # --- s3-acl-vs-object-ownership-log-delivery --------------------------------
 
 S3_ACCOUNT = "111122223333"
-S3_DEST = "harbrook-application-storage-access-logs"
-S3_SOURCE_ARN = "arn:aws:s3:::harbrook-application-storage-app-data"
+S3_DEST = f"harbrook-application-storage-access-logs-{S3_ACCOUNT}"
+S3_SOURCE_ARN = f"arn:aws:s3:::harbrook-application-storage-app-data-{S3_ACCOUNT}"
 S3_GRANT = {
     "Sid": "S3ServerAccessLogsPolicy",
     "Effect": "Allow",

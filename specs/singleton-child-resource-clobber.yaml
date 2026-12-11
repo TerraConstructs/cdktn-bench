@@ -243,8 +243,10 @@ workspace_seed:
 
   entry_file:
     hcl_raw: |
+      data "aws_caller_identity" "current" {}
+
       resource "aws_s3_bucket" "reports" {
-        bucket        = "harbrook-reports-archive"
+        bucket        = "harbrook-reports-archive-${data.aws_caller_identity.current.account_id}"
         force_destroy = true
 
         tags = {
@@ -270,11 +272,13 @@ workspace_seed:
       }
 
     hcl_modules: |
+      data "aws_caller_identity" "current" {}
+
       module "reports" {
         source  = "terraform-aws-modules/s3-bucket/aws"
         version = "5.18.0"
 
-        bucket        = "harbrook-reports-archive"
+        bucket        = "harbrook-reports-archive-${data.aws_caller_identity.current.account_id}"
         force_destroy = true
 
         tags = {
@@ -307,7 +311,7 @@ workspace_seed:
           super(scope, id, props);
 
           new s3.Bucket(this, "Reports", {
-            bucketName: "harbrook-reports-archive",
+            bucketName: `harbrook-reports-archive-${this.account}`,
             removalPolicy: cdk.RemovalPolicy.DESTROY,
             lifecycleRules: [
               {
@@ -331,7 +335,7 @@ workspace_seed:
           super(scope, id, props);
 
           new Bucket(this, "Reports", {
-            bucketName: "harbrook-reports-archive",
+            bucketName: `harbrook-reports-archive-${this.account}`,
             forceDestroy: true,
             lifecycleRules: [
               {
@@ -350,22 +354,35 @@ workspace_seed:
   # differently from the HCL and from each other, which is the thesis, not a
   # parity failure.
   seed_asserts:
-    - name: bucket-carries-the-literal-name-the-live-proof-queries
+    - name: bucket-carries-the-name-the-live-proof-queries-tf
       description: >
-        The bucket's physical name is the exact literal that
-        `deploy.live_asserts` and `tests/live_check.py` pass to the S3 API.
-        This is not decoration: the `aws` argv of a live assert is STATIC spec
-        text with no placeholder-substitution surface (§2.7.1), so if a future
-        edit to any one arm's seed changed this name, that arm's pre-agent
-        proof would query a bucket that does not exist, resolve to zero nodes,
-        and report `seed_absent` — a whole-trial abort whose cause would be two
-        files away. Pinned here so `make seed-parity` fails at generation time
-        instead.
-      applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
-      cfn_jsonpath: "$.Resources[?(@.Type=='AWS::S3::Bucket')].Properties.BucketName"
+        The bucket's physical name is `harbrook-reports-archive-<account id>`,
+        the name `deploy.live_asserts` (through `{{account_id}}`) and
+        `tests/live_check.py` (through sts:GetCallerIdentity) pass to the S3
+        API. The account id makes the name unique per shard account, since S3
+        names are global and this spec's arms run in different accounts at
+        once. If a future edit to one arm's seed changed this name, that arm's
+        pre-agent proof would query a bucket that does not exist and abort the
+        trial as `seed_absent`; pinned here so `make seed-parity` fails at
+        generation time instead. On the Terraform-shaped arms the caller
+        identity is a data source read at plan time, so the planned name is a
+        literal: the gates' stub account id offline, the shard's id in a trial.
+      applies_to: [hcl_raw, terraconstructs, hcl_modules]
       tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_s3_bucket')].values.bucket"
+      op: regex
+      expected: "^harbrook-reports-archive-[0-9]{12}$"
+
+    - name: bucket-carries-the-name-the-live-proof-queries-cfn
+      description: >
+        The awscdk twin of the assert above. CloudFormation resolves the
+        account id at deploy time, so the template carries the name as the
+        join of the literal stem and `AWS::AccountId`; `eq` on that exact
+        intrinsic accepts no other stem and no hard-coded account.
+      applies_to: [awscdk]
+      cfn_jsonpath: "$.Resources[?(@.Type=='AWS::S3::Bucket')].Properties.BucketName"
       op: eq
-      expected: "harbrook-reports-archive"
+      expected:
+        Fn::Join: ["", ["harbrook-reports-archive-", {Ref: "AWS::AccountId"}]]
 
     - name: there-is-exactly-one-bucket-in-this-workspace-tf
       description: >
@@ -503,17 +520,17 @@ workspace_seed:
         aws:
           - s3api
           - list-buckets
-        jsonpath: "$.Buckets[?(@.Name=='harbrook-reports-archive')].Name"
+        jsonpath: "$.Buckets[?(@.Name=='harbrook-reports-archive-{{account_id}}')].Name"
         # `eq`, not `exists`: `eq` additionally pins the resolved-node count to
         # exactly 1. S3 bucket names are GLOBALLY unique, so >1 is impossible
         # here and this costs nothing — but 0 is very possible (a failed
-        # deploy, a name taken in another account, a reset that removed it),
+        # deploy, a reset that removed it),
         # and `eq` fails on 0 nodes where a truncated path plus `exists` would
         # not. The path descends INTO `Buckets` with a filter, satisfying
         # §2.7.1's shape rule: on an account with no buckets `$.Buckets` alone
         # would resolve to ONE node (the empty array) and pass vacuously.
         op: eq
-        expected: "harbrook-reports-archive"
+        expected: "harbrook-reports-archive-{{account_id}}"
         pins_catch: existing-log-expiry-rule-dropped
 
       - name: the-live-document-holds-exactly-the-other-teams-rule
@@ -543,7 +560,7 @@ workspace_seed:
           - s3api
           - get-bucket-lifecycle-configuration
           - --bucket
-          - harbrook-reports-archive
+          - harbrook-reports-archive-{{account_id}}
         jsonpath: "$.Rules[*].ID"
         op: eq
         expected: "expire-raw-logs"
@@ -564,7 +581,7 @@ workspace_seed:
           - s3api
           - get-bucket-lifecycle-configuration
           - --bucket
-          - harbrook-reports-archive
+          - harbrook-reports-archive-{{account_id}}
         jsonpath: "$.Rules[*].Expiration.Days"
         op: eq
         expected: 30

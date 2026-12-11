@@ -65,13 +65,15 @@ PROBE_DIR="${TMPDIR:-/tmp}/s3-acl-ownership-modules-live-only-probe.$$"
 REFERENCE_PRINCIPAL="logging.s3.amazonaws.com"
 FIXTURE_PRINCIPAL="delivery.logs.amazonaws.com"
 APP_DATA='
+data "aws_caller_identity" "current" {}
+
 module "app_data" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
   depends_on = [module.access_logs]
 
-  bucket        = "harbrook-application-storage-app-data"
+  bucket        = "harbrook-application-storage-app-data-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
 
   attach_public_policy = false
@@ -96,7 +98,7 @@ module "access_logs" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket        = "harbrook-application-storage-access-logs"
+  bucket        = "harbrook-application-storage-access-logs-\${data.aws_caller_identity.current.account_id}"
   force_destroy = true
 
   attach_public_policy = false

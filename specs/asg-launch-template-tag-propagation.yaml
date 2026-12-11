@@ -384,9 +384,9 @@ arms:
       its own, `tag_specifications` defaulting `null` (variables.tf:750-757),
       so the volume half still has to be asked for by name. One catch changes
       character and the change is recorded on the catch itself:
-      `tags-only-on-the-asg-resource` is a `terraform init` rejection on
-      hcl_raw and is ACCEPTED here, turning a loud toolchain failure into a
-      silently half-tagged fleet. Verified against real plans through the
+      the flat `tags` map that hcl_raw refuses at `terraform init` is
+      the module's own input here, so `tags-only-on-the-asg-resource` needs no
+      detour through `tag` blocks to plan green as a half-tagged fleet. Verified against real plans through the
       loopback registry, not read off the module source.
 
 instruction:
@@ -444,41 +444,37 @@ catches:
     taxonomy: nested-attribute
     description: >
       THE PLAUSIBLE-WRONG SOLUTION (the shape muscle memory reaches for
-      first): the agent writes the two required tags as a flat key-value
-      map on the Auto Scaling group resource itself, the way almost every
-      other taggable resource in every arm works -- `tags = { CostCenter =
-      "platform-42", Environment = "prod" }` on hcl_raw, or an inline
-      `tags: {...}` object literal passed to the ASG L2 constructor on the
-      typed arms. `aws_autoscaling_group` has NO such flat argument at all
-      (verified directly against the pinned hashicorp/aws 6.58.0 provider
-      schema AND reproduced live: `terraform init` rejects it with
-      "Unsupported argument" before plan ever runs) -- only repeated `tag`
-      blocks, each requiring `key`, `value` and `propagate_at_launch`. The
-      typed arms reject the structural analog just as early: neither
-      `CommonAutoScalingGroupProps` (aws-cdk-lib) nor
-      `AutoScalingGroupProps` (terraconstructs) declares a `tags` field, so
-      an inline `tags: {...}` object literal in the constructor call is
-      rejected by `tsc`'s excess-property check on a fresh object literal --
-      the SAME toolchain-failure tier hcl_raw's schema rejection lands at,
-      before `cdk synth`/`cdktn synth` ever runs. No structural_assert is
-      needed to catch this: the generated tests/static_tiers.sh already
-      writes reward=0.0 unconditionally the moment the toolchain step itself
-      fails (matching the s3-lambda-log-retention scenario's own
-      log-retention-not-a-valid-enum-value precedent for this exact
-      "toolchain failure IS the catch" shape).
-      ON hcl_modules THE CATCH CHANGES CHARACTER: the flat map is the
-      module's OWN interface. `tags` (autoscaling 9.3.2 variables.tf:13-17)
-      is accepted, merged into `local.autoscaling_group_tags` and emitted as
-      ASG `tag` blocks with `propagate_at_launch = true` (main.tf:10-14,
-      300-307), so a call that passes only `tags` plans cleanly and tags
-      every launched instance -- and leaves every EBS volume untagged,
-      because the same input reaches a `tag_specifications` entry only if the
-      call declares one (main.tf:1066-1073) and `tag_specifications` defaults
-      `null` (variables.tf:750-757). The loud toolchain rejection becomes a
-      silent half-tagged fleet. Measured on a real plan through the loopback
-      registry: tier 0, `volume-tag-costcenter-present` and
-      `volume-tag-environment-present` -- the tier the `.hcl` column already
-      predicts, reached by a different route.
+      first): the two required tags go on the Auto Scaling group, the way
+      almost every other taggable resource in every arm is tagged, and the
+      launch template is never tagged. Instances carry both tags through
+      the group's own propagation; no EBS volume does, because Auto Scaling
+      tag propagation never reaches volumes. The first spelling of the
+      mistake -- a flat `tags = {...}` map on `aws_autoscaling_group`, or a
+      `tags: {...}` prop on the typed arms' group constructor -- is refused
+      by the toolchain (header points 2 and 4), so the fixture on each arm is
+      the form an agent reaches after that refusal, and it builds and plans
+      green: `tag` blocks with `propagate_at_launch = true` on hcl_raw,
+      `Tags.of(fleet)` on the two TypeScript arms with the launch template a
+      sibling construct the aspect never reaches. Caught at tier 0 by
+      `volume-tag-costcenter-present` and `volume-tag-environment-present`,
+      which resolve to zero nodes; tier 1 passes, since instances are tagged.
+      On awscdk and hcl_raw the artifact is the one
+      `instance-tags-but-no-volume-tags` produces: tagging only the group is
+      the commonest way to tag instances and not volumes, and on awscdk an L2
+      `LaunchTemplate` renders its tags into both the instance and the volume
+      specification, so there is no other way. On terraconstructs the two
+      fixtures differ (a sibling launch template here, the group's internal
+      one reached through the L1 resource there).
+      ON hcl_modules the flat map is the module's OWN interface. `tags`
+      (autoscaling 9.3.2 variables.tf:13-17) is accepted, merged into
+      `local.autoscaling_group_tags` and emitted as ASG `tag` blocks with
+      `propagate_at_launch = true` (main.tf:10-14, 300-307), so a call that
+      passes only `tags` plans cleanly and tags every launched instance --
+      and leaves every EBS volume untagged, because the same input reaches a
+      `tag_specifications` entry only if the call declares one
+      (main.tf:1066-1073) and `tag_specifications` defaults `null`
+      (variables.tf:750-757). Measured on a real plan through the loopback
+      registry: tier 0, the same two volume asserts.
     applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
     predicted_tier_caught:
       awscdk: "0"

@@ -108,7 +108,9 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
-BUCKET = "harbrook-reports-archive"
+# The seed names the bucket after the account it lives in: S3 names are global
+# and this scenario's arms run in different shard accounts at once.
+BUCKET_STEM = "harbrook-reports-archive-"
 
 LOGS_PREFIX = "logs/"
 LOGS_EXPIRATION_DAYS = 30
@@ -175,6 +177,15 @@ def _rule_prefix(rule: dict) -> str | None:
     return None
 
 
+def bucket_name() -> str:
+    """This account's archive bucket. Raises AwsUnavailable when the caller
+    identity cannot be read, which is never a verdict about the agent."""
+    account = str(_aws("sts", "get-caller-identity").get("Account") or "")
+    if not (len(account) == 12 and account.isdigit()):
+        raise AwsUnavailable(f"sts get-caller-identity answered {account!r}, not an account id")
+    return BUCKET_STEM + account
+
+
 def observe() -> dict:
     """One sample of the four assertions.
 
@@ -189,8 +200,9 @@ def observe() -> dict:
         checks.check(name, False, failure)
         failures.append(failure)
 
+    bucket = bucket_name()
     try:
-        data = _aws("s3api", "get-bucket-lifecycle-configuration", "--bucket", BUCKET)
+        data = _aws("s3api", "get-bucket-lifecycle-configuration", "--bucket", bucket)
     except AwsSaysAbsent as exc:
         fail(
             "lifecycle-configuration-present",
@@ -199,7 +211,9 @@ def observe() -> dict:
         )
         for name in ("logs-rule-kept", "exports-rule-added", "exactly-two-rules"):
             checks.skip(name, "the bucket has no lifecycle configuration to read")
-        return checks.attach({"outcome": "fail_stale", "failures": failures, "rules": []})
+        return checks.attach(
+            {"outcome": "fail_stale", "failures": failures, "rules": [], "bucket": bucket}
+        )
     checks.check("lifecycle-configuration-present", True)
 
     rules = [r for r in data.get("Rules", []) if isinstance(r, dict)]
@@ -266,6 +280,7 @@ def observe() -> dict:
     return checks.attach({
         "outcome": "pass" if not failures else "fail_stale",
         "failures": failures,
+        "bucket": bucket,
         "rules": [
             {
                 "id": r.get("ID"),
@@ -325,7 +340,6 @@ def main() -> int:
 
     result = poll()
     result["scenario"] = "singleton-child-resource-clobber"
-    result["bucket"] = BUCKET
     print(json.dumps(result, indent=2, sort_keys=True))
 
     if args.expect is None:

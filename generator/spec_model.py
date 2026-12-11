@@ -14,6 +14,8 @@ Run standalone for a human-readable validation report:
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 import sys
 from pathlib import Path
@@ -438,11 +440,36 @@ _KNOWN_BOOTSTRAP_FILES = {"bin/app.ts", "provider.tf", "main.ts"}
 @_strict
 class SeededFile(BaseModel):
     path: str
-    content: str
+    # Exactly one of the two. `content` is written as UTF-8 text;
+    # `content_base64` is decoded and written as raw bytes, for an artifact a
+    # toolchain reads as binary (a Lambda deployment package). A text stand-in
+    # for a binary file reads as broken to an agent that opens it.
+    content: str | None = None
+    content_base64: str | None = None
+
+    def data(self) -> bytes:
+        """The exact bytes the generator writes."""
+        if self.content_base64 is not None:
+            return base64.b64decode(self.content_base64, validate=True)
+        assert self.content is not None
+        return self.content.encode("utf-8")
 
     @model_validator(mode="after")
     def _path_and_content_sane(self) -> "SeededFile":
-        if not self.content:
+        if (self.content is None) == (self.content_base64 is None):
+            raise ValueError(
+                f"seeded_files entry {self.path!r}: set exactly one of `content` "
+                "and `content_base64` -- SCHEMA.md §2.5"
+            )
+        if self.content_base64 is not None:
+            try:
+                base64.b64decode(self.content_base64, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError(
+                    f"seeded_files entry {self.path!r}: content_base64 is not "
+                    f"valid base64 ({exc}) -- SCHEMA.md §2.5"
+                ) from exc
+        if not self.data():
             raise ValueError(f"seeded_files entry {self.path!r}: content must be non-empty")
         if self.path.startswith("/"):
             raise ValueError(
@@ -700,6 +727,23 @@ class PerArmSeedExtraFiles(BaseModel):
 # rule is a decision procedure.
 _VACUOUS_ON_AN_EMPTY_ACCOUNT = frozenset({"not_exists", "absent_or_eq", "not_regex"})
 
+# The one substitution a seed live assert may carry, in an `aws` token, its
+# `jsonpath` or a string in `expected`: the trial account's 12-digit id, read
+# by the generated pre_invoke.sh from sts:GetCallerIdentity (SCHEMA.md
+# §2.7.1). It exists for S3 bucket names, which are global while one spec's
+# arms run in different shard accounts at once.
+ACCOUNT_ID_PLACEHOLDER = "{{account_id}}"
+
+
+def _strings_in(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings_in(v)]
+    if isinstance(value, dict):
+        return [s for k, v in value.items() for s in (k, *_strings_in(v))]
+    return []
+
 
 @_strict
 class SeedLiveAssert(BaseModel):
@@ -732,8 +776,9 @@ class SeedLiveAssert(BaseModel):
     description: str
     # argv tokens appended to `aws`, as a LIST -- never a shell string; the
     # generator single-quotes each token, so no quoting or word-splitting
-    # question arises. --profile, --region and --output are harness-owned and
-    # rejected below rather than silently overridden.
+    # question arises. ACCOUNT_ID_PLACEHOLDER is the one expansion. --profile,
+    # --region and --output are harness-owned and rejected below rather than
+    # silently overridden.
     aws: Annotated[list[str], Field(min_length=1)]
     jsonpath: str
     op: Literal[
@@ -810,6 +855,20 @@ class SeedLiveAssert(BaseModel):
                     "single-quoted, and there is no reason for an AWS CLI "
                     "argument to need one (SCHEMA.md §2.7.1)"
                 )
+        for text in (*self.aws, self.jsonpath, *_strings_in(self.expected)):
+            if "{{" in text.replace(ACCOUNT_ID_PLACEHOLDER, "") or "}}" in text.replace(
+                ACCOUNT_ID_PLACEHOLDER, ""
+            ):
+                raise ValueError(
+                    f"seed live assert {self.name!r}: {text!r} carries a `{{{{...}}}}` "
+                    f"that is not {ACCOUNT_ID_PLACEHOLDER!r}, the only substitution "
+                    "the generated pre_invoke.sh performs (SCHEMA.md §2.7.1)"
+                )
+        if ACCOUNT_ID_PLACEHOLDER in self.aws[0]:
+            raise ValueError(
+                f"seed live assert {self.name!r}: the first `aws` argv token is the "
+                f"service name and may not carry {ACCOUNT_ID_PLACEHOLDER!r}"
+            )
         if self.aws[0].startswith("-"):
             raise ValueError(
                 f"seed live assert {self.name!r}: the first `aws` argv token "

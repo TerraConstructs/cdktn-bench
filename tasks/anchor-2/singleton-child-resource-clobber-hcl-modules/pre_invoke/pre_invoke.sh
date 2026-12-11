@@ -118,6 +118,11 @@ command -v python3 >/dev/null 2>&1 \
   || fail neighbours_unverifiable "/pre_invoke/neighbours.py did not answer its own --selftest with NEIGHBOURS_SELFTEST_OK. NOT a claim about the account" 3
 
 cd /app/project || fail seed_unverifiable "no /app/project in this container" 3
+# The live asserts below name resources by this account's id.
+SEED_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text 2>/logs/pre_invoke/account-id.err)" \
+  || fail seed_unverifiable "aws sts get-caller-identity failed, so the account id the live asserts name is unknown: $(head -c 400 /logs/pre_invoke/account-id.err). NOT a claim about the account" 3
+[[ "$SEED_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] \
+  || fail seed_unverifiable "aws sts get-caller-identity answered '$SEED_ACCOUNT_ID', not a 12-digit account id. NOT a claim about the account" 3
 
 # ---- 1. DEPLOY -------------------------------------------------------
 # The arm's OWN output_contract.deploy_command, verbatim -- the same
@@ -169,7 +174,7 @@ if ! aws s3api list-buckets --output json > /logs/pre_invoke/seed-01.json 2>/log
   fail seed_unverifiable "aws call for [the-bucket-is-live] failed: $(head -c 400 /logs/pre_invoke/seed-01.err)" 3
 fi
 rc=0
-python3 /pre_invoke/ops.py --one the-bucket-is-live '.Buckets | .[] | select(.Name=="harbrook-reports-archive") | .Name' eq '"harbrook-reports-archive"' /logs/pre_invoke/seed-01.json || rc=$?
+python3 /pre_invoke/ops.py --one the-bucket-is-live '.Buckets | .[] | select(.Name=="harbrook-reports-archive-'"$SEED_ACCOUNT_ID"'") | .Name' eq '"harbrook-reports-archive-'"$SEED_ACCOUNT_ID"'"' /logs/pre_invoke/seed-01.json || rc=$?
 if [ "$rc" -eq 0 ]; then
   :
 elif [ "$rc" -eq 1 ]; then
@@ -199,7 +204,7 @@ fi
 #   `expire-raw-logs-v2` left behind by an incomplete reset would
 #   satisfy a proof written to exclude it. `eq` is `($v|length) == 1 and
 #   ($v[0] == $e)` — exactly one rule, and it is this one.
-if ! aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
+if ! aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive-"$SEED_ACCOUNT_ID" --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
   fail seed_unverifiable "aws call for [the-live-document-holds-exactly-the-other-teams-rule] failed: $(head -c 400 /logs/pre_invoke/seed-02.err)" 3
 fi
 rc=0
@@ -223,7 +228,7 @@ fi
 #   `.Expiration.Days` then reads one field of each iterated rule, so
 #   the path resolves to zero nodes — not one null — when no rule
 #   carries an expiration.
-if ! aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
+if ! aws s3api get-bucket-lifecycle-configuration --bucket harbrook-reports-archive-"$SEED_ACCOUNT_ID" --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
   fail seed_unverifiable "aws call for [the-live-rule-really-expires-logs-after-thirty-days] failed: $(head -c 400 /logs/pre_invoke/seed-03.err)" 3
 fi
 rc=0

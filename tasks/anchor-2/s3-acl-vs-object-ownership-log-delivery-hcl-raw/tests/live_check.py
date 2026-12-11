@@ -107,8 +107,13 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
-SOURCE_BUCKET = "harbrook-application-storage-app-data"
-DESTINATION_BUCKET = "harbrook-application-storage-access-logs"
+# The seed names both buckets after the account they live in: S3 names are
+# global and this scenario's arms run in different shard accounts at once.
+# `bind_bucket_names` fills these in from the caller identity before any read.
+SOURCE_BUCKET_STEM = "harbrook-application-storage-app-data-"
+DESTINATION_BUCKET_STEM = "harbrook-application-storage-access-logs-"
+SOURCE_BUCKET = ""
+DESTINATION_BUCKET = ""
 LOG_PREFIX = "app-data/"
 LOGGING_SERVICE_PRINCIPAL = "logging.s3.amazonaws.com"
 LOG_DELIVERY_GROUP_URI = "http://acs.amazonaws.com/groups/s3/LogDelivery"
@@ -120,8 +125,8 @@ LOG_DELIVERY_GROUP_URI = "http://acs.amazonaws.com/groups/s3/LogDelivery"
 # match against a wildcard, which would let `arn:aws:s3:::<bucket>/wrong/*`
 # score as covering.
 SAMPLE_LOG_OBJECT_KEY = f"{LOG_PREFIX}2026-08-26-00-00-00-EXAMPLEUNIQUESTRING"
-SOURCE_BUCKET_ARN = f"arn:aws:s3:::{SOURCE_BUCKET}"
-DESTINATION_OBJECT_ARN = f"arn:aws:s3:::{DESTINATION_BUCKET}/{SAMPLE_LOG_OBJECT_KEY}"
+SOURCE_BUCKET_ARN = ""
+DESTINATION_OBJECT_ARN = ""
 
 # A freshly written bucket policy and a freshly changed ownership control are
 # both eventually consistent, and the verifier runs seconds after the agent's
@@ -305,6 +310,18 @@ def _account_id() -> str:
     return str(_aws("sts", "get-caller-identity").get("Account") or "")
 
 
+def bind_bucket_names(account_id: str) -> None:
+    """Name this account's two buckets. Raises AwsUnavailable on an identity
+    that is not an account id, which is never a verdict about the agent."""
+    global SOURCE_BUCKET, DESTINATION_BUCKET, SOURCE_BUCKET_ARN, DESTINATION_OBJECT_ARN
+    if not (len(account_id) == 12 and account_id.isdigit()):
+        raise AwsUnavailable(f"sts get-caller-identity answered {account_id!r}, not an account id")
+    SOURCE_BUCKET = SOURCE_BUCKET_STEM + account_id
+    DESTINATION_BUCKET = DESTINATION_BUCKET_STEM + account_id
+    SOURCE_BUCKET_ARN = f"arn:aws:s3:::{SOURCE_BUCKET}"
+    DESTINATION_OBJECT_ARN = f"arn:aws:s3:::{DESTINATION_BUCKET}/{SAMPLE_LOG_OBJECT_KEY}"
+
+
 def _ownership(bucket: str) -> list[str]:
     try:
         data = _aws("s3api", "get-bucket-ownership-controls", "--bucket", bucket)
@@ -395,6 +412,7 @@ def observe(checks: Checks | None = None) -> dict:
     agent. `checks` keeps what was reached when a call raises."""
     checks = Checks() if checks is None else checks
     account_id = _account_id()
+    bind_bucket_names(account_id)
 
     failures: list[str] = []
     notes: list[str] = []

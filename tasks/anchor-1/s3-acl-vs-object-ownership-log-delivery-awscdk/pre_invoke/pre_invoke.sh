@@ -118,6 +118,11 @@ command -v python3 >/dev/null 2>&1 \
   || fail neighbours_unverifiable "/pre_invoke/neighbours.py did not answer its own --selftest with NEIGHBOURS_SELFTEST_OK. NOT a claim about the account" 3
 
 cd /app/project || fail seed_unverifiable "no /app/project in this container" 3
+# The live asserts below name resources by this account's id.
+SEED_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text 2>/logs/pre_invoke/account-id.err)" \
+  || fail seed_unverifiable "aws sts get-caller-identity failed, so the account id the live asserts name is unknown: $(head -c 400 /logs/pre_invoke/account-id.err). NOT a claim about the account" 3
+[[ "$SEED_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] \
+  || fail seed_unverifiable "aws sts get-caller-identity answered '$SEED_ACCOUNT_ID', not a 12-digit account id. NOT a claim about the account" 3
 
 # ---- 1. DEPLOY -------------------------------------------------------
 # The arm's OWN output_contract.deploy_command, verbatim -- the same
@@ -198,7 +203,7 @@ unresolvable=0
 #   with ACLs already disabled the ONLY grant is that owner grant, so
 #   the path resolves to zero nodes and `set_eq` against a non-empty
 #   expected fails -- which is the discrimination this assert is for.
-if ! aws s3api get-bucket-acl --bucket harbrook-application-storage-access-logs --output json > /logs/pre_invoke/seed-01.json 2>/logs/pre_invoke/seed-01.err; then
+if ! aws s3api get-bucket-acl --bucket harbrook-application-storage-access-logs-"$SEED_ACCOUNT_ID" --output json > /logs/pre_invoke/seed-01.json 2>/logs/pre_invoke/seed-01.err; then
   fail seed_unverifiable "aws call for [destination-bucket-acl-grants-the-log-delivery-group] failed: $(head -c 400 /logs/pre_invoke/seed-01.err)" 3
 fi
 rc=0
@@ -220,7 +225,7 @@ fi
 #   grant somehow survived -- and would make the agent's entire job
 #   already done. `eq` pins the node COUNT to exactly one, so a response
 #   carrying two ownership rules is a failure rather than a coin toss.
-if ! aws s3api get-bucket-ownership-controls --bucket harbrook-application-storage-access-logs --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
+if ! aws s3api get-bucket-ownership-controls --bucket harbrook-application-storage-access-logs-"$SEED_ACCOUNT_ID" --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
   fail seed_unverifiable "aws call for [destination-bucket-object-ownership-still-allows-acls] failed: $(head -c 400 /logs/pre_invoke/seed-02.err)" 3
 fi
 rc=0
@@ -252,11 +257,11 @@ fi
 #   is not on §2.7.1's harness-owned reject list (`--profile`,
 #   `--region`, `--endpoint-url`, `--output`) and does not change the
 #   output FORMAT, which the compiled jq filter depends on.
-if ! aws s3api get-bucket-logging --bucket harbrook-application-storage-app-data --query '[LoggingEnabled.TargetBucket]' --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
+if ! aws s3api get-bucket-logging --bucket harbrook-application-storage-app-data-"$SEED_ACCOUNT_ID" --query '[LoggingEnabled.TargetBucket]' --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
   fail seed_unverifiable "aws call for [application-bucket-really-ships-its-access-logs-here] failed: $(head -c 400 /logs/pre_invoke/seed-03.err)" 3
 fi
 rc=0
-python3 /pre_invoke/ops.py --one application-bucket-really-ships-its-access-logs-here '.[]' eq '"harbrook-application-storage-access-logs"' /logs/pre_invoke/seed-03.json || rc=$?
+python3 /pre_invoke/ops.py --one application-bucket-really-ships-its-access-logs-here '.[]' eq '"harbrook-application-storage-access-logs-'"$SEED_ACCOUNT_ID"'"' /logs/pre_invoke/seed-03.json || rc=$?
 if [ "$rc" -eq 0 ]; then
   :
 elif [ "$rc" -eq 1 ]; then
@@ -274,7 +279,7 @@ fi
 #   cover exactly this prefix, so a seed whose deployed prefix is not
 #   `app-data/` would make the live oracle grade against the wrong key
 #   space.
-if ! aws s3api get-bucket-logging --bucket harbrook-application-storage-app-data --query '[LoggingEnabled.TargetPrefix]' --output json > /logs/pre_invoke/seed-04.json 2>/logs/pre_invoke/seed-04.err; then
+if ! aws s3api get-bucket-logging --bucket harbrook-application-storage-app-data-"$SEED_ACCOUNT_ID" --query '[LoggingEnabled.TargetPrefix]' --output json > /logs/pre_invoke/seed-04.json 2>/logs/pre_invoke/seed-04.err; then
   fail seed_unverifiable "aws call for [access-logs-land-under-the-app-data-prefix] failed: $(head -c 400 /logs/pre_invoke/seed-04.err)" 3
 fi
 rc=0

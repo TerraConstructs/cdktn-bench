@@ -23,10 +23,12 @@ Each name is a `name_prefix`; the trial appends `-<8 hex>`. Names reuse the
 spec's own product and team vocabulary and never carry a `cdktn-bench` prefix,
 which would mark a bystander as harness scaffolding. No account policy needs
 that prefix (`specs/SCHEMA.md` §2.8). The workload a spec seeds follows the
-same rule, so a name never tells workload from bystander. A workload bucket
-with a fixed name carries the fictional organisation prefix `harbrook-`, since
-S3 names are global and a bare service name is likely taken; that spec's bucket
-neighbours carry it too. Why each neighbour is plausible
+same rule, so a name never tells workload from bystander. A seeded workload
+bucket carries the fictional organisation prefix `harbrook-`, since S3 names
+are global and a bare service name is likely taken, and ends in the account id,
+since one spec's arms run at once in different shard accounts
+(`specs/SCHEMA.md` §2.7.1); that spec's bucket neighbours carry the prefix too.
+Why each neighbour is plausible
 collateral is one comment line above it in its spec. `apigw-redeploy` cannot
 opt in: it is multi-step.
 

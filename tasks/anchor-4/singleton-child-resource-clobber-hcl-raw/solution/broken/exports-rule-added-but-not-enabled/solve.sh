@@ -20,8 +20,10 @@
 set -uo pipefail
 
 cat > main.tf <<'TF'
+data "aws_caller_identity" "current" {}
+
 resource "aws_s3_bucket" "reports" {
-  bucket        = "harbrook-reports-archive"
+  bucket        = "harbrook-reports-archive-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
 
   tags = {
