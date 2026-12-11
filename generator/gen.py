@@ -36,7 +36,7 @@ import textwrap
 import tomllib
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import cast, get_args
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -172,6 +172,25 @@ STUB_MARKER = "GENERATOR-STUB"
 # gate can never disagree about what "still a stub, not a real reference
 # solution" means.
 SOLVE_STUB_MARKER = "is not yet authored (Slice D)"
+# A multi-step alt or broken fixture whose mistake depends on what an earlier
+# step deployed ships its own form of that step at `<fixture>/steps/<step>/
+# solve.sh` (specs/SCHEMA.md §8.3). Every gate that reaches the fixture through
+# earlier steps runs it in place of the step reference, still expecting 1.0.
+FIXTURE_STEPS_DIR = "steps"
+
+
+def fixture_step_solves(task: Path, fixture_solve_rel: str) -> dict[str, str]:
+    """Step name -> task-relative solve.sh, for each earlier-step form a
+    fixture ships. Empty for a reference: its earlier steps are the step
+    references, and `solution/steps/` would read as an alternate solution."""
+    fixture_dir = PurePosixPath(fixture_solve_rel).parent
+    root = task / fixture_dir / FIXTURE_STEPS_DIR
+    if fixture_dir.name == "solution" or not root.is_dir():
+        return {}
+    return {
+        d.name: str(fixture_dir / FIXTURE_STEPS_DIR / d.name / "solve.sh")
+        for d in sorted(root.iterdir()) if d.is_dir()
+    }
 
 
 # ---------------------------------------------------------------------------

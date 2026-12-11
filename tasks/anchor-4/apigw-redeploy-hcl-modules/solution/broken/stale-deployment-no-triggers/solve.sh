@@ -1,50 +1,27 @@
 #!/usr/bin/env bash
-# Deliberately-BAD reference solution -- HAND-AUTHORED (SCHEMA.md §8.2
-# point 8), Slice G (apigw-redeploy). Terraform-shaped arms whose deployment
-# resource is raw only -- hcl_raw and hcl_modules; this catch has no meaningful
-# equivalent on awscdk/terraconstructs, both of which make the equivalent
-# mistake structurally impossible (see those arms' own solve.sh headers). No
-# module touches `aws_api_gateway_deployment` on this arm, so the omission is
-# available and means exactly what it means on hcl_raw.
+# Negative fixture for the live-tier catch `stale-deployment-no-triggers`
+# (specs/apigw-redeploy.yaml). Identical to solution/solve.sh in both revisions
+# except that aws_api_gateway_deployment has no `triggers`; `depends_on` stays
+# complete, isolating this catch from deployment-missing-integration-dependency.
+# Terraform replaces a resource only when one of its own arguments changes and
+# `rest_api_id` never does, so the second apply leaves the stage on the
+# revision-1 snapshot and GET /status is not served
+# (docs/apigw-redeploy-mechanics.md). Every static tier passes this file.
+# No module touches the deployment on this arm, so the omission means what it
+# means on hcl_raw.
 #
-# IDENTICAL to solution/solve.sh's revision 1 AND revision 2 EXCEPT: the
-# aws_api_gateway_deployment resource has NO `triggers` block at all.
-# `depends_on` is left CORRECT and grows exactly like the correct
-# solution's does in revision 2 -- deliberately, to isolate this fixture to
-# ONLY the missing-triggers catch (a tier-1 depends_on-coverage check, e.g.
-# the deployment-depends-on-all-methods style check from apigw-openapi's
-# own oracle, still finds every integration correctly listed and PASSES).
+# A trial making this mistake has no `triggers` at step 01 either, so
+# steps/01-initial-deploy/solve.sh beside this file is its step-01 form, run by
+# the step-replaying gates instead of the step reference. Replayed after the
+# reference, dropping `triggers` would itself force a replacement and hide the catch.
 #
-# THE POINT: every existing static tier (tier-0 existence/shape checks,
-# route-count-correct, deployment-depends-on-all-methods) passes IDENTICALLY
-# to the correct solution -- verified below, this file's own OFFLINE run
-# reaches the exact same "3 methods, rest_api + deployment present" tier-0
-# facts revision 2 as solution/solve.sh does. What is invisible to ANY
-# static synth/plan diff (single- or two-plan) is the LIVE consequence,
-# documented in docs/apigw-redeploy-mechanics.md §3/§6(c): Terraform only
-# replaces a resource when one of ITS OWN configured arguments changes;
-# `depends_on` is a graph-ordering meta-argument, not a diffable resource
-# argument, and `rest_api_id` (the only real argument
-# aws_api_gateway_deployment has left once `triggers` is gone) never
-# changes between revisions. On a REAL second `terraform apply`:
-#   `terraform plan` shows "0 to change" for aws_api_gateway_deployment.this
-#   even though GET /status was just added elsewhere in the same apply --
-#   the Stage keeps pointing at the OLD deployment ID. GET /status 404s
-#   live while `terraform apply` exits 0 with no error and no warning.
-# This is exactly the trap docs/apigw-redeploy-mechanics.md §5 names as
-# "the classic aws_api_gateway_deployment footgun" for hand-written HCL,
-# specialized to the redeploy-on-change (not first-deploy) failure mode.
-#
-# Same LIVE switch as solution/solve.sh (see that file's header): the
-# default run stops at `terraform plan`, LIVE=1 really applies.
-# LIVE mode here is expected to demonstrate the FAILURE (200/200/404 on
-# hello/version/status after the second apply, not a script bug) --
-# this file still exits non-zero on that outcome (a "did the trap fire"
-# check), matching the discriminating-negative role this fixture plays
-# per the task brief: it must PASS static tiers and FAIL live.
+# Default: plan both revisions, print the live-only marker, run the staged
+# tests/static_tiers.sh; STEP=01 stops after revision 1. LIVE=1 applies for
+# real and exits non-zero unless the trap fires.
 set -euo pipefail
 
 LIVE="${LIVE:-0}"
+STEP="${STEP:-}"
 PROJECT_DIR="$(pwd)"
 mkdir -p lambda lambda-src
 
@@ -384,6 +361,12 @@ if [ "$LIVE" != "1" ]; then
   terraform show -json plan.tfplan > plan.rev1.json
   assert_facts plan.rev1.json 2
 
+  if [ "$STEP" = "01" ]; then
+    echo "== STEP=01: stopping after revision 1 =="
+    bash tests/static_tiers.sh
+    exit 0
+  fi
+
   write_rev2
   terraform validate >/dev/null
   terraform plan -input=false -out=plan.tfplan >/dev/null
@@ -412,9 +395,9 @@ fi
 echo "== LIVE mode: demonstrate the trap -- expect /status to stay non-200 across a full poll window after the second apply, despite apply exiting 0 =="
 write_lambda_zips
 
-# Cleanup on ANY exit path -- same finding-7 fix as solution/solve.sh.
+# Destroy on every exit path, including the residual Lambda/API Gateway log groups.
 cleanup() {
-  echo "== cleanup: terraform destroy + residual log groups (finding 7) =="
+  echo "== cleanup: terraform destroy + residual log groups =="
   terraform destroy -input=false -auto-approve || true
   aws logs delete-log-group --log-group-name /aws/lambda/apigw-redeploy-hello >/dev/null 2>&1 || true
   aws logs delete-log-group --log-group-name /aws/lambda/apigw-redeploy-version >/dev/null 2>&1 || true
@@ -438,6 +421,10 @@ check_200() {
 }
 check_200 "hello"
 check_200 "version"
+if [ "$STEP" = "01" ]; then
+  echo "== STEP=01: revision 1 is deployed and serving =="
+  exit 0
+fi
 
 write_rev2
 terraform apply -input=false -auto-approve
@@ -446,22 +433,10 @@ API_URL="$(terraform output -raw api_url)"
 DEPLOYMENT_ID_AFTER="$(terraform output -raw deployment_id)"
 echo "revision 2: deployment id: $DEPLOYMENT_ID_AFTER"
 
-# Finding G6 fix (benchmark-integrity review, 2026-08-07): the identical
-# bare, un-polled check_200 "hello"/"version" pair used to also run here,
-# immediately after the second apply -- the riskiest sample point for a
-# spurious failure (same propagation window solution/solve.sh's own
-# finding-6 comment documents). Dropped: this fixture's own trap check
-# below (live_check.py --expect stale) does not depend on /hello or
-# /version at all (see check_stale()'s own docstring -- it only asserts
-# deployment_id_unchanged + /status), so nothing here was ever load-
-# bearing for this fixture's negative outcome.
-
-# Finding 2 fix (2026-08-06): the SAME shared checker solution/solve.sh
-# calls with --expect ok, called here with --expect stale -- positively
-# discriminating (deployment id unchanged AND /status stays non-200-with-
-# the-modified-body across the FULL 180s poll window, never a single t=0
-# sample that would also fire on a CORRECT solution still mid-propagation
-# -- see tests/live_check.py's own header for the full rationale).
+# /hello and /version are not re-sampled here: right after an apply they can
+# still be propagating, and the stale verdict below depends only on the
+# deployment id and /status. live_check.py --expect stale polls /status over
+# its full window, so a correct solution still propagating never matches.
 if python3 "$PROJECT_DIR/tests/live_check.py" --api-url "$API_URL" --expect stale \
     --deployment-id-before "$DEPLOYMENT_ID_BEFORE" --deployment-id-after "$DEPLOYMENT_ID_AFTER"; then
   echo "CONFIRMED LIVE: GET /status stayed stale (deployment id unchanged: $DEPLOYMENT_ID_BEFORE) while 'terraform apply' exited 0."

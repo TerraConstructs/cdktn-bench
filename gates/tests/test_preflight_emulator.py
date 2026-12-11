@@ -102,7 +102,7 @@ def test_task_steps_merge_the_task_verifier_env_under_the_steps():
     assert pe.task_steps({}) == []
 
 
-def test_every_fixture_reaches_the_final_step_through_the_step_references():
+def test_every_fixture_reaches_the_final_step_through_its_own_or_the_reference_step():
     fixtures = pe.enumerate_fixtures(APIGW_TASK, None, _apigw_steps())
     step1_ref = pe.StepPlan(STEP1, f"steps/{STEP1}/solution/solve.sh", 1.0)
     ref = fixtures[0]
@@ -110,7 +110,19 @@ def test_every_fixture_reaches_the_final_step_through_the_step_references():
     broken = [f for f in fixtures if f.label.startswith("broken/")]
     assert {f.label for f in broken} == {f"broken/{p.name}" for p in (APIGW_TASK / "solution" / "broken").iterdir()}
     for f in broken:
-        assert f.plan == (step1_ref, pe.StepPlan(STEP2, f.rel_solve, 0.0)) and f.expect == 0.0
+        own = Path(f.rel_solve).parent / "steps" / STEP1 / "solve.sh"
+        step1 = pe.StepPlan(STEP1, str(own), 1.0) if (APIGW_TASK / own).is_file() else step1_ref
+        assert f.plan == (step1, pe.StepPlan(STEP2, f.rel_solve, 0.0)) and f.expect == 0.0
+
+
+def test_the_missing_triggers_fixture_deploys_its_own_triggerless_step_one():
+    # Replayed after the step reference, the fixture's dropped `triggers` would
+    # force a replacement at step 02 and the stale stage would never happen.
+    for task in (APIGW_TASK, next(REPO.glob("tasks/*/apigw-redeploy-hcl-modules"))):
+        fx = next(f for f in pe.enumerate_fixtures(task, None, _apigw_steps())
+                  if f.label == "broken/stale-deployment-no-triggers")
+        own = f"solution/broken/stale-deployment-no-triggers/steps/{STEP1}/solve.sh"
+        assert fx.plan[0] == pe.StepPlan(STEP1, own, 1.0)
 
 
 def test_single_step_fixtures_carry_no_plan():
@@ -142,6 +154,68 @@ def test_a_missing_step_reference_is_refused(tmp_path):
     task, steps = _two_step_task(tmp_path)
     (task / "steps/01-a/solution/solve.sh").unlink()
     with pytest.raises(pe.PreflightError, match="steps/01-a/solution/solve.sh"):
+        pe.enumerate_fixtures(task, None, steps)
+
+
+def _write(task, rel):
+    (task / rel).parent.mkdir(parents=True, exist_ok=True)
+    (task / rel).write_text("#!/usr/bin/env bash\n")
+
+
+def _three_step_task(tmp_path):
+    task = tmp_path / "t"
+    for rel in ("solution/solve.sh", "steps/01-a/solution/solve.sh", "steps/02-b/solution/solve.sh"):
+        _write(task, rel)
+    return task, [pe.TaskStep("01-a", 1.0, {}), pe.TaskStep("02-b", 1.0, {}), pe.TaskStep("03-c", None, {})]
+
+
+def test_a_fixture_step_form_replaces_only_its_own_step(tmp_path):
+    task, steps = _three_step_task(tmp_path)
+    _write(task, "solution/broken/bad/solve.sh")
+    _write(task, "solution/broken/bad/steps/01-a/solve.sh")
+    _write(task, "solution/broken/other/solve.sh")
+    fixtures = {f.label: f for f in pe.enumerate_fixtures(task, None, steps)}
+    assert fixtures["broken/bad"].plan == (
+        pe.StepPlan("01-a", "solution/broken/bad/steps/01-a/solve.sh", 1.0),
+        pe.StepPlan("02-b", "steps/02-b/solution/solve.sh", 1.0),
+        pe.StepPlan("03-c", "solution/broken/bad/solve.sh", 0.0),
+    )
+    assert fixtures["broken/other"].plan[0] == pe.StepPlan("01-a", "steps/01-a/solution/solve.sh", 1.0)
+    assert fixtures["reference"].plan[0] == pe.StepPlan("01-a", "steps/01-a/solution/solve.sh", 1.0)
+
+
+def test_an_alt_solution_may_carry_a_step_form_too(tmp_path):
+    task, steps = _three_step_task(tmp_path)
+    _write(task, "solution/alt/solve.sh")
+    _write(task, "solution/alt/steps/02-b/solve.sh")
+    alt = next(f for f in pe.enumerate_fixtures(task, None, steps) if f.label == "alt/alt")
+    assert [p.rel_solve for p in alt.plan] == [
+        "steps/01-a/solution/solve.sh", "solution/alt/steps/02-b/solve.sh", "solution/alt/solve.sh"]
+
+
+def test_a_step_local_fixture_may_carry_an_earlier_step_form(tmp_path):
+    task, steps = _three_step_task(tmp_path)
+    _write(task, "steps/02-b/solution/broken/bad/solve.sh")
+    _write(task, "steps/02-b/solution/broken/bad/steps/01-a/solve.sh")
+    bad = next(f for f in pe.enumerate_fixtures(task, None, steps) if f.label == "steps/02-b/broken/bad")
+    assert bad.plan == (pe.StepPlan("01-a", "steps/02-b/solution/broken/bad/steps/01-a/solve.sh", 1.0),
+                        pe.StepPlan("02-b", "steps/02-b/solution/broken/bad/solve.sh", 0.0))
+
+
+@pytest.mark.parametrize("step", ["03-c", "99-nope"])
+def test_a_step_form_naming_no_earlier_step_is_refused(tmp_path, step):
+    task, steps = _three_step_task(tmp_path)
+    _write(task, "solution/broken/bad/solve.sh")
+    _write(task, f"solution/broken/bad/steps/{step}/solve.sh")
+    with pytest.raises(pe.PreflightError, match=step):
+        pe.enumerate_fixtures(task, None, steps)
+
+
+def test_a_step_form_directory_without_its_solve_is_refused(tmp_path):
+    task, steps = _three_step_task(tmp_path)
+    _write(task, "solution/broken/bad/solve.sh")
+    (task / "solution/broken/bad/steps/01-a").mkdir(parents=True)
+    with pytest.raises(pe.PreflightError, match="solution/broken/bad/steps/01-a/solve.sh"):
         pe.enumerate_fixtures(task, None, steps)
 
 

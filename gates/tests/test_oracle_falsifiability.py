@@ -193,3 +193,56 @@ class TestToolchainFailureContext:
 
     def test_a_label_mid_line_is_not_a_verdict(self) -> None:
         assert observed_tier("resource name: x PLAN FAILED\n") is None
+
+
+class TestFixtureStepForms:
+    """A fixture's own earlier-step form is graded by that step's oracle."""
+
+    @staticmethod
+    def _spec(steps):
+        from types import SimpleNamespace
+
+        out = SimpleNamespace(artifact_path="plan.json")
+        return SimpleNamespace(
+            steps=[SimpleNamespace(name=n) for n in steps],
+            is_multi_step=lambda: len(steps) > 1,
+            instruction=SimpleNamespace(per_arm=SimpleNamespace(hcl_raw=SimpleNamespace(output_contract=out))),
+        )
+
+    @staticmethod
+    def _write(task: Path, rel: str) -> None:
+        (task / rel).parent.mkdir(parents=True, exist_ok=True)
+        (task / rel).write_text("#!/usr/bin/env bash\n")
+
+    def _run(self, tmp_path, monkeypatch, rels, reward=1.0):
+        import gates.oracle_falsifiability as of
+
+        task = tmp_path / "t"
+        for rel in ("solution/solve.sh", *rels):
+            self._write(task, rel)
+        ran = []
+
+        def fake_run(task_, arm, solve, label, *, artifact_rel=None, step=None, env=None):
+            ran.append((solve.relative_to(task).as_posix(), step.name))
+            return of.RunResult(label, reward, True, "")
+
+        monkeypatch.setattr(of, "_run_solve", fake_run)
+        return of._check_fixture_step_forms(self._spec(["01-a", "02-b"]), "hcl_raw", task), ran
+
+    def test_a_step_form_runs_under_its_own_step_and_must_score_1(self, tmp_path, monkeypatch) -> None:
+        rels = ("solution/broken/bad/solve.sh", "solution/broken/bad/steps/01-a/solve.sh")
+        results, ran = self._run(tmp_path, monkeypatch, rels)
+        assert ran == [("solution/broken/bad/steps/01-a/solve.sh", "01-a")]
+        assert [r.ok for r in results] == [True]
+        assert "/solution/broken/" not in results[0].label  # grading_proof's negative pool
+        results, _ = self._run(tmp_path / "x", monkeypatch, rels, reward=0.0)
+        assert [r.ok for r in results] == [False]
+
+    def test_a_form_for_the_final_step_fails_without_running(self, tmp_path, monkeypatch) -> None:
+        results, ran = self._run(tmp_path, monkeypatch,
+                                 ("solution/alt/solve.sh", "solution/alt/steps/02-b/solve.sh"))
+        assert ran == [] and [r.ok for r in results] == [False]
+
+    def test_fixtures_without_forms_add_nothing(self, tmp_path, monkeypatch) -> None:
+        results, ran = self._run(tmp_path, monkeypatch, ("solution/broken/bad/solve.sh",))
+        assert results == [] and ran == []

@@ -42,6 +42,7 @@ from gen import (
     ARM_DIRNAME,
     ARM_WORKSPACE_SUBDIR,
     SOLVE_STUB_MARKER,
+    fixture_step_solves,
     patch_dockerfile_workspace_copies,
     task_dir,
     workspace_files_missing_from_dockerfile,
@@ -323,10 +324,16 @@ def _require_solve(task: Path, rel: str) -> str:
 
 
 def _plan(task: Path, steps: list[TaskStep], at: int, rel_solve: str, expect: float) -> tuple[StepPlan, ...]:
-    """Steps before `at` run their own reference and must pass, as the live
-    trial's min_reward gate requires to reach step `at`; step `at` runs
-    `rel_solve` and is the one the trial scores."""
-    plan = [StepPlan(s.name, _require_solve(task, f"steps/{s.name}/solution/solve.sh"), 1.0) for s in steps[:at]]
+    """Steps before `at` run the fixture's own form of that step if it ships
+    one (gen.fixture_step_solves), else the step reference, and must pass, as
+    the live trial's min_reward gate requires to reach step `at`; step `at`
+    runs `rel_solve` and is the one the trial scores."""
+    own = fixture_step_solves(task, rel_solve)
+    stray = sorted(set(own) - {s.name for s in steps[:at]})
+    if stray:
+        raise PreflightError(f"{rel_solve}: its own step forms {stray} name no step before {steps[at].name}")
+    plan = [StepPlan(s.name, _require_solve(task, own.get(s.name, f"steps/{s.name}/solution/solve.sh")), 1.0)
+            for s in steps[:at]]
     return (*plan, StepPlan(steps[at].name, rel_solve, expect))
 
 
@@ -359,7 +366,7 @@ def enumerate_fixtures(task: Path, neighbours: dict | None = None,
 
     With `steps`, the task-root solution/ tree is the final step's (specs/SCHEMA.md,
     multi-step layout): each fixture gets a plan that reaches the final step
-    through every earlier step's reference. Step-local broken fixtures follow."""
+    through every earlier step, run by `_plan`. Step-local broken fixtures follow."""
     sol = task / "solution"
     _require_solve(task, "solution/solve.sh")
     fixtures = [Fixture("reference", "solution/solve.sh", 1.0)]

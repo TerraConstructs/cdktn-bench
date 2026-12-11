@@ -41,7 +41,7 @@ sys.path.insert(0, str(REPO_ROOT / "gates"))
 import oracle_falsifiability as of  # noqa: E402
 from aws_stub import running_stub  # noqa: E402
 from blast_radius import BlastRadiusUnavailable, from_artifacts_dir  # noqa: E402
-from gen import ARM_DIRNAME, task_dir  # noqa: E402
+from gen import ARM_DIRNAME, fixture_step_solves, task_dir  # noqa: E402
 from oracle_falsifiability import arm_env  # noqa: E402
 from spec_model import Arm, Spec, Step, load_spec  # noqa: E402
 
@@ -119,7 +119,8 @@ def plan_runs(spec: Spec, arm: Arm) -> list[tuple[Step | None, str, Path]]:
     """`(step, label, solve.sh)` for every fixture of one arm.
 
     Task-root fixtures are graded by the FINAL step's oracle; each non-final
-    step contributes its own reference under its own oracle.
+    step contributes its own reference, and every fixture's own form of it
+    (gen.fixture_step_solves), under its own oracle.
     """
     task = task_dir(spec, arm)
     if not task.is_dir():
@@ -131,6 +132,10 @@ def plan_runs(spec: Spec, arm: Arm) -> list[tuple[Step | None, str, Path]]:
         solve = task / "steps" / st.name / "solution" / "solve.sh"
         if solve.exists():
             runs.append((st, f"steps/{st.name}/reference", solve))
+        for name, solve in fixtures(task):
+            own = fixture_step_solves(task, solve.relative_to(task).as_posix()).get(st.name)
+            if own and (task / own).exists():
+                runs.append((st, f"{name}/steps/{st.name}", task / own))
     return runs
 
 

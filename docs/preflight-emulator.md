@@ -128,6 +128,17 @@ no task has one yet) is broken at that step: earlier steps run their
 references and the sequence ends there, which the live trial does only when
 that step's `min_reward` gates, so an ungated one is refused.
 
+**A fixture's own form of an earlier step.** An alt or broken fixture whose
+mistake spans steps ships `<fixture dir>/steps/<earlier step>/solve.sh`, and
+that runs in place of the step reference, still expected to score 1.0
+(`specs/SCHEMA.md` multi-step layout; `gen.fixture_step_solves`). The case
+that needs it: apigw-redeploy's `stale-deployment-no-triggers`. A trial that
+omits `triggers` omits it at step 1 too. Replayed after the step reference,
+which has `triggers`, the fixture's step-2 removal of the block is itself a
+forced replacement, so the stage gets a fresh deployment, `/status` is served
+and the catch never fires. A form naming no earlier step, or a form directory
+without its `solve.sh`, is refused.
+
 **Expectations.** The reference and alternatives must score 1.0 at every
 step, not only the last. A broken fixture must score 1.0 at every step before
 its own (otherwise the live trial would stop early and score the wrong step)
@@ -243,8 +254,8 @@ every other fixture reads `pass`. It is not counted under "broken".
 | ecr-repo-destroy-force-delete | hcl_modules | 1.0 | 0.0 ×2 | 1 (teardown) | fail as expected | 2.7 min |
 | apigw-redeploy (2 steps) | awscdk | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | - | 6.7 min |
 | apigw-redeploy (2 steps) | terraconstructs | 1.0, 1.0 | 0.0 ×1 at step 2 | 0 | - | 8.8 min |
-| apigw-redeploy (2 steps) | hcl_raw | 1.0, 1.0 | 0.0 ×3 at step 2 | 1 | - | 10.3 min |
-| apigw-redeploy (2 steps) | hcl_modules | 1.0, 1.0 | 0.0 ×3 at step 2 | 1 | - | 10.7 min |
+| apigw-redeploy (2 steps) | hcl_raw | 1.0, 1.0 | 0.0 ×3 at step 2 | 2 | - | 13.5 min |
+| apigw-redeploy (2 steps) | hcl_modules | 1.0, 1.0 | 0.0 ×3 at step 2 | 2 | - | 13.6 min |
 
 **A false red that was the harness, not the emulator.** Run without its
 `LIVE=1` branch, the s3-acl reference scored 0.0: one apply cannot move a

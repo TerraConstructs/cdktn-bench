@@ -2945,6 +2945,8 @@ tasks/<scenario_id>/<scenario-id>-<arm>/
     solution/                       # UNCHANGED, task-root: the whole-scenario reference
         solve.sh                     #   solution (= the FINAL step's reference) and every
         broken/<catch>/solve.sh      #   negative fixture, graded against the FINAL oracle
+        broken/<catch>/steps/<name>/solve.sh  # optional: this fixture's own form of a
+                                     #   NON-final step, used instead of that step's reference
     (no root instruction.md)
 ```
 
@@ -3001,6 +3003,24 @@ oracle; that is the new obligation the decomposition creates (an unsatisfiable
 intermediate oracle would abort every trial at the `min_reward` gate before the
 next prompt ever fired). The final step has no `steps/<name>/solution/` — its
 reference is the task-root one.
+
+**A fixture's own earlier steps.** A live trial reaches the final step through
+whatever the agent deployed earlier, and some mistakes span steps: a trial that
+omits apigw-redeploy's `triggers` omits them at step 01 too. Replayed after
+step 01's reference instead, the omission becomes a change at step 02 and
+behaves differently live (removing `triggers` forces a new deployment). Such a
+fixture ships its own form of each earlier step it differs on, at
+`solution/<alt>/steps/<name>/solve.sh` or
+`solution/broken/<catch>/steps/<name>/solve.sh` (and the same under a
+step-local fixture's directory). `<name>` must be a step before the one the
+fixture is scored at. Every gate that replays the steps runs the form instead
+of the step reference and requires it to score 1.0 under that step's oracle:
+`gates/oracle_falsifiability.py` (each form against its step's tests),
+`gates/preflight_emulator.py` (the deployed sequence) and
+`gates/artifact_collector.py`'s fixture list. The form is hand-authored like
+every `solution/**/solve.sh`, so the generator keeps it. The task-root
+reference has no such form: its earlier steps are the step references, and a
+`solution/steps/` directory would read as an alternate solution.
 
 ---
 

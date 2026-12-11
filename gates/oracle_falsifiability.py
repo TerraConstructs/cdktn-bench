@@ -35,9 +35,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "generator"))
 from gen import (  # noqa: E402
     ARM_DIRNAME,
     ARM_WORKSPACE_SUBDIR,
+    FIXTURE_STEPS_DIR,
     NEIGHBOUR_DESTROYED_FIXTURE,
     SEED_UNCHANGED_FIXTURE,
     SOLVE_STUB_MARKER,
+    fixture_step_solves,
     task_dir,
 )
 from spec_model import Arm, Catch, Spec, Step, load_spec  # noqa: E402
@@ -531,6 +533,41 @@ def _check_non_final_steps(
     return results
 
 
+def _check_fixture_step_forms(
+    spec: Spec, arm: Arm, task: Path, env: dict[str, str] | None = None
+) -> list[RunResult]:
+    """A task-root fixture's own form of an earlier step
+    (`<fixture>/steps/<step>/solve.sh`, gen.fixture_step_solves) must score 1.0
+    against that step's oracle: the live trial reaches the fixture's scored
+    final step only through a green earlier step. A form naming the final step
+    or no step at all is a FAIL, since nothing would ever run it."""
+    steps = spec.steps or []
+    if not spec.is_multi_step() or not (task / "solution").is_dir():
+        return []
+    earlier = {s.name: s for s in steps[:-1]}
+    artifact_rel = getattr(spec.instruction.per_arm, arm).output_contract.artifact_path
+    broken = task / "solution" / "broken"
+    fixture_dirs = [p for p in sorted((task / "solution").iterdir()) if p.is_dir() and p.name != "broken"]
+    if broken.is_dir():
+        fixture_dirs += [p for p in sorted(broken.iterdir()) if p.is_dir()]
+    results: list[RunResult] = []
+    for d in fixture_dirs:
+        fixture_rel = d.relative_to(task / "solution").as_posix()
+        for name, rel in fixture_step_solves(task, f"{d.relative_to(task).as_posix()}/solve.sh").items():
+            label = f"{arm}/{fixture_rel}: {FIXTURE_STEPS_DIR}/{name}/solve.sh"
+            if name not in earlier:
+                results.append(RunResult(label, None, False, f"{name!r} is not a step before the final one"))
+                continue
+            solve = task / rel
+            if _is_stub(solve):
+                results.append(RunResult(label, None, False, "directory present but solve.sh missing or a stub"))
+                continue
+            run = _run_solve(task, arm, solve, label, artifact_rel=artifact_rel, step=earlier[name], env=env)
+            run.ok = run.ok and run.reward == 1.0 and run.mirror_ok is not False
+            results.append(run)
+    return results
+
+
 def _check_seed_unchanged(
     spec: Spec, arm: Arm, task: Path, step: Step | None, env: dict[str, str] | None = None
 ) -> list[RunResult]:
@@ -772,6 +809,7 @@ def check_arm(spec: Spec, arm: Arm, env: dict[str, str] | None = None) -> list[R
             results.append(bad)
 
     results.extend(_check_neighbour_destroyed(spec, arm, task, env))
+    results.extend(_check_fixture_step_forms(spec, arm, task, env))
     return results
 
 
