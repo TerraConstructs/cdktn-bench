@@ -1411,11 +1411,15 @@ class Teardown(BaseModel):
 # The closed set of kinds the generated seeding and survival code knows how to
 # create, fingerprint and delete. Adding one means adding it to
 # gen.py::NEIGHBOURS_PY's KINDS table and to its fake-AWS tests.
-NeighbourKind = Literal["s3_bucket", "ssm_parameter", "iam_role", "log_group"]
+NeighbourKind = Literal["s3_bucket", "ssm_parameter", "iam_role", "log_group", "sqs_queue"]
 
-# The 8-hex-digit suffix the seeding script appends to every out-of-band name,
-# so co-scheduled or leftover copies can never collide with this trial's.
+# The suffix the seeding script appends to every out-of-band name. `random`:
+# 8 hex digits drawn per trial, so co-scheduled or leftover copies never
+# collide. `account_id`: the trial account's 12-digit id, the `<stem>-<account
+# id>` rule seeded workload buckets follow (SCHEMA.md §2.7.1), so a
+# hand-authored live check can derive the name from sts:GetCallerIdentity.
 OUT_OF_BAND_SUFFIX_LEN = 9  # "-" plus 8 hex digits
+OUT_OF_BAND_ACCOUNT_SUFFIX_LEN = 13  # "-" plus 12 digits
 
 # Per kind: the characters a physical name may contain, and its AWS length cap.
 _NEIGHBOUR_NAME_RULES: dict[str, tuple[re.Pattern[str], int]] = {
@@ -1423,6 +1427,7 @@ _NEIGHBOUR_NAME_RULES: dict[str, tuple[re.Pattern[str], int]] = {
     "ssm_parameter": (re.compile(r"^/[A-Za-z0-9_.\-/]+$"), 1011),
     "iam_role": (re.compile(r"^[A-Za-z0-9+=,.@_-]+$"), 64),
     "log_group": (re.compile(r"^[A-Za-z0-9_.\-/#]+$"), 512),
+    "sqs_queue": (re.compile(r"^[A-Za-z0-9_-]+$"), 80),
 }
 # CloudWatch Logs accepts only these retention values.
 _LOG_RETENTION_DAYS = frozenset(
@@ -1434,8 +1439,51 @@ _KIND_FIELDS: dict[str, tuple[str, ...]] = {
     "ssm_parameter": ("value",),
     "iam_role": ("service_principal",),
     "log_group": ("retention_days",),
+    "sqs_queue": ("allow_s3_from",),
 }
-_ALL_KIND_FIELDS = ("marker_key", "marker_body", "value", "service_principal", "retention_days")
+# Fields a kind MAY carry; every other kind refuses them.
+_KIND_OPTIONAL_FIELDS: dict[str, tuple[str, ...]] = {
+    "s3_bucket": ("tags", "notifications"),
+    "sqs_queue": ("tags",),
+}
+_ALL_KIND_FIELDS = (
+    "marker_key", "marker_body", "value", "service_principal", "retention_days",
+    "allow_s3_from", "tags", "notifications",
+)
+# S3 event names a notification entry may subscribe to.
+_S3_EVENT_RE = re.compile(r"^s3:[A-Za-z]+:(\*|[A-Za-z]+)$")
+_TAG_KEY_RE = re.compile(r"^[A-Za-z0-9 _.:/=+@-]{1,128}$")
+
+
+@_strict
+class BucketNotification(BaseModel):
+    """One queue entry of a bucket's notification configuration, as an
+    out-of-band owner writes it (SCHEMA.md §2.8). The queue is another
+    `out_of_band` resource, named by id, whose policy admits S3 from this
+    bucket; S3 refuses a configuration whose destination it cannot reach."""
+
+    id: str = Field(description="The configuration's `Id`, kebab-case; unique per bucket.")
+    queue: str = Field(description="The `out_of_band` sqs_queue id this entry delivers to.")
+    events: Annotated[list[str], Field(min_length=1)] = Field(
+        description="S3 event names, e.g. s3:ObjectCreated:*."
+    )
+    filter_prefix: str | None = Field(default=None, description="Key prefix filter, e.g. uploads/.")
+    filter_suffix: str | None = Field(default=None, description="Key suffix filter.")
+
+    @model_validator(mode="after")
+    def _wellformed(self) -> "BucketNotification":
+        if not ID_RE.match(self.id):
+            raise ValueError(f"notification id {self.id!r} must be kebab-case")
+        for event in self.events:
+            if not _S3_EVENT_RE.match(event):
+                raise ValueError(f"notification {self.id!r}: {event!r} is not an S3 event name")
+        if len(set(self.events)) != len(self.events):
+            raise ValueError(f"notification {self.id!r} lists an event twice")
+        for name in ("filter_prefix", "filter_suffix"):
+            value = getattr(self, name)
+            if value is not None and (not value or value.startswith(("-", "file://"))):
+                raise ValueError(f"notification {self.id!r}: {name} must be non-empty and not an option or file")
+        return self
 
 
 def _neighbour_name_violation(kind: str, name: str, extra_len: int = 0) -> str | None:
@@ -1452,15 +1500,24 @@ class OutOfBandResource(BaseModel):
     """One resource `pre_invoke/pre_invoke.sh` creates by direct API call,
     identically on every arm, outside the arm's IaC code and state.
 
-    Its physical name is `<name_prefix>-<8 hex digits>`, the suffix drawn per
-    trial. Every kind-specific field below is REQUIRED for its kind and
-    FORBIDDEN for every other kind: these values are both what the harness
-    creates and what the verifier checks the harness's own record against.
+    Its physical name is `<name_prefix>-<suffix>`, the suffix per
+    `name_suffix`. Every kind-specific field below is REQUIRED for its kind
+    (or optional where `_KIND_OPTIONAL_FIELDS` says so) and FORBIDDEN for every
+    other kind: these values are both what the harness creates and what the
+    verifier checks the harness's own record against.
     """
 
     id: str = Field(description="kebab-case, unique; the neighbour's name in checks.json.")
     kind: NeighbourKind
     name_prefix: str = Field(description="Physical name before the per-trial suffix.")
+    name_suffix: Literal["random", "account_id"] = Field(
+        default="random",
+        description=(
+            "random: 8 hex digits drawn per trial. account_id: the trial "
+            "account's 12-digit id, required on sqs_queue and on an s3_bucket "
+            "with notifications, whose names a hand-authored live check derives."
+        ),
+    )
     marker_key: str | None = Field(
         default=None, description="s3_bucket: the key of the one object put in the bucket."
     )
@@ -1475,21 +1532,59 @@ class OutOfBandResource(BaseModel):
     retention_days: int | None = Field(
         default=None, description="log_group: retention in days, one of the values CloudWatch Logs accepts."
     )
+    allow_s3_from: str | None = Field(
+        default=None,
+        description=(
+            "sqs_queue: the out_of_band s3_bucket id whose events the queue "
+            "policy admits (s3.amazonaws.com, sqs:SendMessage, aws:SourceArn "
+            "the bucket, aws:SourceAccount the trial account)."
+        ),
+    )
+    tags: dict[str, str] | None = Field(
+        default=None, description="s3_bucket, sqs_queue: tags applied at creation and fingerprinted."
+    )
+    notifications: list[BucketNotification] | None = Field(
+        default=None,
+        description=(
+            "s3_bucket: queue notification entries installed after the bucket "
+            "exists. The survival tier fingerprints these entries by Id only, so "
+            "entries the agent adds beside them are not a change."
+        ),
+    )
+
+    def suffix_len(self) -> int:
+        return OUT_OF_BAND_ACCOUNT_SUFFIX_LEN if self.name_suffix == "account_id" else OUT_OF_BAND_SUFFIX_LEN
 
     @model_validator(mode="after")
     def _wellformed(self) -> "OutOfBandResource":
         if not ID_RE.match(self.id):
             raise ValueError(f"out_of_band resource id {self.id!r} must be kebab-case")
-        problem = _neighbour_name_violation(self.kind, self.name_prefix, OUT_OF_BAND_SUFFIX_LEN)
+        problem = _neighbour_name_violation(self.kind, self.name_prefix, self.suffix_len())
         if problem:
             raise ValueError(f"out_of_band resource {self.id!r}: name_prefix {problem}")
         wanted = _KIND_FIELDS[self.kind]
+        optional = _KIND_OPTIONAL_FIELDS.get(self.kind, ())
         for name in _ALL_KIND_FIELDS:
             present = getattr(self, name) is not None
             if name in wanted and not present:
                 raise ValueError(f"out_of_band resource {self.id!r}: kind {self.kind} requires {name}")
-            if name not in wanted and present:
+            if name not in wanted and name not in optional and present:
                 raise ValueError(f"out_of_band resource {self.id!r}: {name} is not a field of kind {self.kind}")
+        if (self.kind == "sqs_queue" or self.notifications) and self.name_suffix != "account_id":
+            raise ValueError(
+                f"out_of_band resource {self.id!r}: an sqs_queue and an s3_bucket with "
+                "notifications are named <name_prefix>-<account id> (name_suffix: "
+                "account_id), the rule seeded workload names follow (SCHEMA.md §2.8)"
+            )
+        for key, value in (self.tags or {}).items():
+            if not _TAG_KEY_RE.match(key) or len(value) > 256 or value.startswith("-"):
+                raise ValueError(f"out_of_band resource {self.id!r}: tag {key!r}={value!r} is not a legal tag")
+        if self.notifications is not None:
+            if not self.notifications:
+                raise ValueError(f"out_of_band resource {self.id!r}: notifications, when present, must be non-empty")
+            ids = [n.id for n in self.notifications]
+            if len(ids) != len(set(ids)):
+                raise ValueError(f"out_of_band resource {self.id!r}: notifications repeat an id")
         if self.kind == "s3_bucket":
             if not self.marker_key.strip() or self.marker_key.startswith("/"):
                 raise ValueError(f"out_of_band resource {self.id!r}: marker_key must be a non-empty relative key")
@@ -1524,6 +1619,9 @@ class OutOfBand(BaseModel):
 
     resources: Annotated[list[OutOfBandResource], Field(min_length=1)]
 
+    def by_id(self) -> dict[str, OutOfBandResource]:
+        return {r.id: r for r in self.resources}
+
     @model_validator(mode="after")
     def _ids_unique(self) -> "OutOfBand":
         ids = [r.id for r in self.resources]
@@ -1532,7 +1630,42 @@ class OutOfBand(BaseModel):
         prefixes = [(r.kind, r.name_prefix) for r in self.resources]
         if len(prefixes) != len(set(prefixes)):
             raise ValueError("out_of_band.resources has two resources of one kind with one name_prefix")
+        # Creation runs in declaration order, and S3 checks a notification's
+        # destination when the configuration is written: the queue, with the
+        # policy admitting this bucket, must already exist.
+        seen: dict[str, OutOfBandResource] = {}
+        by_id = self.by_id()
+        for r in self.resources:
+            if r.kind == "sqs_queue":
+                bucket = by_id.get(r.allow_s3_from or "")
+                if bucket is None or bucket.kind != "s3_bucket":
+                    raise ValueError(
+                        f"out_of_band sqs_queue {r.id!r}: allow_s3_from {r.allow_s3_from!r} "
+                        "names no out_of_band s3_bucket"
+                    )
+            for n in r.notifications or []:
+                check_notification_target(seen, r.id, n, f"out_of_band s3_bucket {r.id!r}")
+            seen[r.id] = r
         return self
+
+
+def check_notification_target(
+    queues: dict[str, OutOfBandResource], bucket_id: str, entry: BucketNotification, where: str
+) -> None:
+    """A notification entry must deliver to an sqs_queue that exists before the
+    entry is written and whose policy admits this bucket."""
+    queue = queues.get(entry.queue)
+    if queue is None or queue.kind != "sqs_queue":
+        raise ValueError(
+            f"{where}: notification {entry.id!r} names queue {entry.queue!r}, which is "
+            "not an out_of_band sqs_queue declared before it"
+        )
+    if queue.allow_s3_from != bucket_id:
+        raise ValueError(
+            f"{where}: notification {entry.id!r} delivers to {entry.queue!r}, whose "
+            f"policy admits S3 from {queue.allow_s3_from!r}, not {bucket_id!r}; S3 "
+            "would refuse the configuration"
+        )
 
 
 @_strict
@@ -1735,6 +1868,34 @@ class StepLiveCheck(BaseModel):
 
 
 @_strict
+class StepReceipts(BaseModel):
+    """The cross-step receipt contract (SCHEMA.md §2.6, "Cross-step receipts").
+
+    `write: true`: this step's hand-authored live check records facts a later
+    step compares against (physical ids, creation times) by calling
+    `step_guard.write_receipt(...)`, which lands them in
+    `/logs/step-receipts/<step>.json`: outside `/logs/verifier`, which is
+    emptied per step, and outside `/logs/pre_invoke`, which is deleted before
+    the agent phase. A live check that passes without writing it voids the
+    trial. `read`: the earlier steps whose receipts this step's live check
+    reads; one that is absent voids the trial before the live check runs.
+    """
+
+    write: bool = False
+    read: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _declares_something(self) -> "StepReceipts":
+        if not self.write and not self.read:
+            raise ValueError(
+                "steps[].oracle.receipts declares neither write nor read -- omit the key"
+            )
+        if len(set(self.read)) != len(self.read):
+            raise ValueError("steps[].oracle.receipts.read names a step twice")
+        return self
+
+
+@_strict
 class StepOracle(BaseModel):
     """Which of the spec's own `oracle.structural_asserts` this step grades.
 
@@ -1748,6 +1909,7 @@ class StepOracle(BaseModel):
 
     structural_asserts: list[str] | None = None
     live_check: StepLiveCheck | None = None
+    receipts: StepReceipts | None = None
 
     @model_validator(mode="after")
     def _assert_names_nonempty_and_unique(self) -> "StepOracle":
@@ -1764,6 +1926,25 @@ class StepOracle(BaseModel):
                 f"{sorted(self.structural_asserts)}"
             )
         return self
+
+
+@_strict
+class OutOfBandMutation(BaseModel):
+    """One declared harness mutation of an `out_of_band` resource between two
+    steps (SCHEMA.md §2.6, "Out-of-band mutations"). A closed set of kinds,
+    never a script: each kind has a fixed discover read (the neighbours record
+    names the target), a fixed mutate call and a fixed proof read, all in
+    `neighbours.py`.
+
+    `s3_notification_append`: read the target bucket's whole notification
+    configuration, append `entry`, write the whole document back, then prove
+    every entry that was there is still there unchanged and `entry` is
+    present. The behaviour of an owner who edits the shared document politely.
+    """
+
+    kind: Literal["s3_notification_append"]
+    target: str = Field(description="The out_of_band s3_bucket id whose configuration is edited.")
+    entry: BucketNotification
 
 
 @_strict
@@ -1788,15 +1969,18 @@ class StepPreInvoke(BaseModel):
     """
 
     deploy_prior: bool = False
+    # Run after the deploy when both are declared: the mutation happens to the
+    # account the prior step left, as an owner's edit between two deploys.
+    out_of_band_mutations: list[OutOfBandMutation] = Field(default_factory=list)
     timeout_sec: float = 1800.0
 
     @model_validator(mode="after")
     def _declares_an_action(self) -> "StepPreInvoke":
-        if not self.deploy_prior:
+        if not self.deploy_prior and not self.out_of_band_mutations:
             raise ValueError(
-                "steps[].pre_invoke declares no action (deploy_prior is false) "
-                "— omit the whole `pre_invoke` key instead of emitting an "
-                "empty harness script"
+                "steps[].pre_invoke declares no action (deploy_prior is false "
+                "and out_of_band_mutations is empty) — omit the whole "
+                "`pre_invoke` key instead of emitting an empty harness script"
             )
         if self.timeout_sec <= 0:
             raise ValueError("steps[].pre_invoke.timeout_sec must be > 0")
@@ -2275,11 +2459,12 @@ class Spec(BaseModel):
                 )
         if not nb.enabled:
             return self
-        if self.is_multi_step():
+        if self.is_multi_step() and nb.gating:
             raise ValueError(
-                "verifier.neighbours is not supported on a multi-step spec: the "
-                "record is taken once before step 1 and no per-step survival "
-                "contract exists yet (SCHEMA.md §5.3)"
+                "verifier.neighbours.gating is not supported on a multi-step spec: "
+                "the tier runs at every step against the record as the harness "
+                "left it before that step, and is observational there "
+                "(SCHEMA.md §5.3, per-step survival)"
             )
         for ref in nb.resources:
             if ref.out_of_band is not None and ref.out_of_band not in oob_ids:
@@ -2295,6 +2480,17 @@ class Spec(BaseModel):
                     "-- without a seed deploy nothing creates it before the agent "
                     "phase, so there is nothing to fingerprint (SCHEMA.md §5.3)"
                 )
+        # Seeding creates in neighbours.resources order, and S3 validates a
+        # notification's destination when the configuration is written.
+        order = [ref.out_of_band for ref in nb.resources]
+        for r in oob.resources if oob is not None else []:
+            for n in r.notifications or []:
+                if order.index(n.queue) > order.index(r.id):
+                    raise ValueError(
+                        f"verifier.neighbours lists s3_bucket {r.id!r} before the "
+                        f"sqs_queue {n.queue!r} its notification delivers to -- seeding "
+                        "creates in this order, so the queue must come first"
+                    )
         live = self.verifier.live_check
         if live.concurrency_mode != "mutating":
             raise ValueError(
@@ -2522,6 +2718,94 @@ class Spec(BaseModel):
                         "command (SCHEMA.md §2.4/§2.6)"
                     )
         return self
+
+    @model_validator(mode="after")
+    def _step_mutations_and_receipts_wellformed(self) -> "Spec":
+        """SCHEMA.md §2.6: out-of-band mutations between steps, and cross-step
+        receipts. Each rule closes a way the mechanism could act on nothing or
+        be read by nobody."""
+        steps = self.steps or []
+        oob = self.out_of_band.by_id() if self.out_of_band is not None else {}
+        appended: dict[str, set[str]] = {
+            r.id: {n.id for n in r.notifications or []} for r in oob.values()
+        }
+        writers: set[str] = set()
+        readers: set[str] = set()
+        for index, step in enumerate(steps):
+            mutations = step.pre_invoke.out_of_band_mutations if step.pre_invoke else []
+            if mutations and index == 0:
+                raise ValueError(
+                    f"step {step.name!r} is the FIRST step and cannot declare "
+                    "pre_invoke.out_of_band_mutations -- an account change before "
+                    "step 1 is out_of_band seeding (SCHEMA.md §2.8)"
+                )
+            for m in mutations:
+                target = oob.get(m.target)
+                if target is None or target.kind != "s3_bucket":
+                    raise ValueError(
+                        f"step {step.name!r}: out_of_band_mutations target {m.target!r} "
+                        "is not an out_of_band s3_bucket"
+                    )
+                if not target.notifications:
+                    raise ValueError(
+                        f"step {step.name!r}: s3_notification_append targets {m.target!r}, "
+                        "which declares no notifications -- the survival tier watches a "
+                        "bucket's configuration only where the seed installs one"
+                    )
+                if m.entry.id in appended[m.target]:
+                    raise ValueError(
+                        f"step {step.name!r}: notification id {m.entry.id!r} is already "
+                        f"on {m.target!r} by then"
+                    )
+                appended[m.target].add(m.entry.id)
+                check_notification_target(
+                    oob, m.target, m.entry, f"step {step.name!r} out_of_band_mutations"
+                )
+            receipts = step.oracle.receipts
+            if receipts is None:
+                continue
+            live = step.oracle.live_check
+            enabled = live.enabled if live is not None else self.verifier.live_check.enabled
+            if not enabled:
+                raise ValueError(
+                    f"step {step.name!r}: oracle.receipts needs this step's live check "
+                    "enabled -- the live check is what writes and reads them"
+                )
+            for name in receipts.read:
+                if name not in writers:
+                    raise ValueError(
+                        f"step {step.name!r}: oracle.receipts.read names {name!r}, which "
+                        "is not an earlier step declaring receipts.write"
+                    )
+                readers.add(name)
+            if receipts.write:
+                if index == len(steps) - 1:
+                    raise ValueError(
+                        f"final step {step.name!r} declares receipts.write, which no "
+                        "later step can read"
+                    )
+                writers.add(step.name)
+        unread = sorted(writers - readers)
+        if unread:
+            raise ValueError(
+                f"step(s) {unread} declare receipts.write but no later step reads "
+                "them -- a receipt nobody compares against measures nothing"
+            )
+        return self
+
+    def appended_notifications(self, bucket_id: str, upto: Step | None) -> list:
+        """The notification entries step mutations add to `bucket_id` before
+        `upto` runs, in step order. `None` = before step 1: none."""
+        found = []
+        for step in self.steps or []:
+            if upto is None:
+                break
+            for m in step.pre_invoke.out_of_band_mutations if step.pre_invoke else []:
+                if m.target == bucket_id:
+                    found.append(m.entry)
+            if step is upto:
+                break
+        return found
 
     @model_validator(mode="after")
     def _deploy_command_has_a_consumer(self) -> "Spec":

@@ -171,15 +171,40 @@ class TestValidators:
         with pytest.raises(ValidationError, match="retention_days 2"):
             _mutated(toy_raw, m)
 
-    def test_a_multi_step_spec_is_refused(self) -> None:
+    def test_a_multi_step_spec_takes_the_tier_only_non_gating(self) -> None:
+        """The per-step survival contract is observational: a gating tier on a
+        multi-step spec is refused, a non-gating one loads. The composition
+        itself is generator/tests/test_step_composition.py's."""
         raw = yaml.safe_load((REPO_ROOT / "specs" / "apigw-redeploy.yaml").read_text())
         raw["verifier"]["live_check"]["agent_role_name"] = "QALocalInvocationApplicationAdmin"
         raw["verifier"]["live_check"]["concurrency_mode"] = "mutating"
         raw["out_of_band"] = {"resources": [
             {"id": "p", "kind": "ssm_parameter", "name_prefix": "/x/p", "value": "v"}]}
-        raw["verifier"]["neighbours"] = {"enabled": True, "resources": [{"out_of_band": "p"}]}
+        raw["verifier"]["neighbours"] = {"enabled": True, "gating": True, "resources": [{"out_of_band": "p"}]}
         with pytest.raises(ValidationError, match="multi-step"):
             Spec.model_validate(raw)
+        raw["verifier"]["neighbours"]["gating"] = False
+        assert Spec.model_validate(raw).is_multi_step()
+
+    def test_a_queue_is_refused_on_a_bucket_it_cannot_reach(self, toy_raw: dict) -> None:
+        def m(d):
+            d["out_of_band"]["resources"].append({
+                "id": "q", "kind": "sqs_queue", "name_prefix": "greeter-q",
+                "name_suffix": "account_id", "allow_s3_from": "legacy-greeting"})
+            d["verifier"]["neighbours"]["resources"].append({"out_of_band": "q"})
+        with pytest.raises(ValidationError, match="names no out_of_band s3_bucket"):
+            _mutated(toy_raw, m)
+
+    def test_kind_fields_stay_closed(self, toy_raw: dict) -> None:
+        def m(d):
+            d["out_of_band"]["resources"][0]["tags"] = {"team": "x"}
+        with pytest.raises(ValidationError, match="tags is not a field of kind ssm_parameter"):
+            _mutated(toy_raw, m)
+
+    def test_a_random_suffix_keeps_the_declaration_bytes(self, toy: Spec) -> None:
+        """`name_suffix` defaults to random and is then absent from the
+        declaration, so every opted-in task's neighbours_sha256 is unmoved."""
+        assert all("name_suffix" not in r for r in build_declaration(toy)["resources"])
 
 
 # ---------------------------------------------------------------------------

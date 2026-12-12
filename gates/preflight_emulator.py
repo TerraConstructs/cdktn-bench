@@ -163,6 +163,7 @@ class StepOutcome:
     static: str = "-"
     deploy_rc: str = "-"
     reward: str = "-"
+    neighbours: str = "-"
     note: str = ""
 
 
@@ -192,6 +193,10 @@ class FixtureResult:
                      or not all(_reward_is(s.reward, p.expect) for s, p in zip(self.steps, plan))):
             return False
         expected = self.fixture.expect_neighbours
+        # Multi-step: the survival tier runs at every step (specs/SCHEMA.md
+        # §5.3); every step before the scored one must leave the neighbours standing.
+        if expected is not None and plan and any(s.neighbours != "pass" for s in self.steps[:-1]):
+            return False
         return _reward_is(self.reward, self.fixture.expect) and (expected is None or self.neighbours == expected)
 
 
@@ -733,6 +738,10 @@ def run_steps(box: Sandbox, task: Path, fixture: Fixture, res: FixtureResult, ct
             role=roles["agent"], log="solve.log",
         )
         out.static = box.read("/logs/verifier/reward.txt") or f"rc{rc}"
+        if fixture.label == NEIGHBOUR_DESTROYED and plan is fixture.plan[-1]:
+            # The fixture's own delete runs under LIVE=1, which would also select
+            # the reference's live rollout; the delete alone is run here instead.
+            box.exec("python3 ./tests/neighbours.py destroy-one", role=roles["agent"], log="destroy-one.log")
         box.exec("rm -rf ./tests ./solution ./steps /logs/verifier && mkdir -p /logs/verifier", log=None)
         out.deploy_rc = str(box.exec(ctx["deploy"], role=roles["agent"], log="deploy.log"))
         box.route_execute_api()
@@ -744,6 +753,8 @@ def run_steps(box: Sandbox, task: Path, fixture: Fixture, res: FixtureResult, ct
         )
         box.exec("bash /tests/test.sh", role=roles["verifier"], env=step.verifier_env, log="verifier.log")
         out.reward = box.read("/logs/verifier/reward.txt") or "VOID"
+        nb = box.read("/logs/verifier/neighbours-result.json")
+        out.neighbours = (json.loads(nb).get("outcome") or "-") if nb else "-"
         box.copy_out("/logs/verifier", box.log_dir / "verifier")
         try:
             gated = step.min_reward is not None and float(out.reward) < step.min_reward
@@ -755,8 +766,7 @@ def run_steps(box: Sandbox, task: Path, fixture: Fixture, res: FixtureResult, ct
     last = res.steps[-1]
     res.static, res.deploy_rc, res.reward = last.static, last.deploy_rc, last.reward
     res.note = "; ".join(f"{s.step}: {s.note}" for s in res.steps if s.note)
-    nb = box.read("/logs/verifier/neighbours-result.json")
-    res.neighbours = (json.loads(nb).get("outcome") or "-") if nb else "-"
+    res.neighbours = last.neighbours
 
 
 def run_task(task: Path, ctx: dict) -> TaskRun:

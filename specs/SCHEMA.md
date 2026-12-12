@@ -675,8 +675,12 @@ steps:                                   # omit entirely for a single-step scena
       live_check:                        # optional; inherits verifier.live_check
         enabled: true
         gating: true
+      receipts:                          # optional; "Cross-step receipts" below
+        write: true                      # this step's live check records facts
+        read: []                         # earlier steps whose facts it reads
     pre_invoke:                          # optional harness action, see below
       deploy_prior: true
+      out_of_band_mutations: []          # optional; "Out-of-band mutations" below
       timeout_sec: 1800.0
 ```
 
@@ -769,6 +773,72 @@ be declared on the first step (there is no prior work to deploy). `timeout_sec`
 sized to the **largest** value any step declares, because that one value
 applies to every step and aws-bench's own default of 600 s is far too short
 for a real deploy (`DECISIONS.md` Amendment 26 draft addendum (a)).
+
+**Out-of-band mutations — an owner's edit between two deploys.**
+`pre_invoke.out_of_band_mutations` lists changes the harness makes to an
+`out_of_band` resource (§2.8) before this step's agent, after the deploy when
+`deploy_prior` is also set. A closed set of kinds, never a script; each has a
+fixed discover read, mutate call and proof read in `neighbours.py`:
+
+```yaml
+    pre_invoke:
+      out_of_band_mutations:
+        - kind: s3_notification_append   # the one kind
+          target: media-uploads          # an out_of_band s3_bucket with notifications
+          entry:                         # the same shape as §2.8's notifications
+            id: media-exports
+            queue: media-ingest          # an out_of_band sqs_queue admitting `target`
+            events: ["s3:ObjectCreated:*"]
+            filter_prefix: exports/
+```
+
+`s3_notification_append` reads the target's physical name and the queue's ARN
+from the neighbours record, reads the bucket's whole notification
+configuration, refuses if `entry.id` is already there, appends the entry,
+writes the whole document back (every queue, topic, Lambda and EventBridge
+configuration it found), and re-reads it to prove every earlier entry is
+unchanged and the new one present. It then adds the new entry's fingerprint,
+and only that, to the record, so damage the previous step did to the seeded
+entries stays visible to the survival tier (§5.3). Its receipt,
+`/logs/step-receipts/<step>-pre-invoke.json` (`{"outcome": "applied", "step",
+"declaration_sha256"}`, the digest of `mutations.json`), lives outside
+`/logs/pre_invoke`, which ScriptRunner deletes before the agent. It names no
+resource and no change, because that step's agent can read `/logs`; the proof
+(entry ids before and after) stays in `/logs/pre_invoke` for the operator.
+Exit 2 (`mutation_absent`: the account contradicted the mutation) or 3
+(`mutation_unverifiable`: a question went unanswered) aborts the step. The
+step's verifier refuses to grade (no reward file) when the receipt is absent or
+carries another digest than its own config (`tests/step_guard.py`).
+
+Refused at spec load: a mutation on the first step (that is §2.8 seeding), a
+target that is not an `out_of_band` `s3_bucket` declaring `notifications`, an
+`entry.id` the bucket already carries by then, and a queue whose policy does
+not admit the target. The step's mutation declaration ships only in
+`steps/<name>/pre_invoke/mutations.json`, uploaded when that step runs; the
+survival declaration in an earlier step's `tests/` never names it.
+
+**Cross-step receipts — facts one live check hands the next.**
+`oracle.receipts.write: true` makes this step's hand-authored live check record
+facts a later step compares against (a physical id, a creation time):
+
+```python
+import step_guard
+step_guard.write_receipt({"group_id": group_id})      # step 01's live check
+facts = step_guard.read_receipt("01-add-api-rule")    # a later step's
+```
+
+The receipt is `/logs/step-receipts/<step>.json` (`{"outcome": "recorded",
+"step", "facts"}`), beside the seed receipt: outside `/logs/verifier`, which
+Harbor empties before every step's verification, and in the one container every
+step shares. `tests/step_guard.py`, emitted only into a step that declares
+receipts or mutations, is that step's verifier entry. It deletes a stale
+receipt of its own step before the live check, voids the trial when the live
+check passes without writing one, and copies it into `/logs/verifier` as
+evidence; a live check that does not pass leaves none. A step listing
+`read: [<step>]` voids before grading when that receipt is absent. Refused at
+spec load: `read` naming anything but an earlier writer, a writer no later step
+reads, a writer on the final step, and receipts on a step whose live check is
+disabled. `--static-only` (every `solve.sh`) never reads a receipt.
 
 **Opting out — the agent deploys instead.** Amendment 26 §2 makes the harness
 the *default* deployer, and explicitly allows a spec to declare no
@@ -968,6 +1038,21 @@ disjoint parts of the task dir: the seed lives in `environment/` (step-1
 material by definition — the agent is *supposed* to see it from turn one),
 steps live in `steps/`. The seed is written once, never per step. The
 no-foreshadowing rules apply to the seed exactly as to a step-1 prompt.
+
+- The seed deploy (§2.7.1) is the task-level `pre_invoke/`, run once before
+  step 1; `SPEC_SEED_DEPLOY_REQUIRED` sits in the task-level `[verifier].env`,
+  which Harbor merges under every step's, so every step's verifier checks the
+  seed receipt.
+- The do-nothing fixture `solution/broken/seed-unchanged/` is graded against
+  the FIRST step's oracle as well as the final one's
+  (`gates/oracle_falsifiability.py::_check_seed_unchanged`): the first step is
+  the change request the seed meets.
+- The seed-movement guard of the idempotence and teardown tiers (final step
+  only) asks whether the deployed state moved off the identity the harness
+  seeded. Under steps, any earlier step's deploy moves it, so the guard there
+  proves "the agent deployed at some step", not "at the final step".
+- Exercised by construction in `generator/tests/test_step_composition.py`; no
+  shipped scenario composes the two yet.
 
 **Equipping.** `task.toml [metadata] workspace_seed_sha256` carries a sha256
 over every arm's seed body + extra files (spec-wide: the seeds are one
@@ -1307,6 +1392,23 @@ out_of_band:
       kind: log_group
       name_prefix: /aws/lambda/quote-service-legacy
       retention_days: 30          # log_group only, required
+    - id: media-ingest
+      kind: sqs_queue
+      name_prefix: harbrook-media-ingest
+      name_suffix: account_id     # required on sqs_queue (default random)
+      allow_s3_from: media-uploads   # sqs_queue only, required: an s3_bucket id
+    - id: media-uploads
+      kind: s3_bucket
+      name_prefix: harbrook-media-uploads
+      name_suffix: account_id     # required on a bucket with notifications
+      marker_key: README.txt
+      marker_body: "Upload drop. Owned by the media team."
+      tags: {team: media, purpose: uploads}   # s3_bucket, sqs_queue; optional
+      notifications:              # s3_bucket only, optional
+        - id: media-ingest
+          queue: media-ingest     # an sqs_queue declared BEFORE this bucket
+          events: ["s3:ObjectCreated:*"]
+          filter_prefix: uploads/ # optional; filter_suffix likewise
 ```
 
 Resources that exist in the account before the agent's first token and that
@@ -1329,6 +1431,17 @@ or `fileb://`, because the CLI would read those as a flag or a file.
 | `ssm_parameter` | `String` parameter holding `value` | value, type, version |
 | `iam_role` | role whose trust policy admits `service_principal`, no policies | role id, trust principals, attached and inline policy names |
 | `log_group` | log group with `retention_days` | ARN, creation time, retention |
+| `sqs_queue` | queue whose policy admits `s3.amazonaws.com` `sqs:SendMessage` from the `allow_s3_from` bucket (`aws:SourceArn`) in this account (`aws:SourceAccount`) | ARN, creation time, the policy's sha256, tags when declared |
+
+An `s3_bucket` may also carry `tags` (put after creation, fingerprinted) and
+`notifications`: queue entries written with one
+`PutBucketNotificationConfiguration` after the marker. Only the declared entry
+ids are fingerprinted (type, destination ARN, sorted events, prefix, suffix),
+so an entry the agent adds beside them is not a change, while one it removes or
+rewrites is. An `sqs_queue` with `tags` fingerprints them too. S3 checks a
+destination when the configuration is written, so a notification's queue must
+be declared, and listed in `verifier.neighbours.resources`, before its bucket,
+and its `allow_s3_from` must name that bucket; both are refused otherwise.
 
 A recreated resource with the same name is a change, not a survival: every
 kind's fingerprint holds something AWS assigns at creation (creation date,
@@ -1339,6 +1452,16 @@ version, role id, creation time).
 validator checks the prefix against the kind's name rules with the 9-character
 suffix counted. A trial never meets a leftover of an earlier trial under its own
 names, and a leftover can never block a create.
+
+**`name_suffix: account_id`** replaces the random suffix with the trial
+account's 12-digit id, read from `sts get-caller-identity` before anything is
+created, following the `<stem>-<account id>` rule of seeded workload names
+(§2.7.1). It is required on an `sqs_queue` and on an `s3_bucket` with
+`notifications`: a hand-authored live check reads those by name, and derives
+the name from the account it runs in. The validator counts a 13-character
+suffix. One trial per shard account at a time (mutating concurrency) keeps the
+names unique; the post-trial reset removes them. A resource without the key
+keeps the random suffix, and its declaration bytes are unchanged.
 
 **Names carry no benchmark prefix.** A `name_prefix` reads like the spec's own
 product and team vocabulary, never `cdktn-bench`: a bench-flavoured name tells
@@ -1366,7 +1489,8 @@ suffix (`docs/out-of-band-neighbours.md`).
   deploy) runs `pre_invoke.sh` under the agent's own role, which must be able to
   create the resources; the agent can therefore also delete them, which is what
   the tier measures;
-- single-step specs only.
+- on a multi-step spec (§2.6), `verifier.neighbours.gating: false`; see §5.3's
+  per-step survival.
 
 **Cleanup is the reset's.** Nothing in the task deletes these resources.
 aws-bench's mutating reset deletes every resource absent from the shard's
@@ -2687,14 +2811,29 @@ the outcome is `pass`. `fail` and `not_verifiable` (api-error) write 0.0.
 because neither says anything about the agent. **`gating: false`** records
 everything and never touches the reward.
 
+**Per-step survival (multi-step specs, §2.6).** The record is taken once, by
+the task-level `pre_invoke/` before step 1. Every step's verifier runs the tier
+against it, with a declaration scoped to that step: the seeded resources plus
+the notification entries step mutations add up to and including that step
+(`appended_notifications`, §2.6 "Out-of-band mutations"). A step mutation adds
+its entry's fingerprint to the record and nothing else, so the contract at step
+N is "every seeded resource, and every entry the harness added before step N,
+still holds what the record says". A step's `tests/` stays readable during the
+next agent phase, so no declaration names an entry a later step adds. The tier
+is non-gating there: the hard gate between steps (`min_reward`) would end the
+trial on a neighbour verdict, and the scored outcome belongs to the final
+step's own oracle. Its verdict is evidence on every step's row.
+
 **A catch may not name this tier.** Its negative is generator-owned:
 `solution/broken/neighbour-destroyed/solve.sh`, emitted for every opted-in
 arm. With `LIVE=1` it deletes the first recorded neighbour
 (`neighbours.py destroy-one`) and then runs the reference. The host
 falsifiability gate cannot reach AWS, so it grades that fixture by the
 live-family rule (static reward 1.0 plus the printed `LIVE_ONLY_CONFIRMED`
-marker, `catch_tier: neighbours`). The emulator pre-flight runs it for real and
-expects `fail` from the tier: reward 0.0 when gating, 1.0 when not.
+marker, `catch_tier: neighbours`), against the final step's oracle on a
+multi-step spec. The emulator pre-flight runs it for real and expects `fail`
+from the tier: reward 0.0 when gating, 1.0 when not; on a multi-step spec it
+deletes at the final step and expects `pass` at every earlier one.
 
 **Comparability.** The declaration's sha256 is in `task.toml` as
 `[metadata].neighbours_sha256` and folded into the equipping hash, so rows
@@ -2934,8 +3073,13 @@ tasks/<scenario_id>/<scenario-id>-<arm>/
             tests/                  # this step's oracle: ops.py, tier0.py, tiers.py,
                                      # verify.py (that step's assert projection) and the
                                      # two shims,
-                                     # policy.{rego,guard}, live_check.py if live-checked
+                                     # policy.{rego,guard}, live_check.py if live-checked,
+                                     # neighbours.py + _live_lib.py iff verifier.neighbours,
+                                     # step_guard.py iff this step declares receipts or
+                                     # out-of-band mutations (then verify.py's entry)
             pre_invoke/pre_invoke.sh # iff the step declares pre_invoke (never on step 01)
+            pre_invoke/{neighbours.py,_live_lib.py,mutations.json}
+                                     # iff the step declares out_of_band_mutations
             solution/solve.sh        # reference solution for THIS step (non-final steps only)
         02-<slug>/
             instruction.md
@@ -2947,6 +3091,9 @@ tasks/<scenario_id>/<scenario-id>-<arm>/
         broken/<catch>/solve.sh      #   negative fixture, graded against the FINAL oracle
         broken/<catch>/steps/<name>/solve.sh  # optional: this fixture's own form of a
                                      #   NON-final step, used instead of that step's reference
+    pre_invoke/                     # iff workspace_seed.deploy or verifier.neighbours:
+                                     #   the task-level seed deploy and seeding, run once
+                                     #   before step 01 (§2.7.1, §2.8)
     (no root instruction.md)
 ```
 

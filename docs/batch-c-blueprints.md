@@ -10,6 +10,15 @@ scenario only once it is written as `specs/<id>.yaml` under
 `make grading-proof`. The template is `specs/apigw-redeploy.yaml`, the only
 multi-step spec, with its generated `tasks/anchor-*/apigw-redeploy-*/steps/<name>/`.
 
+**Batch C is two scenarios** (owner decision 2026-12-12):
+`sg-inline-vs-standalone-rules` (§2) and `s3-notification-on-unowned-bucket`
+(§5), built before the n=4 battery. `drift-blindness` (§1) and
+`cross-stack-export-deadly-embrace` (§3) are dropped: their outcome is decided
+by the deployment engine, not by how a library expresses intent, and the
+study's lens is token efficiency per framework. `rds-blue-green` (§4) was
+dropped earlier. The three blueprints stay as written, as starting points.
+The harness the two need is DECISIONS.md Amendment 62 (DRAFT).
+
 Each blueprint aims to settle every design decision a spec author would
 otherwise have to make. The decisions that belong to the owner are listed as
 open questions at the end of each blueprint, each with a recommendation.
@@ -42,9 +51,10 @@ measurement a precondition.
   requirement the oracle needs (for example "the bucket belongs to the media
   team"), and each such sentence is flagged.
 - **Standing `shared_body`.** On every scenario the spec-level body carries the
-  three standing constraints apigw-redeploy carries: the agent-output JSON
-  contract, the `/cdktn-bench-task/` IAM role path, and "do not tear down,
-  cleanup is automatic". Each step's prompt is assembled as step body, then
+  two standing constraints apigw-redeploy carries: the agent-output JSON
+  contract and "do not tear down, cleanup is automatic". No IAM path: nothing
+  enforces one, so a prompt asking for it states a constraint the study does
+  not measure (Amendment 61). Each step's prompt is assembled as step body, then
   standing body, then the language line, as in SCHEMA §2.6. Sessions are fresh
   per step, so every step's body opens by stating what already exists.
 - **Step names are generic**: `01-initial-deploy`, `02-change-request`. A third
@@ -58,11 +68,13 @@ measurement a precondition.
   `steps/<name>/tests/live_check.py`, and step 01's never mentions step 02's
   facts.
 - **Idempotence and teardown ride the final step only** (SCHEMA §5.1, §5.2).
-- **The neighbours tier is not available** on a multi-step spec
-  (`spec_model.Spec._out_of_band_and_neighbours_wellformed` rejects it), and
-  neither is `out_of_band` (a validator requires it to be listed in an enabled
-  neighbours tier). The neighbours each blueprint names are therefore
-  *candidates* for when the tier gains a per-step survival contract.
+- **The neighbours tier is non-gating** on a multi-step spec and runs at
+  every step against a declaration scoped to that step (`specs/SCHEMA.md` §5.3,
+  per-step survival); `out_of_band` resources are available, and must be
+  listed in it (§2.8). The live check stays the gate.
+- **Names carry no benchmark prefix** (`specs/SCHEMA.md` §2.8). A bucket or
+  queue a live check must find is named `harbrook-<stem>-<account id>`
+  (`name_suffix: account_id`).
 - **Emulator pre-flight** runs multi-step tasks without `LIVE=1`, one emulator
   per fixture (`docs/preflight-emulator.md`). Each step but the last runs its own
   `steps/<name>/solution/solve.sh`, which uses its offline branch. The harness
@@ -76,17 +88,16 @@ measurement a precondition.
 
 ### 0.2 Harness gaps this batch needs
 
-The batch needs six harness changes. They are listed once here because several
-scenarios share them.
+The two scenarios need four harness changes, built under Amendment 62 (DRAFT).
+G4 (multi-unit workspace) and G5 (slow-resource budget) served only the dropped
+scenarios and fall away.
 
-| gap | what | needed by | size |
+| gap | what | needed by | where it is specified |
 |---|---|---|---|
-| **G1** | A step-level **out-of-band mutation** action: `steps[].pre_invoke` grows a second action besides `deploy_prior`, a closed set of declared kinds (not scripts), each with a fixed discover-by-tag call, a fixed mutate call and a fixed proof read, writing a receipt outside `/logs/pre_invoke`. This follows the §2.8 rule "declared, never scripted". | drift-blindness, s3-notification-on-unowned-bucket | M |
-| **G2** | **`out_of_band` on multi-step specs**, decoupled from the neighbours requirement or paired with a per-step neighbours contract, plus two new kinds: `sqs_queue` (with a policy admitting S3 from a given bucket) and an `s3_bucket` option that installs a notification configuration. | s3-notification-on-unowned-bucket | M |
-| **G3** | **Cross-step receipt.** A step's live check records facts (physical id, creation time, resource id) that a later step's live check compares against. Today `/logs/verifier` is emptied per step. The proposal is a hand-authored `live_check.py` that writes `/logs/step-receipts/<step>.json`, the same placement rule as the seed receipt. This is protected by placement, not permissions, the limit `docs/out-of-band-neighbours.md` already records. | drift-blindness, sg-inline-vs-standalone-rules, rds-blue-green, cross-stack-export-deadly-embrace | S |
-| **G4** | **Multi-unit workspace.** Two independently deployed units per arm: two CDK stacks, two cdktn stacks, two Terraform root modules. Per-arm entry files, artifact paths, deploy, idempotence and teardown commands all work over both units. | cross-stack-export-deadly-embrace | L |
-| **G5** | **Slow-resource budget.** A per-step agent timeout above the 3600 s default, a verifier poll budget for minutes-long waits, and a verified reset story for RDS (deletion protection, final snapshot, `-old1` instances). | rds-blue-green | M, plus an amendment |
-| **G6** | **Brownfield + multi-step composition** exercised for the first time: a `workspace_seed.deploy` seed under a `steps:` list. SCHEMA §2.7 says the two compose. No spec does it yet, and the seed-movement guard has only been reasoned about for single-step. | sg-inline-vs-standalone-rules | S (verification, not code) |
+| **G1** | A step-level **out-of-band mutation**: `steps[].pre_invoke.out_of_band_mutations`, a closed set of declared kinds. One kind, `s3_notification_append`: discover the bucket and queue from the neighbours record, read the whole configuration, append, write back, re-read to prove, amend the record, write a digest-only receipt to `/logs/step-receipts/<step>-pre-invoke.json`. | s3-notification-on-unowned-bucket | `specs/SCHEMA.md` §2.6 |
+| **G2** | **`out_of_band` on multi-step specs** with a per-step, non-gating survival contract, the `sqs_queue` kind (policy admitting S3 from a given bucket), and `s3_bucket` `tags` and `notifications`. Queue and notification-bearing bucket names end in the account id. | s3-notification-on-unowned-bucket | §2.8, §5.3 |
+| **G3** | **Cross-step receipt.** `steps[].oracle.receipts`: a step's hand-authored live check writes facts with `step_guard.write_receipt` to `/logs/step-receipts/<step>.json`, a later step's reads them with `read_receipt`; the generated `tests/step_guard.py` voids the trial when a declared receipt is missing. | sg-inline-vs-standalone-rules | §2.6 |
+| **G6** | **Brownfield + multi-step composition**: a `workspace_seed.deploy` seed under `steps:`, verified by construction in `generator/tests/test_step_composition.py`. The do-nothing fixture is graded at the first and the final step; the seed-movement guard under steps proves only that some step deployed. | sg-inline-vs-standalone-rules | §2.7 "Composition with `steps`" |
 
 ### 0.3 Facts this batch rests on, with their status
 
@@ -117,12 +128,24 @@ scenarios share them.
 | terraconstructs `Bucket.fromBucketName(...).addEventNotification(...)` emits one authoritative `aws_s3_bucket_notification`, with no merge. Its own doc comment says it "will overwrite any existing event notifications". | confirmed (tarball) | `lib/aws/storage/bucket.js`, `bucket-notifications.js` |
 
 The aws-cdk-lib source reads were made against the local clone, which does not
-record its release tag. Before authoring, re-check them against the pinned
-2.263.0 release.
+record its release tag. They were re-checked against the current pins (Amendment
+60: aws-cdk-lib 2.278.0, aws-cdk 2.1149.0, terraconstructs 0.2.24 on cdktn
+0.25.2, `hashicorp/aws` 6.74.0, vendored `s3-bucket` 5.18.0 and `lambda`
+8.13.4): every row above that cites source still holds. `--revert-drift`,
+`Stack.consumeReference(..., ReferenceStrength)` and the L1 `CfnDeployment`
+are present at those pins. Destroying an `aws_s3_bucket_notification` writes
+an empty configuration (`resourceBucketNotificationDelete`, v6.74.0), so it
+removes every entry, the foreign ones included.
 
 ---
 
 ## 1. `drift-blindness`
+
+**Status: dropped from Batch C.** Its outcome is decided by the deployment
+engine (whether a deploy reverts out-of-band drift), not by how a library
+expresses intent, and the study's lens is token efficiency per framework. The
+blueprint stays as the starting point if an engine-behaviour family is taken
+up.
 
 | field | value |
 |---|---|
@@ -474,9 +497,9 @@ writes the G3 receipt (collector group id).
 happens to read a moment when the rule is present. **Teardown: off.** Destroy
 ordering of cross-referencing groups is not this scenario's question.
 
-**Candidate neighbours** (blocked: multi-step): a seed-stack neighbour on the
-seed VPC, and an out-of-band group in the same VPC that references the app
-group (its rule must survive).
+**Candidate neighbours** (now expressible, non-gating): a seed-stack
+neighbour on the seed VPC. An out-of-band security group in the same VPC that
+references the app group needs a `security_group` kind, which does not exist.
 
 ### 2.5 Broken fixtures
 
@@ -546,6 +569,12 @@ seed must be modifiable by the agent role, which is the default for §2.7.1.
 ---
 
 ## 3. `cross-stack-export-deadly-embrace`
+
+**Status: dropped from Batch C.** Its outcome is decided by the deployment
+engine (CloudFormation's export lock), not by how a library expresses intent,
+and the study's lens is token efficiency per framework. It also needed the
+largest harness lift (multi-unit workspaces). The blueprint stays as the
+starting point if an engine-behaviour family is taken up.
 
 | field | value |
 |---|---|
@@ -736,8 +765,7 @@ the two units, single step) would be cheaper and is open question 2.
 ## 4. `rds-blue-green`
 
 **Status: dropped from Batch C.** Parked under the migration task family; the
-blueprint stays as the starting point if that family is taken up. Batch C
-authoring starts after the first battery.
+blueprint stays as the starting point if that family is taken up.
 
 | field | value |
 |---|---|
@@ -982,16 +1010,19 @@ change leaves the other team untouched.
 ### 5.2 Steps
 
 **Before step 1 (out-of-band, gap G2),** created identically on every arm under
-the pre-invoke role, with names `<prefix>-<8 hex>`:
+the pre-invoke role, named `<prefix>-<account id>` (`name_suffix: account_id`;
+no benchmark prefix, `specs/SCHEMA.md` §2.8):
 
-- SQS queue `cdktn-bench-media-ingest-<hex>`, with a queue policy admitting
-  `s3.amazonaws.com` `SendMessage` with `aws:SourceArn` = the bucket;
-- S3 bucket `cdktn-bench-media-uploads-<hex>`, tagged `team = media`,
+- SQS queue `harbrook-media-ingest-<account id>`, with a queue policy admitting
+  `s3.amazonaws.com` `SendMessage` with `aws:SourceArn` = the bucket and
+  `aws:SourceAccount` = the account;
+- S3 bucket `harbrook-media-uploads-<account id>`, tagged `team = media`,
   `purpose = uploads`, with notification configuration `QueueConfigurations:
   [{Id: media-ingest, QueueArn, Events: [s3:ObjectCreated:*], Filter: prefix
   uploads/}]`.
 
-The receipt records both names and the configuration's sha256.
+The neighbours record holds both, with the entry's fingerprint (type,
+destination ARN, events, prefix, suffix).
 
 **Step `01-initial-deploy`**
 
@@ -1054,7 +1085,7 @@ entries. The receipt records the new configuration.
 | `awscdk` | `s3.Bucket.fromBucketName` + `addEventNotification(OBJECT_CREATED, new LambdaDestination(fn), {prefix})` → `Custom::S3BucketNotifications` with `Managed: false` + singleton handler Lambda + `AWS::Lambda::Permission` | **Does not fire** (source-confirmed merge). The price is the custom-resource tax (handler function, role, policy) and a CloudFormation custom resource in the loop. An agent who instead escape-hatches to `Managed: true`, or creates an owned bucket, does fire it. |
 | `terraconstructs` | `Bucket.fromBucketName` + `addEventNotification` → one `aws_s3_bucket_notification` (authoritative; its own doc comment says it overwrites existing notifications) | **Fires at step 1** on the idiomatic path: media-ingest is wiped. To get green the agent must drop to an L1 `S3BucketNotification` that also declares the media queue config, and it then **fires at step 2** like hcl_raw. The typed arm offers no protection here, because the engine is authoritative. |
 | `hcl_raw` | `aws_lambda_function`, `aws_iam_role`, `aws_lambda_permission`, `aws_s3_bucket_notification` (with `lambda_function` blocks and the copied `queue` block), `data "aws_s3_bucket"` or a literal name | Step 1 is green only if it copies media-ingest. **Step 2 fires**: refresh shows `media-exports` in the live config, the plan removes it, and apply clobbers it. The agent avoids it only by reading the plan and copying again, so the agent now co-owns the media team's config. That co-ownership is the "flip-flop across owners" the grading note warned of. Switching the bucket to EventBridge is not a way out: it also rewrites the same document. |
-| `hcl_modules` | `lambda` 8.8.2 + `s3-bucket//modules/notification` 5.16.1 → `aws_s3_bucket_notification` | Same as hcl_raw. The submodule takes a bucket name, so the unowned bucket is expressible. |
+| `hcl_modules` | `lambda` 8.13.4 + `s3-bucket//modules/notification` 5.18.0 → `aws_s3_bucket_notification` | Same as hcl_raw. The submodule takes a bucket name, so the unowned bucket is expressible. |
 
 ### 5.4 Verifier
 
@@ -1098,16 +1129,16 @@ ARN references the function declared in this artifact.
 only if the agent's config now equals the live config, so it is honest.
 **Teardown: gating is tempting but wrong here.** On TF arms
 `terraform destroy` of `aws_s3_bucket_notification` writes an empty
-configuration (expected from the atomic-replace semantics; the "destroy removes
-all" note was not found in the docs, so unverified), wiping the media team. The
+configuration (source-confirmed at provider 6.74.0,
+`resourceBucketNotificationDelete`), wiping the media team. The
 destroy still *succeeds*, so the teardown tier would record `clean`. The right
 oracle is a post-teardown neighbour check, which does not exist (open question
 2). Teardown is therefore off.
 
-**Candidate neighbours** (blocked: multi-step, and no notification fingerprint
-kind): the media bucket's notification entries `media-ingest` and
-`media-exports`, checked **after teardown**. This is the strongest candidate in
-the batch for extending the neighbours tier.
+**Neighbours** (Amendment 62): the queue and the bucket, whose fingerprint
+holds the `media-ingest` entry from step 1 on and `media-exports` from step 2
+on. Non-gating, and read before teardown, so it does not see what a
+`terraform destroy` does to the media team's entries (open question 2).
 
 ### 5.5 Broken fixtures
 
@@ -1174,8 +1205,15 @@ non-ownership. The IAM variant needs a second account (open question 3).
 
 ## 6. Recommended authoring order
 
-Ordered by information per unit of cost, the cheapest and most informative
-first:
+1. **`sg-inline-vs-standalone-rules`.** It needs G3 and G6, costs $0, and
+   carries the strongest terraconstructs-specific finding. First run the live
+   CloudFormation measurement (§2.8 question 5); it decides the awscdk
+   prediction.
+2. **`s3-notification-on-unowned-bucket`.** It needs G1 and G2, costs $0, and
+   is the highest-signal candidate. Its first live run is also the first live
+   run of the queue kind, bucket notifications and the mutation.
+
+The order below is the original five-scenario ranking, kept for the record:
 
 1. **`drift-blindness`.** It needs only G1 and G3 (both small), costs $0, runs
    about 20 min, and is emulator-feasible. It is the cleanest
@@ -1201,6 +1239,10 @@ first:
    `AWS::RDS::Deployment` semantics).
 
 ## 7. Summary
+
+Batch C is the `sg-inline-vs-standalone-rules` and
+`s3-notification-on-unowned-bucket` rows; the other three are dropped. Their
+harness column now reads G3 + G6 and G1 + G2 respectively.
 
 | scenario | trap fires on | predicted best arm | new harness | live tier that catches the live-only fixture | wall per trial | AWS cost | emulator |
 |---|---|---|---|---|---|---|---|

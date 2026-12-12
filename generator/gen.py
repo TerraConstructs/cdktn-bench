@@ -51,7 +51,9 @@ from neighbours_py import (  # noqa: E402
     build_declaration as build_neighbours_declaration,
     declaration_json as neighbours_declaration_json,
     declaration_sha256 as neighbours_declaration_sha256,
+    mutations_json as neighbours_mutations_json,
 )
+from step_guard_py import STEP_GUARD_PY  # noqa: E402
 from verify_py import (  # noqa: E402
     TIERS_PY,
     build_static_tiers_sh_shim,
@@ -2701,9 +2703,40 @@ def build_verify_config(spec: Spec, arm: Arm, step: Step | None = None) -> dict:
             "enabled_env": NEIGHBOURS_ENABLED_ENV_KEY,
             "gating_env": NEIGHBOURS_GATING_ENV_KEY,
             "result": "neighbours-result.json",
-            "declaration": build_neighbours_declaration(spec),
+            "declaration": build_neighbours_declaration(spec, step),
         }
+    guard = None if step is None else step_guard_config(spec, step)
+    if guard is not None:
+        config["step_guard"] = guard
     return config
+
+
+def step_guard_config(spec: Spec, step: Step) -> dict | None:
+    """What a step's tests/step_guard.py enforces, or None for a step that
+    declares neither out-of-band mutations nor cross-step receipts. Names only
+    this step and earlier ones: this file stays readable in the next agent
+    phase."""
+    mutations = step.pre_invoke.out_of_band_mutations if step.pre_invoke else []
+    receipts = step.oracle.receipts
+    if not mutations and receipts is None:
+        return None
+    digest = (
+        hashlib.sha256(neighbours_mutations_json(spec, step).encode()).hexdigest()
+        if mutations
+        else None
+    )
+    return {
+        "step": step.name,
+        "mutations_sha256": digest,
+        "receipts_write": bool(receipts and receipts.write),
+        "receipts_read": list(receipts.read) if receipts else [],
+    }
+
+
+def verifier_entry(spec: Spec, step: Step | None) -> str:
+    if step is not None and step_guard_config(spec, step) is not None:
+        return "step_guard"
+    return "neighbours" if spec.verifier.neighbours.enabled else "tiers"
 
 
 def build_verify_py_file(spec: Spec, arm: Arm, step: Step | None = None) -> str:
@@ -2712,7 +2745,7 @@ def build_verify_py_file(spec: Spec, arm: Arm, step: Step | None = None) -> str:
         arm,
         build_verify_config(spec, arm, step),
         verify_step_note(spec, step),
-        entry="neighbours" if spec.verifier.neighbours.enabled else "tiers",
+        entry=verifier_entry(spec, step),
     )
 
 
@@ -3379,6 +3412,8 @@ def build_step_pre_invoke_sh(spec: Spec, arm: Arm, step: Step) -> str:
        to return" signal, and is what a pure deploy (no drift injection, no
        ids to hand the next prompt) writes.
     """
+    if step.pre_invoke is not None and step.pre_invoke.out_of_band_mutations:
+        return build_step_mutation_pre_invoke_sh(spec, arm, step)
     per_arm = getattr(spec.instruction.per_arm, arm)
     deploy_command = per_arm.output_contract.deploy_command
     assert deploy_command, (  # guaranteed by spec_model.Spec._steps_wellformed
@@ -3421,6 +3456,46 @@ def build_step_pre_invoke_sh(spec: Spec, arm: Arm, step: Step) -> str:
         mkdir -p /logs/pre_invoke
         printf '{{}}\\n' > /logs/pre_invoke/placeholder.json
         """
+    )
+
+
+def build_step_mutation_pre_invoke_sh(spec: Spec, arm: Arm, step: Step) -> str:
+    """`steps/<name>/pre_invoke/pre_invoke.sh` for a step that declares
+    out-of-band mutations (SCHEMA.md §2.6), optionally after a prior-step deploy.
+
+    The mutation runs `neighbours.py mutate` against the neighbours record the
+    task-level seeding wrote, and leaves its receipt in
+    /logs/step-receipts/<step>-pre-invoke.json, which outlives this script's
+    own /logs/pre_invoke. Its proof stays in
+    /logs/pre_invoke. Exit 2 (absent) or 3 (unverifiable) aborts the step.
+    """
+    assert step.pre_invoke is not None
+    deploy = ""
+    if step.pre_invoke.deploy_prior:
+        deploy_command = getattr(spec.instruction.per_arm, arm).output_contract.deploy_command
+        assert deploy_command, f"{spec.id}/{arm}: deploy_prior with no deploy_command"
+        deploy = (
+            f'echo "== step {step.name} pre_invoke: deploying prior-step work ({arm}) =="\n'
+            f"(cd /app/project && {deploy_command})\n\n"
+        )
+    return (
+        "#!/usr/bin/env bash\n"
+        f"# Generated -- generator/gen.py, from specs/{spec.id}.yaml's\n"
+        f"# steps[{step.name!r}].pre_invoke (specs/SCHEMA.md §2.6). Do not\n"
+        f"# hand-edit; regenerate instead (`make gen SPEC=specs/{spec.id}.yaml`).\n"
+        "#\n"
+        f"# HARNESS ACTION before step {step.name!r}'s agent: the account changes an\n"
+        "# owner outside the workspace makes between two deploys. A failure aborts\n"
+        "# the step; the step's verifier refuses to grade without the receipt.\n"
+        "set -euo pipefail\n"
+        "\n"
+        f"{deploy}"
+        f'echo "== step {step.name} pre_invoke: out-of-band mutations =="\n'
+        "mkdir -p /logs/pre_invoke\n"
+        "python3 /pre_invoke/neighbours.py mutate /pre_invoke/mutations.json "
+        "/logs/pre_invoke/mutation-proof.json\n"
+        "\n"
+        "printf '{}\\n' > /logs/pre_invoke/placeholder.json\n"
     )
 
 
@@ -4309,6 +4384,9 @@ _GENERATED_TESTS_FILES = (
     # The out-of-band seeding and survival module, only for a spec with
     # verifier.neighbours enabled (neighbours_py.py).
     "neighbours.py",
+    # The verifier entry of a step with out-of-band mutations or cross-step
+    # receipts (step_guard_py.py).
+    "step_guard.py",
     "policy.rego",
     # The tier-0 asserts compiled to Rego (generator/jsonpath_rego.py), written
     # only for a spec whose `oracle.tier0_engine` is `rego` -- the one engine
@@ -4433,11 +4511,22 @@ def write_tests_dir(spec: Spec, arm: Arm, tests_dir: Path, step: Step | None = N
         if stale_lib.exists():
             stale_lib.unlink()
     neighbours_dest = tests_dir / "neighbours.py"
-    if spec.verifier.neighbours.enabled and step is None:
+    if spec.verifier.neighbours.enabled:
+        # Every step's verifier runs the survival tier (SCHEMA.md §5.3), and
+        # neighbours.py imports _live_lib.py whether or not a live check runs.
         neighbours_dest.write_text(NEIGHBOURS_PY)
         written.append("neighbours.py")
+        if "_live_lib.py" not in written:
+            (tests_dir / "_live_lib.py").write_text(LIVE_LIB_PY)
+            written.append("_live_lib.py")
     elif neighbours_dest.exists():
         neighbours_dest.unlink()
+    step_guard_dest = tests_dir / "step_guard.py"
+    if step is not None and step_guard_config(spec, step) is not None:
+        step_guard_dest.write_text(STEP_GUARD_PY)
+        written.append("step_guard.py")
+    elif step_guard_dest.exists():
+        step_guard_dest.unlink()
     for f in written:
         make_executable(tests_dir / f)
 
@@ -4688,6 +4777,19 @@ def write_multi_step_layout(spec: Spec, arm: Arm, arm_dir: Path) -> None:
             script = pre_invoke_dir / "pre_invoke.sh"
             script.write_text(build_step_pre_invoke_sh(spec, arm, step))
             make_executable(script)
+            # A mutating step's own copy of the module and its declaration,
+            # uploaded only when this step runs and deleted before its agent.
+            mutation_files = {
+                "neighbours.py": NEIGHBOURS_PY,
+                "_live_lib.py": LIVE_LIB_PY,
+                "mutations.json": neighbours_mutations_json(spec, step),
+            }
+            mutates = bool(step.pre_invoke.out_of_band_mutations)
+            for name, text in mutation_files.items():
+                if mutates:
+                    (pre_invoke_dir / name).write_text(text)
+                elif (pre_invoke_dir / name).exists():
+                    (pre_invoke_dir / name).unlink()
         elif pre_invoke_dir.exists():
             shutil.rmtree(pre_invoke_dir)
 

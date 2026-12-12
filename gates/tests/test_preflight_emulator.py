@@ -331,6 +331,31 @@ def test_a_multi_step_fixture_is_ok_only_when_every_planned_step_matched():
                                                          pe.StepOutcome("02-b", reward="0.0")]).ok
 
 
+
+def test_every_step_before_the_scored_one_must_leave_the_neighbours_standing():
+    fx = pe.Fixture("reference", "solution/solve.sh", 1.0, expect_neighbours="pass",
+                    plan=(pe.StepPlan("01-a", "s1", 1.0), pe.StepPlan("02-b", "solution/solve.sh", 1.0)))
+
+    def result(first):
+        return pe.FixtureResult(fx, reward="1.0", neighbours="pass", steps=[
+            pe.StepOutcome("01-a", reward="1.0", neighbours=first),
+            pe.StepOutcome("02-b", reward="1.0", neighbours="pass")])
+
+    assert result("pass").ok
+    assert not result("fail").ok and not result("-").ok
+
+
+def test_neighbour_destroyed_deletes_after_the_final_steps_solve(tmp_path):
+    task, _ = _two_step_task(tmp_path / "task")
+    steps = [pe.TaskStep("01-a", 1.0, {}), pe.TaskStep("02-b", None, {})]
+    fx = pe.Fixture(pe.NEIGHBOUR_DESTROYED, "solution/solve.sh", 1.0, expect_neighbours="fail",
+                    plan=pe._plan(task, steps, 1, "solution/solve.sh", 1.0))
+    box, _ = _run(tmp_path / "out", {("01-a", "verify"): "1.0", ("02-b", "verify"): "1.0"},
+                  task_dir=task, steps=steps, fixture=fx)
+    logs = [(c[0], c[1]) for c in box.calls if c[1] in ("solve.log", "destroy-one.log", "deploy.log")]
+    assert logs == [("01-a", "solve.log"), ("01-a", "deploy.log"),
+                    ("02-b", "solve.log"), ("02-b", "destroy-one.log"), ("02-b", "deploy.log")]
+
 # Seeded files: the generator appends one COPY block to the task Dockerfile.
 
 SEEDED_TASK = next(REPO.glob("tasks/*/apigw-openapi-hcl-raw"))

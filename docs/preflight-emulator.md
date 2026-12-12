@@ -144,6 +144,17 @@ step, not only the last. A broken fixture must score 1.0 at every step before
 its own (otherwise the live trial would stop early and score the wrong step)
 and 0.0 at its own.
 
+**Neighbours, mutations and receipts.** With the neighbours tier on a
+multi-step task (non-gating there, `specs/SCHEMA.md` §5.3), every step before
+the scored one must leave `neighbours-result.json` saying `pass`, and the
+scored step what the single-step rule above expects. `broken/neighbour-destroyed`
+deletes its neighbour after the final step's `solve.sh`, by running
+`tests/neighbours.py destroy-one` directly, since its own `LIVE=1` branch would
+also select the reference's live rollout. A step declaring out-of-band
+mutations runs them in its `pre_invoke.sh`, item 1 above, against the
+emulator's S3 and SQS; a step's cross-step receipts live in `/logs`, which the
+one container keeps across steps, as live.
+
 **Deviations from the live trial.**
 
 - **No `LIVE=1` on multi-step fixtures.** Their `LIVE` branches are manual

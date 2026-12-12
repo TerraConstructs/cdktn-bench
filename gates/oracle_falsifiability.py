@@ -592,10 +592,28 @@ def _check_seed_unchanged(
     `< 1.0` rather than `== 0.0` on purpose: the claim being falsified is
     "doing nothing does not earn full marks", and pinning an exact 0.0 would
     couple this gate to the reward scale rather than to the property.
+
+    Multi-step: the same fixture is graded against the FIRST step's oracle as
+    well as the final one's. The first step is the change request the seed
+    meets; a seed that already satisfies it scores step 1 green for nothing.
     """
     if spec.workspace_seed is None:
         return []
+    graded = [step]
+    if spec.is_multi_step() and step is not None and (spec.steps or [])[0] is not step:
+        graded = [(spec.steps or [])[0], step]
+    results: list[RunResult] = []
+    for each in graded:
+        results.extend(_check_seed_unchanged_once(spec, arm, task, each, env))
+    return results
+
+
+def _check_seed_unchanged_once(
+    spec: Spec, arm: Arm, task: Path, step: Step | None, env: dict[str, str] | None
+) -> list[RunResult]:
     label = f"{arm}/solution/broken/{SEED_UNCHANGED_FIXTURE}/solve.sh (DO-NOTHING)"
+    if step is not None:
+        label += f" against step {step.name!r}"
     solve = task / "solution" / "broken" / SEED_UNCHANGED_FIXTURE / "solve.sh"
     if not solve.exists():
         return [
@@ -659,12 +677,60 @@ def _check_neighbour_destroyed(
             f"negative: run `make gen SPEC=specs/{spec.id}.yaml`.",
         )]
     artifact_rel = getattr(spec.instruction.per_arm, arm).output_contract.artifact_path
+    final_step = (spec.steps or [None])[-1]
     bad = apply_live_family_verdict(
-        _run_solve(task, arm, solve, label, artifact_rel=artifact_rel, env=env),
+        _run_solve(task, arm, solve, label, artifact_rel=artifact_rel, step=final_step, env=env),
         NEIGHBOURS_TIER,
     )
     bad.catch_tier = NEIGHBOURS_TIER
     return [bad]
+
+
+def _step_local_broken(spec: Spec, task: Path) -> dict[str, tuple[Step, Path]]:
+    """`steps/<name>/solution/broken/<fixture>/solve.sh` on a non-final step:
+    a mistake made, and caught, at that step (specs/SCHEMA.md multi-step
+    layout). Keyed by fixture name; one step per name."""
+    found: dict[str, tuple[Step, Path]] = {}
+    for step in (spec.steps or [])[:-1]:
+        broken = task / "steps" / step.name / "solution" / "broken"
+        if not broken.is_dir():
+            continue
+        for d in sorted(p for p in broken.iterdir() if p.is_dir()):
+            if d.name in found:
+                raise ValueError(f"step-local fixture {d.name!r} is declared at two steps")
+            found[d.name] = (step, d / "solve.sh")
+    return found
+
+
+def _grade_catch_fixture(
+    task: Path, arm: Arm, catch: Catch, solve: Path, label: str,
+    artifact_rel: str | None, step: Step | None, env: dict[str, str] | None,
+) -> RunResult:
+    if not solve.exists():
+        return RunResult(label, None, False, "directory present but solve.sh missing")
+    tier = predicted_tier(catch, arm)
+    if tier in LIVE_FAMILY_TIERS:
+        bad = apply_live_family_verdict(
+            _run_solve(task, arm, solve, label, artifact_rel=artifact_rel, step=step, env=env),
+            tier,
+        )
+    else:
+        bad = _run_solve(task, arm, solve, label, artifact_rel=artifact_rel, step=step, env=env)
+        observed = observed_tier(bad.detail)
+        # Mechanical backstop for `predicted_tier_caught`: reward==0.0 alone
+        # proves only that SOMETHING caught the violation, never that it was
+        # caught at the TIER the spec records, which the per-catch
+        # tier-attribution table depends on.
+        bad.ok = bad.ok and bad.reward == 0.0 and observed == tier
+        if bad.reward == 0.0 and observed != tier:
+            bad.detail = (
+                f"predicted_tier_caught={tier!r} but observed_tier={observed!r} "
+                f"from this run's own static_tiers.sh output (reward 0.0 either "
+                f"way -- this is a tier-attribution mismatch, not a grading miss)\n"
+                + bad.detail
+            )
+    bad.catch_tier = tier
+    return bad
 
 
 def check_arm(spec: Spec, arm: Arm, env: dict[str, str] | None = None) -> list[RunResult]:
@@ -710,6 +776,7 @@ def check_arm(spec: Spec, arm: Arm, env: dict[str, str] | None = None) -> list[R
     results.append(good)
 
     catch_names = {catch.name for catch in spec.catches}
+    step_local = _step_local_broken(spec, task)
     for catch in spec.catches:
         # A catch whose `applies_to` (spec_model.Catch, default all three
         # arms) excludes THIS arm names a mistake structurally impossible to
@@ -726,38 +793,25 @@ def check_arm(spec: Spec, arm: Arm, env: dict[str, str] | None = None) -> list[R
         broken_solve = task / "solution" / "broken" / catch.name / "solve.sh"
         label = f"{arm}/solution/broken/{catch.name}/solve.sh"
         if not broken_solve.exists():
+            if catch.name in step_local:
+                continue
             results.append(RunResult(label, None, False, "MISSING -- every catch needs a broken/ fixture once solve.sh is authored"))
             continue
-        tier = predicted_tier(catch, arm)
-        if tier in LIVE_FAMILY_TIERS:
-            bad = apply_live_family_verdict(
-                _run_solve(
-                    task, arm, broken_solve, label,
-                    artifact_rel=artifact_rel, step=final_step, env=env,
-                ),
-                tier,
-            )
+        results.append(_grade_catch_fixture(task, arm, catch, broken_solve, label, artifact_rel, final_step, env))
+
+    # Step-local fixtures: broken at an earlier step, graded against that
+    # step's oracle, reached through the earlier steps' references.
+    for name, (step, solve) in sorted(step_local.items()):
+        label = f"{arm}/{solve.relative_to(task).as_posix()}"
+        catch = next((c for c in spec.catches if c.name == name), None)
+        if catch is not None and arm not in catch.applies_to:
+            continue
+        if catch is not None:
+            results.append(_grade_catch_fixture(task, arm, catch, solve, label, artifact_rel, step, env))
         else:
-            bad = _run_solve(
-                task, arm, broken_solve, label,
-                artifact_rel=artifact_rel, step=final_step, env=env,
-            )
-            observed = observed_tier(bad.detail)
-            # Mechanical backstop for `predicted_tier_caught`: reward==0.0
-            # alone proves only that SOMETHING caught the violation, never that
-            # it was caught at the TIER the spec records -- which the per-catch
-            # tier-attribution table depends on. A recorded "1" that a real run
-            # catches at "0", or vice versa, fails here instead of passing.
-            bad.ok = bad.ok and bad.reward == 0.0 and observed == tier
-            if bad.reward == 0.0 and observed != tier:
-                bad.detail = (
-                    f"predicted_tier_caught={tier!r} but observed_tier={observed!r} "
-                    f"from this run's own static_tiers.sh output (reward 0.0 either "
-                    f"way -- this is a tier-attribution mismatch, not a grading miss)\n"
-                    + bad.detail
-                )
-        bad.catch_tier = tier
-        results.append(bad)
+            bad = _run_solve(task, arm, solve, label, artifact_rel=artifact_rel, step=step, env=env)
+            bad.ok = bad.ok and bad.reward == 0.0
+            results.append(bad)
 
     # ALTERNATE REFERENCES: a directory under solution/ that is neither the
     # reference nor broken/. Each is a SECOND correct solution, kept because a

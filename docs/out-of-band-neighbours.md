@@ -19,7 +19,9 @@ from CloudOpsBench.
 | `s3-acl-vs-object-ownership-log-delivery` | no | `harbrook-application-storage-access-logs-archive`, `/application-storage/access-logs/target-prefix` |
 | `ecr-repo-destroy-force-delete` | no | role `platform-pipeline-deployer`, `platform-pipeline-artifacts`, `/aws/codebuild/platform-pipeline` |
 
-Each name is a `name_prefix`; the trial appends `-<8 hex>`. Names reuse the
+Each name is a `name_prefix`; the trial appends `-<8 hex>`, or `-<account id>`
+for a resource declaring `name_suffix: account_id` (required on a queue and on a
+bucket with notifications, whose names a live check derives). Names reuse the
 spec's own product and team vocabulary and never carry a `cdktn-bench` prefix,
 which would mark a bystander as harness scaffolding. No account policy needs
 that prefix (`specs/SCHEMA.md` §2.8). The workload a spec seeds follows the
@@ -29,8 +31,7 @@ are global and a bare service name is likely taken, and ends in the account id,
 since one spec's arms run at once in different shard accounts
 (`specs/SCHEMA.md` §2.7.1); that spec's bucket neighbours carry the prefix too.
 Why each neighbour is plausible
-collateral is one comment line above it in its spec. `apigw-redeploy` cannot
-opt in: it is multi-step.
+collateral is one comment line above it in its spec.
 
 ## Flow
 
@@ -49,6 +50,19 @@ opt in: it is multi-step.
 3. **After the trial.** aws-bench's mutating reset deletes everything absent
    from the shard's baseline. The task deletes nothing itself.
 
+## Multi-step specs
+
+The seeding runs once, from the task-level `pre_invoke/`, before step 1. Every
+step's verifier runs the tier, non-gating, against a declaration scoped to that
+step (`specs/SCHEMA.md` §5.3, per-step survival). Between steps, a step may
+declare an out-of-band mutation (`steps[].pre_invoke.out_of_band_mutations`,
+§2.6): its `pre_invoke.sh` runs `neighbours.py mutate` with that step's own copy
+of the module and `mutations.json`, appends one notification entry to a seeded
+bucket, proves it, adds that entry's fingerprint to the record, and writes
+`/logs/step-receipts/<step>-pre-invoke.json`, a digest that names no resource.
+That step's verifier refuses to grade
+without the receipt (`tests/step_guard.py`).
+
 ## Files
 
 | File | Role |
@@ -59,6 +73,9 @@ opt in: it is multi-step.
 | `/logs/neighbours-record.json` | the fingerprints, written before the agent |
 | `/logs/verifier/neighbours-result.json` | the tier's outcome and per-neighbour detail |
 | `solution/broken/neighbour-destroyed/solve.sh` | generator-owned negative: deletes the first neighbour, then runs the reference |
+| `steps/<name>/pre_invoke/{neighbours.py,_live_lib.py,mutations.json}` | a mutating step's module copy and declaration, uploaded only when that step runs |
+| `/logs/step-receipts/<step>-pre-invoke.json` | the mutation receipt that step's verifier requires: outcome, step, digest of `mutations.json` |
+| `/logs/pre_invoke/mutation-proof.json` | the mutation's before/after entry ids, deleted with `/logs/pre_invoke` |
 
 ## Outcomes and gating
 
@@ -98,7 +115,12 @@ trial. A leftover is never read as a neighbour, and it never blocks a create.
   to match.
 - **Deleting the record voids a gating trial instead of scoring it.** This
   follows the seed receipt's precedent.
-- **Supported kinds:** `s3_bucket`, `ssm_parameter`, `iam_role` and
-  `log_group`. Any other kind needs code in `neighbours.py`, with a fake for
-  it in `FakeAws`.
-- **Single-step specs only.**
+- **Supported kinds:** `s3_bucket` (optionally tagged and with queue
+  notifications), `ssm_parameter`, `iam_role`, `log_group` and `sqs_queue`.
+  Any other kind needs code in `neighbours.py`, with a fake for it in
+  `FakeAws`. The queue and notification calls have run only against
+  `FakeAws`; their first live run is a promotion condition of Amendment 62.
+- **One mutation kind:** `s3_notification_append`. A second kind needs a
+  discover, mutate and proof function in `neighbours.py::MUTATIONS`.
+- **Non-gating on multi-step specs.** A gating tier there would end a trial at
+  a step's `min_reward` gate on a neighbour verdict.

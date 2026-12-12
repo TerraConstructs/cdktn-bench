@@ -246,3 +246,71 @@ class TestFixtureStepForms:
     def test_fixtures_without_forms_add_nothing(self, tmp_path, monkeypatch) -> None:
         results, ran = self._run(tmp_path, monkeypatch, ("solution/broken/bad/solve.sh",))
         assert results == [] and ran == []
+
+
+class TestMultiStepComposition:
+    """The gate's step handling for a brownfield multi-step spec and for
+    fixtures broken at an earlier step, with `_run_solve` replaced by a
+    recorder: which solve.sh runs, under which step's oracle."""
+
+    @staticmethod
+    def _spec(catches=(), seed=True):
+        from types import SimpleNamespace
+
+        out = SimpleNamespace(artifact_path="plan.json")
+        steps = [SimpleNamespace(name="01-a"), SimpleNamespace(name="02-b")]
+        return SimpleNamespace(
+            id="composed", steps=steps, is_multi_step=lambda: True,
+            workspace_seed=object() if seed else None,
+            catches=list(catches),
+            verifier=SimpleNamespace(neighbours=SimpleNamespace(enabled=False)),
+            instruction=SimpleNamespace(per_arm=SimpleNamespace(hcl_raw=SimpleNamespace(output_contract=out))),
+        )
+
+    @staticmethod
+    def _recorder(monkeypatch, task: Path, reward: float, detail: str = ""):
+        import gates.oracle_falsifiability as of
+
+        ran = []
+
+        def fake_run(task_, arm, solve, label, *, artifact_rel=None, step=None, env=None):
+            ran.append((solve.relative_to(task).as_posix(), step.name if step else None))
+            return of.RunResult(label, reward, True, detail)
+
+        monkeypatch.setattr(of, "_run_solve", fake_run)
+        return ran
+
+    def test_the_do_nothing_fixture_is_graded_at_the_first_and_final_step(self, tmp_path, monkeypatch) -> None:
+        import gates.oracle_falsifiability as of
+
+        task = tmp_path / "t"
+        solve = task / "solution" / "broken" / "seed-unchanged" / "solve.sh"
+        solve.parent.mkdir(parents=True)
+        solve.write_text("#!/usr/bin/env bash\n")
+        ran = self._recorder(monkeypatch, task, 0.0, "== summary: tier0_pass=0 tier1_status=x ==")
+        spec = self._spec()
+        results = of._check_seed_unchanged(spec, "hcl_raw", task, spec.steps[-1])
+        assert [s for _, s in ran] == ["01-a", "02-b"]
+        assert all(r.ok for r in results) and len(results) == 2
+
+    def test_a_step_local_catch_is_graded_at_its_step(self, tmp_path, monkeypatch) -> None:
+        from types import SimpleNamespace
+
+        import gates.oracle_falsifiability as of
+
+        task = tmp_path / "t"
+        for rel in ("solution/solve.sh", "steps/01-a/solution/broken/early/solve.sh"):
+            (task / rel).parent.mkdir(parents=True, exist_ok=True)
+            (task / rel).write_text("#!/usr/bin/env bash\n")
+        catch = SimpleNamespace(name="early", applies_to=["hcl_raw"],
+                                predicted_tier_caught="live", per_arm_tier=None)
+        spec = self._spec([catch])
+        found = of._step_local_broken(spec, task)
+        assert {k: (s.name, p.relative_to(task).as_posix()) for k, (s, p) in found.items()} == {
+            "early": ("01-a", "steps/01-a/solution/broken/early/solve.sh")}
+        ran = self._recorder(monkeypatch, task, 1.0, "CDKTN_BENCH_LIVE_ONLY_CONFIRMED")
+        monkeypatch.setattr(of, "predicted_tier", lambda c, a: "live")
+        result = of._grade_catch_fixture(task, "hcl_raw", catch, found["early"][1], "x", None,
+                                         found["early"][0], None)
+        assert ran == [("steps/01-a/solution/broken/early/solve.sh", "01-a")]
+        assert result.ok and result.catch_tier == "live"

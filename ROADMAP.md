@@ -755,10 +755,22 @@ remains a one-scenario capability (`apigw-redeploy`) and
 **These three carry oracle debt — see §5b.2.** No brownfield row from them may
 be published until the two metric-biasing findings are resolved.
 
-### Batch C — multi-step (5; `apigw-redeploy` is the template)
-`drift-blindness`, `sg-inline-vs-standalone-rules`,
-`cross-stack-export-deadly-embrace`, `rds-blue-green`,
-`s3-notification-on-unowned-bucket`.
+### Batch C — multi-step (2; `apigw-redeploy` is the template)
+`sg-inline-vs-standalone-rules` and `s3-notification-on-unowned-bucket`, built
+before the n=4 battery. Blueprints: `docs/batch-c-blueprints.md`.
+
+**Dropped from Batch C:** `drift-blindness` and
+`cross-stack-export-deadly-embrace`, whose outcome the deployment engine
+decides rather than how a library expresses intent, so they say nothing about
+token efficiency per framework; `rds-blue-green`, parked under the migration
+task family. Their blueprints stay as starting points.
+
+**Harness for the two (DECISIONS.md Amendment 62, DRAFT):** out-of-band
+resources and a non-gating per-step neighbours tier on multi-step specs, the
+`sqs_queue` kind and bucket notifications, the step-level
+`s3_notification_append` mutation, cross-step receipts, and the brownfield
+seed deploy under `steps:` exercised by construction. Promotion needs a green
+pre-flight and a first live run of a spec using each mechanism.
 
 ### Empirical gates (need AWS; run outside a measurement battery)
 - `default-tags-vs-tags-all`: does the perpetual diff still reproduce on

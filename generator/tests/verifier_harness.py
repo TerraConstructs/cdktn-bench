@@ -74,7 +74,8 @@ class Result:
 class Box:
     """One staged task directory, with the verifier's paths inside the sandbox."""
 
-    def __init__(self, root: Path, spec: Spec, arm: Arm, step: Step | None):
+    def __init__(self, root: Path, spec: Spec, arm: Arm, step: Step | None,
+                 live_check: str | None = None):
         self.root = root
         self.project = root / "app" / "project"
         self.tests = self.project / "tests"
@@ -83,7 +84,11 @@ class Box:
         self.receipt = root / "logs" / "seed-deploy-receipt.json"
         for d in (self.project, self.logs, self.bins):
             d.mkdir(parents=True, exist_ok=True)
-        self._seed_hand_authored(spec, arm, step)
+        if live_check is None:
+            self._seed_hand_authored(spec, arm, step)
+        else:
+            self.tests.mkdir(parents=True, exist_ok=True)
+            self.tests.joinpath("live_check.py").write_text(live_check)
         write_tests_dir(spec, arm, self.tests, step)
         self._repoint()
         for tool in STUB_TOOLS:
@@ -140,7 +145,7 @@ class Box:
         cfg.update(overrides)
         text = (self.tests / "verify.py").read_text()
         head = text[: text.index("CONFIG = ")]
-        entry = "neighbours" if "\nimport neighbours\n" in head else "tiers"
+        entry = next(e for e in ("step_guard", "neighbours", "tiers") if f"\nimport {e}\n" in head)
         self.tests.joinpath("verify.py").write_text(
             head + "CONFIG = " + repr(cfg) + "\n\n"
             f"raise SystemExit({entry}.main(CONFIG, sys.argv[1:]))\n"
@@ -214,5 +219,7 @@ def read_config(verify_py: Path) -> dict:
 
 
 def stage(tmp_path: Path, spec: Spec, arm: Arm, step: Step | None = None,
-          *, name: str = "") -> Box:
-    return Box(tmp_path / (name or f"{spec.id}-{arm}"), spec, arm, step)
+          *, name: str = "", live_check: str | None = None) -> Box:
+    """`live_check`: the hand-authored oracle's text, for a spec with no task
+    dir on disk to copy it from."""
+    return Box(tmp_path / (name or f"{spec.id}-{arm}"), spec, arm, step, live_check)

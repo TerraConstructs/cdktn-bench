@@ -6,6 +6,8 @@ hand-edit; regenerate instead. Contract: docs/out-of-band-neighbours.md.
 
 `seed` (pre_invoke/pre_invoke.sh): create every out-of-band resource, then
 fingerprint every declared neighbour into the record beside the seed receipt.
+`mutate` (steps/<name>/pre_invoke/pre_invoke.sh): apply a step's declared
+out-of-band mutations, prove them, amend the record and leave a receipt.
 `main` (tests/verify.py): tests/tiers.py's verifier with the survival tier
 inserted after idempotence and before teardown. The verdict comes from a live
 re-read alone; the record only says what to compare it with, and is itself
@@ -26,9 +28,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _live_lib  # noqa: E402
 
 RECORD = Path(os.environ.get("CDKTN_NEIGHBOURS_RECORD") or "/logs/neighbours-record.json")
+RECEIPTS_DIR = Path(os.environ.get("CDKTN_STEP_RECEIPTS_DIR") or "/logs/step-receipts")
 RECORDED = "neighbours_recorded"
+APPLIED = "applied"
 SELFTEST_OK = "NEIGHBOURS_SELFTEST_OK"
 SUFFIX_RE = "-[0-9a-f]{8}"
+ACCOUNT_SUFFIX_RE = "-[0-9]{12}"
 TIER = "neighbours"
 
 # Lower-cased stderr substrings that mean the service answered "no such
@@ -42,6 +47,9 @@ ABSENT_MARKERS = (
     "nosuchentity",
     "resourcenotfoundexception",
     "nosuchkey",
+    "nonexistentqueue",
+    "queuedoesnotexist",
+    "nosuchtagset",
 )
 
 
@@ -104,7 +112,51 @@ def region():
 # declaration fixes, which is what lets the verifier distrust a forged record.
 
 
-def s3_create(aws, name, res):
+def tag_set(tags):
+    return [{"Key": k, "Value": v} for k, v in sorted(tags.items())]
+
+
+def notification_index(doc):
+    """Id -> the comparable shape of every entry in a bucket's notification
+    configuration, whatever its destination type."""
+    found = {}
+    for key, kind, arn_key in (
+        ("QueueConfigurations", "queue", "QueueArn"),
+        ("LambdaFunctionConfigurations", "lambda", "LambdaFunctionArn"),
+        ("TopicConfigurations", "topic", "TopicArn"),
+    ):
+        for conf in (doc or {}).get(key) or []:
+            rules = ((conf.get("Filter") or {}).get("Key") or {}).get("FilterRules") or []
+            named = {str(r.get("Name") or "").lower(): r.get("Value") for r in rules}
+            found[conf.get("Id")] = {
+                "type": kind,
+                "target_arn": conf.get(arn_key),
+                "events": sorted(conf.get("Events") or []),
+                "prefix": named.get("prefix"),
+                "suffix": named.get("suffix"),
+            }
+    return found
+
+
+def queue_configuration(entry, queue_arn):
+    conf = {"Id": entry["id"], "QueueArn": queue_arn, "Events": list(entry["events"])}
+    rules = [{"Name": n, "Value": entry[k]} for n, k in (("prefix", "filter_prefix"), ("suffix", "filter_suffix"))
+             if entry.get(k) is not None]
+    if rules:
+        conf["Filter"] = {"Key": {"FilterRules": rules}}
+    return conf
+
+
+def declared_shape(entry):
+    return {"type": "queue", "events": sorted(entry["events"]),
+            "prefix": entry.get("filter_prefix"), "suffix": entry.get("filter_suffix")}
+
+
+def watched_notifications(res):
+    return list(res.get("notifications") or []) + list(res.get("appended_notifications") or [])
+
+
+def s3_create(aws, name, res, env=None):
     args = ["s3api", "create-bucket", "--bucket", name]
     if region() != "us-east-1":
         args += ["--create-bucket-configuration", "LocationConstraint=" + region()]
@@ -113,6 +165,14 @@ def s3_create(aws, name, res):
         body = Path(tmp) / "marker"
         body.write_text(res["marker_body"], encoding="utf-8")
         aws.call("s3api", "put-object", "--bucket", name, "--key", res["marker_key"], "--body", str(body))
+    if res.get("tags"):
+        aws.call("s3api", "put-bucket-tagging", "--bucket", name,
+                 "--tagging", json.dumps({"TagSet": tag_set(res["tags"])}))
+    if res.get("notifications"):
+        confs = [queue_configuration(n, queue_arn(env, env["names"][n["queue"]]))
+                 for n in res["notifications"]]
+        aws.call("s3api", "put-bucket-notification-configuration", "--bucket", name,
+                 "--notification-configuration", json.dumps({"QueueConfigurations": confs}))
 
 
 def s3_read(aws, name, res):
@@ -121,6 +181,14 @@ def s3_read(aws, name, res):
     if not found:
         return None
     fp = {"creation_date": found[0].get("CreationDate")}
+    if res.get("tags") is not None:
+        got = aws.call("s3api", "get-bucket-tagging", "--bucket", name, absent_ok=True)
+        fp["tags"] = {t.get("Key"): t.get("Value") for t in (got or {}).get("TagSet") or []}
+    watched = watched_notifications(res)
+    if watched:
+        index = notification_index(
+            aws.call("s3api", "get-bucket-notification-configuration", "--bucket", name))
+        fp["notifications"] = {n["id"]: index.get(n["id"]) for n in watched}
     if res.get("marker_key"):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "marker"
@@ -143,10 +211,13 @@ def s3_delete(aws, name, res):
 
 
 def s3_declared(res):
-    return {"marker_sha256": sha256_text(res["marker_body"])} if res.get("marker_body") else {}
+    want = {"marker_sha256": sha256_text(res["marker_body"])} if res.get("marker_body") else {}
+    if res.get("tags") is not None:
+        want["tags"] = dict(res["tags"])
+    return want
 
 
-def ssm_create(aws, name, res):
+def ssm_create(aws, name, res, env=None):
     aws.call("ssm", "put-parameter", "--name", name, "--type", "String", "--value", res["value"])
 
 
@@ -193,7 +264,7 @@ def trust_principals(doc):
     return sorted(str(s) for s in found if s)
 
 
-def iam_create(aws, name, res):
+def iam_create(aws, name, res, env=None):
     aws.call(
         "iam", "create-role", "--role-name", name,
         "--assume-role-policy-document", json.dumps(trust_policy(res["service_principal"])),
@@ -225,7 +296,7 @@ def iam_declared(res):
     return {"trust_principals": [res["service_principal"]], "attached_policies": [], "inline_policies": []}
 
 
-def logs_create(aws, name, res):
+def logs_create(aws, name, res, env=None):
     aws.call("logs", "create-log-group", "--log-group-name", name)
     aws.call(
         "logs", "put-retention-policy", "--log-group-name", name,
@@ -254,11 +325,73 @@ def logs_declared(res):
     return {"retention_days": res["retention_days"]} if res.get("retention_days") is not None else {}
 
 
+def queue_arn(env, name):
+    return "arn:aws:sqs:%s:%s:%s" % (env["region"], env["account"], name)
+
+
+def queue_policy(env, name, bucket):
+    return {
+        "Version": "2012-10-17",
+        "Statement": [{
+            "Sid": "AllowS3Notifications",
+            "Effect": "Allow",
+            "Principal": {"Service": "s3.amazonaws.com"},
+            "Action": "sqs:SendMessage",
+            "Resource": queue_arn(env, name),
+            "Condition": {
+                "ArnEquals": {"aws:SourceArn": "arn:aws:s3:::" + bucket},
+                "StringEquals": {"aws:SourceAccount": env["account"]},
+            },
+        }],
+    }
+
+
+def sqs_create(aws, name, res, env=None):
+    policy = queue_policy(env, name, env["names"][res["allow_s3_from"]])
+    args = ["sqs", "create-queue", "--queue-name", name,
+            "--attributes", json.dumps({"Policy": json.dumps(policy, sort_keys=True)})]
+    if res.get("tags"):
+        args += ["--tags", json.dumps(res["tags"], sort_keys=True)]
+    aws.call(*args)
+
+
+def sqs_read(aws, name, res):
+    got = aws.call("sqs", "get-queue-url", "--queue-name", name, absent_ok=True)
+    if got is None:
+        return None
+    url = got.get("QueueUrl")
+    attrs = (aws.call("sqs", "get-queue-attributes", "--queue-url", url,
+                      "--attribute-names", "All").get("Attributes") or {})
+    policy = attrs.get("Policy")
+    try:
+        policy_doc = json.loads(policy) if policy else None
+    except ValueError:
+        policy_doc = policy
+    fp = {
+        "arn": attrs.get("QueueArn"),
+        "created_timestamp": attrs.get("CreatedTimestamp"),
+        "policy_sha256": sha256_text(json.dumps(policy_doc, sort_keys=True)) if policy else None,
+    }
+    if res.get("tags") is not None:
+        fp["tags"] = aws.call("sqs", "list-queue-tags", "--queue-url", url).get("Tags") or {}
+    return fp
+
+
+def sqs_delete(aws, name, res):
+    got = aws.call("sqs", "get-queue-url", "--queue-name", name)
+    aws.call("sqs", "delete-queue", "--queue-url", got.get("QueueUrl"))
+
+
+def sqs_declared(res):
+    return {"tags": dict(res["tags"])} if res.get("tags") is not None else {}
+
+
 KINDS = {
     "s3_bucket": (s3_create, s3_read, s3_delete, s3_declared),
     "ssm_parameter": (ssm_create, ssm_read, ssm_delete, ssm_declared),
     "iam_role": (iam_create, iam_read, iam_delete, iam_declared),
     "log_group": (logs_create, logs_read, logs_delete, logs_declared),
+    "sqs_queue": (sqs_create, sqs_read, sqs_delete, sqs_declared),
 }
 
 
@@ -276,22 +409,42 @@ class SeedFailed(Exception):
         self.reason = reason
 
 
+def account_id(aws):
+    got = aws.call("sts", "get-caller-identity").get("Account")
+    if not re.fullmatch("[0-9]{12}", str(got or "")):
+        raise Unanswered("sts get-caller-identity answered %r, not a 12-digit account id" % got)
+    return str(got)
+
+
 def seed(decl, aws, suffix=None):
     """Create the out-of-band resources and return the record. Raises
     SeedFailed("neighbours_absent") for a resource that resolved absent or
     unlike its declaration, ("neighbours_unverifiable") when a question could
-    not be asked."""
+    not be asked. Every name is fixed before anything is created: a queue's
+    policy names its bucket, and a bucket's notification names its queue."""
     suffix = suffix or secrets.token_hex(4)
+    env = {"region": region(), "account": None, "names": {}}
+    oob = [r for r in decl["resources"] if r["origin"] == "out_of_band"]
+    if any(r.get("name_suffix") == "account_id" or r["kind"] == "sqs_queue" for r in oob):
+        try:
+            env["account"] = account_id(aws)
+        except Unanswered as exc:
+            raise SeedFailed("neighbours_unverifiable", "could not read the account id: %s" % exc)
+    for res in decl["resources"]:
+        if res["origin"] != "out_of_band":
+            env["names"][res["check"]] = res["physical_name"]
+        elif res.get("name_suffix") == "account_id":
+            env["names"][res["check"]] = "%s-%s" % (res["name_prefix"], env["account"])
+        else:
+            env["names"][res["check"]] = "%s-%s" % (res["name_prefix"], suffix)
     named = []
     for res in decl["resources"]:
+        name = env["names"][res["check"]]
         if res["origin"] == "out_of_band":
-            name = "%s-%s" % (res["name_prefix"], suffix)
             try:
-                KINDS[res["kind"]][0](aws, name, res)
+                KINDS[res["kind"]][0](aws, name, res, env)
             except Unanswered as exc:
                 raise SeedFailed("neighbours_absent", "could not create %s %s: %s" % (res["kind"], name, exc))
-        else:
-            name = res["physical_name"]
         named.append((res, name))
     entries = []
     for res, name in named:
@@ -321,9 +474,22 @@ def seed(decl, aws, suffix=None):
 
 
 def declared_mismatch(res, fp):
-    """The declared fingerprint fields `fp` contradicts, as a sorted list."""
+    """The declared fingerprint fields `fp` contradicts, as a sorted list. A
+    watched notification is compared on its shape: the destination ARN carries
+    the account and the trial's names, which the declaration cannot know."""
     want = KINDS[res["kind"]][3](res)
-    return sorted(k for k, v in want.items() if fp.get(k) != v)
+    wrong = [k for k, v in want.items() if fp.get(k) != v]
+    watched = watched_notifications(res)
+    if watched:
+        got = fp.get("notifications")
+        shapes = {n["id"]: declared_shape(n) for n in watched}
+        if not isinstance(got, dict) or set(got) != set(shapes) or any(
+            not isinstance(got[i], dict)
+            or {k: v for k, v in got[i].items() if k != "target_arn"} != shapes[i]
+            for i in shapes
+        ):
+            wrong.append("notifications")
+    return sorted(wrong)
 
 
 # --- the survival check -------------------------------------------------------
@@ -349,7 +515,8 @@ def record_problem(decl, record):
                 return "the record's entry for %s has %s=%r" % (res["check"], key, entry.get(key))
         name = str(entry.get("physical_name") or "")
         if res["origin"] == "out_of_band":
-            if not re.fullmatch(re.escape(res["name_prefix"]) + SUFFIX_RE, name):
+            suffix_re = ACCOUNT_SUFFIX_RE if res.get("name_suffix") == "account_id" else SUFFIX_RE
+            if not re.fullmatch(re.escape(res["name_prefix"]) + suffix_re, name):
                 return "the record names %r for %s, outside its declared pattern" % (name, res["check"])
         elif name != res["physical_name"]:
             return "the record names %r for %s, not its declared name" % (name, res["check"])
@@ -413,6 +580,84 @@ def load_record(path=None):
         return json.loads(Path(path or RECORD).read_text())
     except (OSError, ValueError):
         return None
+
+
+# --- out-of-band mutations between steps ----------------------------------------
+
+
+class MutationFailed(Exception):
+    def __init__(self, outcome, reason):
+        super().__init__(reason)
+        self.outcome = outcome
+        self.reason = reason
+
+
+def _keep(doc):
+    """The parts of a notification document a write carries back."""
+    keys = ("QueueConfigurations", "TopicConfigurations", "LambdaFunctionConfigurations",
+            "EventBridgeConfiguration")
+    return {k: doc[k] for k in keys if k in (doc or {})}
+
+
+def s3_notification_append(aws, record, mutation):
+    """Read the whole configuration, append one entry, write it back, prove it.
+    Returns the target's amended notification fingerprint and the proof."""
+    entries = {e.get("check"): e for e in record.get("resources") or []}
+    target, queue = entries.get(mutation["target"]), entries.get(mutation["entry"]["queue"])
+    if target is None or target.get("kind") != "s3_bucket" or queue is None or queue.get("kind") != "sqs_queue":
+        raise MutationFailed("mutation_unverifiable",
+                             "the record names no bucket %r or queue %r"
+                             % (mutation["target"], mutation["entry"]["queue"]))
+    bucket = target["physical_name"]
+    arn = (queue.get("fingerprint") or {}).get("arn")
+    entry = mutation["entry"]
+    try:
+        before = aws.call("s3api", "get-bucket-notification-configuration", "--bucket", bucket, absent_ok=True)
+        if before is None:
+            raise MutationFailed("mutation_absent", "bucket %s does not exist" % bucket)
+        had = notification_index(before)
+        if entry["id"] in had:
+            raise MutationFailed("mutation_absent",
+                                 "bucket %s already carries a notification %r" % (bucket, entry["id"]))
+        doc = _keep(before)
+        doc["QueueConfigurations"] = list(doc.get("QueueConfigurations") or []) + [queue_configuration(entry, arn)]
+        aws.call("s3api", "put-bucket-notification-configuration", "--bucket", bucket,
+                 "--notification-configuration", json.dumps(doc))
+        after = notification_index(
+            aws.call("s3api", "get-bucket-notification-configuration", "--bucket", bucket))
+    except Unanswered as exc:
+        raise MutationFailed("mutation_unverifiable", str(exc))
+    lost = sorted(i for i in had if after.get(i) != had[i])
+    added = after.get(entry["id"])
+    if lost or set(after) != set(had) | {entry["id"]} or not added or added.get("target_arn") != arn or {
+        k: v for k, v in added.items() if k != "target_arn"
+    } != declared_shape(entry):
+        raise MutationFailed(
+            "mutation_absent",
+            "bucket %s does not hold the appended configuration: lost %s, now %s"
+            % (bucket, lost, sorted(after)))
+    return added, {"target": mutation["target"], "bucket": bucket, "entry_id": entry["id"],
+                   "before": sorted(had), "after": sorted(after)}
+
+
+MUTATIONS = {"s3_notification_append": s3_notification_append}
+
+
+def mutate(doc, aws, record):
+    """Apply one step's declared mutations against the recorded neighbours,
+    amend the record with what each added, and return (record, receipt, proof)."""
+    if not isinstance(record, dict) or record.get("outcome") != RECORDED:
+        raise MutationFailed("mutation_unverifiable", "no readable neighbours record at %s" % RECORD)
+    record = json.loads(json.dumps(record))
+    proof = []
+    for mutation in doc["mutations"]:
+        added, detail = MUTATIONS[mutation["kind"]](aws, record, mutation)
+        for entry in record["resources"]:
+            if entry.get("check") == mutation["target"]:
+                entry["fingerprint"].setdefault("notifications", {})[mutation["entry"]["id"]] = added
+        proof.append(dict(detail, kind=mutation["kind"]))
+    receipt = {"outcome": APPLIED, "step": doc["step"]}
+    return record, receipt, proof
 
 
 # --- the verifier entry -------------------------------------------------------
@@ -485,6 +730,7 @@ class FakeAws:
 
     def __init__(self):
         self.buckets, self.params, self.roles, self.groups = {}, {}, {}, {}
+        self.queues = {}
         self.calls = []
         self.fail = {}
         self._n = 0
@@ -495,16 +741,17 @@ class FakeAws:
 
     def to_state(self):
         """A JSON-safe copy, so a test can back a stand-in `aws` binary with it."""
-        buckets = {n: {"created": b["created"], "objects": {k: v.hex() for k, v in b["objects"].items()}}
+        buckets = {n: dict(b, objects={k: v.hex() for k, v in b["objects"].items()})
                    for n, b in self.buckets.items()}
         return {"buckets": buckets, "params": self.params, "roles": self.roles,
-                "groups": self.groups, "n": self._n}
+                "groups": self.groups, "queues": self.queues, "n": self._n}
 
     @classmethod
     def from_state(cls, state):
         fake = cls()
-        fake.buckets = {n: {"created": b["created"], "objects": {k: bytes.fromhex(v) for k, v in b["objects"].items()}}
+        fake.buckets = {n: dict(b, objects={k: bytes.fromhex(v) for k, v in b["objects"].items()})
                         for n, b in (state.get("buckets") or {}).items()}
+        fake.queues = state.get("queues") or {}
         fake.params = state.get("params") or {}
         fake.roles = state.get("roles") or {}
         fake.groups = state.get("groups") or {}
@@ -573,6 +820,82 @@ class FakeAws:
         if b["objects"]:
             return 254, "", "An error occurred (BucketNotEmpty)"
         del self.buckets[o["--bucket"]]
+        return self._ok()
+
+    def _bucket(self, o):
+        return self.buckets.get(o["--bucket"])
+
+    def _s3api_put_bucket_tagging(self, o, p):
+        b = self._bucket(o)
+        if b is None:
+            return 254, "", "An error occurred (NoSuchBucket)"
+        b["tags"] = json.loads(o["--tagging"])["TagSet"]
+        return self._ok()
+
+    def _s3api_get_bucket_tagging(self, o, p):
+        b = self._bucket(o)
+        if b is None:
+            return 254, "", "An error occurred (NoSuchBucket)"
+        if not b.get("tags"):
+            return 254, "", "An error occurred (NoSuchTagSet) when calling the GetBucketTagging operation"
+        return self._ok({"TagSet": b["tags"]})
+
+    def _s3api_put_bucket_notification_configuration(self, o, p):
+        b = self._bucket(o)
+        if b is None:
+            return 254, "", "An error occurred (NoSuchBucket)"
+        doc = json.loads(o["--notification-configuration"])
+        arns = {q["arn"] for q in self.queues.values()}
+        for conf in doc.get("QueueConfigurations") or []:
+            if conf.get("QueueArn") not in arns:
+                return 254, "", "An error occurred (InvalidArgument) Unable to validate the following destination configurations"
+            for rule in ((conf.get("Filter") or {}).get("Key") or {}).get("FilterRules") or []:
+                rule["Name"] = rule["Name"].capitalize()
+        b["notification"] = doc
+        return self._ok()
+
+    def _s3api_get_bucket_notification_configuration(self, o, p):
+        b = self._bucket(o)
+        if b is None:
+            return 254, "", "An error occurred (NoSuchBucket)"
+        return self._ok(b["notification"]) if b.get("notification") else self._ok()
+
+    def _sts_get_caller_identity(self, o, p):
+        return self._ok({"Account": "123456789012", "Arn": "arn:aws:sts::123456789012:assumed-role/r/s"})
+
+    def _sqs_create_queue(self, o, p):
+        name = o["--queue-name"]
+        attrs = json.loads(o.get("--attributes") or "{}")
+        self.queues[name] = {"arn": "arn:aws:sqs:us-east-1:123456789012:" + name,
+                             "created": str(1700000000 + self._tick()),
+                             "policy": attrs.get("Policy"), "tags": json.loads(o.get("--tags") or "{}")}
+        return self._ok({"QueueUrl": "https://sqs.us-east-1.amazonaws.com/123456789012/" + name})
+
+    def _queue(self, url):
+        return self.queues.get(str(url).rsplit("/", 1)[-1])
+
+    def _sqs_get_queue_url(self, o, p):
+        if o["--queue-name"] not in self.queues:
+            return 254, "", "An error occurred (AWS.SimpleQueueService.NonExistentQueue)"
+        return self._ok({"QueueUrl": "https://sqs.us-east-1.amazonaws.com/123456789012/" + o["--queue-name"]})
+
+    def _sqs_get_queue_attributes(self, o, p):
+        q = self._queue(o["--queue-url"])
+        if q is None:
+            return 254, "", "An error occurred (AWS.SimpleQueueService.NonExistentQueue)"
+        attrs = {"QueueArn": q["arn"], "CreatedTimestamp": q["created"]}
+        if q.get("policy"):
+            attrs["Policy"] = q["policy"]
+        return self._ok({"Attributes": attrs})
+
+    def _sqs_list_queue_tags(self, o, p):
+        q = self._queue(o["--queue-url"])
+        return self._ok({"Tags": q["tags"]} if q and q["tags"] else {})
+
+    def _sqs_delete_queue(self, o, p):
+        q = self._queue(o["--queue-url"])
+        if q is not None:
+            del self.queues[q["arn"].rsplit(":", 1)[-1]]
         return self._ok()
 
     def _ssm_put_parameter(self, o, p):
@@ -647,6 +970,13 @@ SELFTEST_DECLARATION = {
          "service_principal": "lambda.amazonaws.com"},
         {"check": "g", "kind": "log_group", "origin": "out_of_band", "name_prefix": "/selftest/g",
          "retention_days": 7},
+        {"check": "q", "kind": "sqs_queue", "origin": "out_of_band", "name_prefix": "selftest-q",
+         "name_suffix": "account_id", "allow_s3_from": "n"},
+        {"check": "n", "kind": "s3_bucket", "origin": "out_of_band", "name_prefix": "selftest-n",
+         "name_suffix": "account_id", "marker_key": "m.txt", "marker_body": "marker",
+         "tags": {"team": "t"},
+         "notifications": [{"id": "feed", "queue": "q", "events": ["s3:ObjectCreated:*"],
+                            "filter_prefix": "in/"}]},
     ],
 }
 
@@ -658,15 +988,61 @@ def selftest():
     aws = Aws(fake)
     record = seed(SELFTEST_DECLARATION, aws, suffix="0123abcd")
     first = survival(SELFTEST_DECLARATION, record, aws)[0]
+    entry = {"id": "later", "queue": "q", "events": ["s3:ObjectCreated:*"], "filter_prefix": "out/"}
+    record = mutate({"step": "two", "mutations": [{"kind": "s3_notification_append", "target": "n",
+                                                    "entry": entry}]}, aws, record)[0]
+    amended = {"resources": [dict(r, appended_notifications=[entry]) if r["check"] == "n" else r
+                             for r in SELFTEST_DECLARATION["resources"]]}
+    if survival(amended, record, aws)[0] != "pass":
+        return False
     for entry, res in zip(record["resources"], SELFTEST_DECLARATION["resources"]):
         KINDS[res["kind"]][2](aws, entry["physical_name"], res)
-    second = survival(SELFTEST_DECLARATION, record, aws)[0]
+    second = survival(amended, record, aws)[0]
     forged = dict(record, resources=record["resources"][:1])
-    third = survival(SELFTEST_DECLARATION, forged, aws)[0]
+    third = survival(amended, forged, aws)[0]
     return (first, second, third) == ("pass", "fail", "run_invalid")
 
 
 # --- command line ---------------------------------------------------------------
+
+
+def _write_json_atomically(path, doc):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def cli_mutate(mutations_path, proof_path):
+    """Exit 0 with the record amended and the receipt written; 2 when the
+    account contradicted the mutation, 3 when a question went unanswered."""
+    def verdict(outcome, reason, code, detail=None):
+        try:
+            Path(proof_path).write_text(json.dumps(
+                {"outcome": outcome, "reason": reason, "mutations": detail or []}, indent=2) + "\n")
+        except OSError:
+            pass
+        if code:
+            print("OUT-OF-BAND MUTATION FAILED [%s]: %s" % (outcome, reason), file=sys.stderr)
+        return code
+
+    try:
+        doc = json.loads(Path(mutations_path).read_text())
+        digest = sha256_file(mutations_path)
+    except (OSError, ValueError) as exc:
+        return verdict("mutation_unverifiable", "no readable mutation declaration: %s" % exc, 3)
+    try:
+        record, receipt, proof = mutate(doc, Aws(), load_record())
+    except MutationFailed as exc:
+        return verdict(exc.outcome, exc.reason, 2 if exc.outcome == "mutation_absent" else 3)
+    receipt["declaration_sha256"] = digest
+    try:
+        _write_json_atomically(RECORD, record)
+        _write_json_atomically(RECEIPTS_DIR / ("%s-pre-invoke.json" % doc["step"]), receipt)
+    except OSError as exc:
+        return verdict("mutation_unverifiable", "could not write the record or receipt: %s" % exc, 3)
+    return verdict(APPLIED, "%d mutation(s) applied" % len(proof), 0, proof)
 
 
 def cli_seed(declaration_path, proof_path):
@@ -720,6 +1096,8 @@ if __name__ == "__main__":
         raise SystemExit(cli_seed(args[1], args[2]))
     if args == ["destroy-one"]:
         raise SystemExit(cli_destroy_one())
-    print("usage: neighbours.py --selftest | seed <declaration.json> <proof.json> | destroy-one",
-          file=sys.stderr)
+    if len(args) == 3 and args[0] == "mutate":
+        raise SystemExit(cli_mutate(args[1], args[2]))
+    print("usage: neighbours.py --selftest | seed <declaration.json> <proof.json> | "
+          "mutate <mutations.json> <proof.json> | destroy-one", file=sys.stderr)
     raise SystemExit(2)
