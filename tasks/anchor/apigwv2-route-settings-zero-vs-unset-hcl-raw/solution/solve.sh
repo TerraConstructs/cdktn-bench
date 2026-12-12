@@ -13,8 +13,8 @@
 # `aws_lambda_function.filename` needs a local file to compute
 # source_code_hash/size, this oracle is plan-only (never applies), and
 # `terraform plan` succeeds offline against a placeholder with no zip
-# structure. This arm's provider mirror carries only hashicorp/aws, so
-# `data "archive_file"` is not available here.
+# structure. `data "archive_file"` (hashicorp/archive 2.8.1 is mirrored)
+# would plan too; the placeholder is the shorter path for a plan-only oracle.
 set -euo pipefail
 
 printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-it' > function.zip

@@ -37,14 +37,14 @@ registry modules, or a cross-arm score difference could be a toolchain differenc
 
 | path in the image | what it is |
 | --- | --- |
-| `/opt/terraform-plugin-mirror` | pre-warmed provider mirror, **eight** sources (`environment/mirror-src/main.tf`) |
+| `/opt/terraform-plugin-mirror` | pre-warmed provider mirror, **nine** sources (`environment/mirror-src/main.tf`) |
 | `/opt/terraform-modules` | the vendored `terraform-aws-modules` tree + `manifest.json`, COPYed from `environment/modules/` |
 | `/opt/vendor_modules.py` | byte copy of `scripts/vendor_modules.py`; the build runs `--verify` over the tree |
 | `/opt/tf-registry/responder.py` | the loopback registry; the sidecar's command |
 | `/etc/terraform.d/cli.tfrc` | `filesystem_mirror` + the forced `registry.terraform.io` host block |
 | `/opt/preflight/` | `preflight.sh` + four fixtures |
 
-**Eight providers, not one.** `terraform init` resolves a module's whole tree, so a
+**Nine providers, not one.** Eight are the vendored tree's: `terraform init` resolves a module's whole tree, so a
 provider declared only by a submodule the workspace never calls still has to be in
 the mirror — and with no `direct {}` fallback its absence is a hard init failure.
 `hashicorp/random` is reachable only that way (the `rds` decoy's `db_instance`
@@ -54,7 +54,7 @@ submodule, called unconditionally from its root) and is absent from
 bytes rather than restating the table, and checks every pin against every `>=` floor
 in the tree.
 
-The tree names a ninth, `kreuzwerker/docker`, and the mirror deliberately omits it:
+The tree also names `kreuzwerker/docker`, and the mirror deliberately omits it:
 its only declarer `lambda//modules/docker-build` builds container images and needs a
 Docker daemon the agent container has not got, and mirroring it measured **370s of a
 415s** `terraform providers mirror` step (the other eight together take ~45s) against
@@ -62,6 +62,12 @@ Harbor's 600s `build_timeout_sec` for a cold task build. A workspace naming that
 submodule fails `init` on the missing provider, which is the loud failure the absent
 `direct {}` block exists to produce. The exclusion is one named entry in the test, so
 a second one has to be argued rather than quietly added.
+
+The ninth mirrored provider is one no module declares: `hashicorp/archive` 2.8.1, the
+pin `arms/hcl-raw` and `arms/terraconstructs` mirror, so every Terraform-shaped arm
+can package Lambda code in-band and no arm image ships the `zip` CLI
+(`../../DECISIONS.md` Amendment 60). The test names it as the one addition beyond the
+tree, under the same rule as the one exclusion.
 
 **No module byte is fetched at build time.** `environment/modules/` is committed
 (`../../docs/hcl-modules-vendoring.md`), the Dockerfile COPYs it, and the build then

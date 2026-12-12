@@ -16,8 +16,7 @@
 # packaging path shells out to package.py through a `data "external"`, and
 # this oracle is plan-only, so the placeholder file the hcl_raw reference
 # already uses is handed to the module instead (that reference's header
-# comment records why a placeholder is enough and why `hashicorp/archive` is
-# not on this arm's path).
+# comment records why a placeholder is enough).
 #
 # Retention and teardown are the two inputs this scenario grades, and both
 # are stated rather than left to a default: `cloudwatch_logs_retention_in_days`

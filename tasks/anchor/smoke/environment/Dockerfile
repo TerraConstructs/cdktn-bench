@@ -56,10 +56,12 @@
 
 FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 # --- OS packages -------------------------------------------------------
-# Same baseline utility set as the upstream dataset's Dockerfile
-# (ca-certificates/curl/unzip/less/groff/zip; jq comes from the pinned
-# binary below, not apt), plus git (Claude Code
-# harness installs/uses it per-trial per aws-bench-guide.md §5).
+# The upstream dataset Dockerfile's baseline utility set
+# (ca-certificates/curl/unzip/less/groff; jq comes from the pinned binary
+# below, not apt) minus `zip`, plus git (Claude Code harness installs/uses it
+# per-trial per aws-bench-guide.md §5). No arm image ships the `zip` CLI, so
+# Lambda packaging rests on each toolchain's own archiver (the CDK CLI zips
+# assets in-process; the Terraform-shaped arms mirror hashicorp/archive).
 #
 # python3 (stdlib only, no pip package ever installed): added fix-round-3
 # (benchmark-integrity review finding G2, 2026-08-07) -- this arm's
@@ -75,7 +77,7 @@ FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec
 # "Agent-container baseline contract", which previously (deliberately)
 # excluded python3 from the shared baseline.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl unzip less groff zip git python3 \
+    ca-certificates curl unzip less groff git python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # --- ASSET_MIRROR: base URL of a local mirror of the pinned build-time

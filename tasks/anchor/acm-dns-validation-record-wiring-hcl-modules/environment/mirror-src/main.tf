@@ -5,7 +5,8 @@
 // Every provider the mirrored registry modules declare, because `terraform
 // init` resolves a module's whole tree, including submodules a configuration
 // never calls. Each version satisfies every `>=` floor in the module tree (the
-// floors are recorded next to each entry).
+// floors are recorded next to each entry). `archive` is the one entry no
+// module declares.
 terraform {
   required_providers {
     // every module
@@ -47,6 +48,11 @@ terraform {
     cloudinit = {
       source  = "hashicorp/cloudinit"
       version = "2.4.1"
+    }
+    // no module declares it
+    archive = {
+      source  = "hashicorp/archive"
+      version = "2.8.1"
     }
 
     // Not mirrored: `kreuzwerker/docker`, declared only by

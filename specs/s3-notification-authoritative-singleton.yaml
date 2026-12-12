@@ -181,40 +181,12 @@
 # accident of the narrow two-literal list and is corrected in place, not
 # preserved).
 #
-# [major] The hcl_raw arm's offline mirror (`arms/hcl-raw/environment/
-# mirror-src/main.tf`, NOT owned by this spec) has no `hashicorp/archive`
-# provider and that arm's `terraformrc` has no `direct {}` fallback, so an
-# hcl_raw solution reaching for the provider's own idiomatic `data
-# "archive_file"` Lambda-packaging shape fails `terraform init` for a
-# reason wholly unrelated to this scenario's own trap. Blueprint §0.3 item
-# 1 named this a BATCH-WIDE decision (five Lambda-bearing Batch-A
-# blueprints share it: §5 apigwv2, §7 lambda-function-url, §9 THIS
-# scenario, §10 s3-notification-custom-resource-tax, §11
-# lambda-log-group-ownership) requiring recommendation (b) --
-# `hashicorp/archive 2.8.0` added to the hcl-raw mirror, matching
-# terraconstructs' own pin -- landed ONCE, batch-wide, with (a) (seed a
-# placeholder package) as the documented per-scenario fallback otherwise.
-# NOT FIXED HERE (out of this scenario's ownership per the task's own
-# safety rules -- the mirror is shared, touching it from one scenario's
-# authoring pass would race every other in-flight scenario). Recorded
-# explicitly instead, as the operator escalation this is: this scenario
-# currently runs neither named option cleanly -- `solution/solve.sh`
-# (hcl_raw) sidesteps the gap by hand-writing a placeholder `function.zip`
-# directly via `filename = ...` (closer to option (a) in EFFECT), but no
-# `seeded_files` entry exists to hand the agent that same placeholder (so
-# it is NOT option (a) as specified -- an agent is not told this trick and
-# gets no seeded package), while option (b) (`data "archive_file"`, the
-# packaging shape an agent would idiomatically reach for) is UNREACHABLE
-# until the mirror delta lands. Until that batch-wide fix lands, this
-# scenario's hcl_raw tokens-to-green is NOT directly arm-comparable to
-# terraconstructs' (which already mirrors `hashicorp/archive 2.8.0` and
-# therefore has no equivalent init-failure detour) -- part of any hcl_raw
-# trial's token spend may go to discovering and recovering from an
-# unrelated init failure rather than this scenario's own authoritative-
-# singleton trap. No `seeded_files` entry was added and the mirror was left
-# untouched by this pass; this paragraph IS the "record that choice in
-# that spec's own comments" instruction from blueprint §0.3 item 1,
-# escalated rather than silently worked around.
+# [major] Lambda packaging on hcl_raw. `solution/solve.sh` (hcl_raw) writes a
+# placeholder `function.zip` and points `filename` at it, which a plan-only
+# oracle accepts; no `seeded_files` entry hands the agent a package. Every
+# Terraform-shaped arm mirrors `hashicorp/archive` 2.8.1, so the idiomatic
+# `data "archive_file"` shape also inits offline, and no arm image ships the
+# `zip` CLI (DECISIONS.md Amendment 60, the frozen toolchain pins).
 
 # --- VERIFIER-REJECTION FIX PASS (2026-08-21, round 3) --------------------
 # [major] The round-2 fix to `object-created-notification-targets-a-lambda`
@@ -396,23 +368,7 @@
 # fixtures re-verified unchanged (see this pass's own proof log for the
 # full run).
 #
-# [major] Re-reviewed, NOT independently re-fixed here (ownership,
-# unchanged from round 2's own finding): the hcl_raw arm's shared offline
-# mirror (`arms/hcl-raw/environment/mirror-src/main.tf`, NOT a file this
-# spec owns) still has no `hashicorp/archive` provider, so the idiomatic
-# `data "archive_file"` Lambda-packaging shape is still unreachable on
-# that arm while terraconstructs' own image already mirrors
-# `hashicorp/archive 2.8.0`. Re-confirmed by re-reading both mirror
-# manifests this pass (no delta since round 2's own verification); this
-# scenario's own repair task's SAFETY rules ("Touch ONLY your scenario's
-# files"; "NEVER touch ... other scenarios") place `arms/**` outside a
-# single scenario's authoring pass by construction -- fixing it here would
-# mean one scenario's fixer silently editing shared arm infrastructure
-# every OTHER in-flight scenario also depends on, exactly the race this
-# repair task's own safety rules exist to prevent. This remains the
-# documented batch-level escalation from round 2 (blueprint §0.3 item 1):
-# operator-level, not scenario-level. No file under `arms/` was touched by
-# this pass.
+# The hcl_raw packaging note in the round-2 section above applies unchanged.
 
 # --- VERIFIER-REJECTION FIX PASS (2026-08-22, round 6) --------------------
 # [major] An adversarial verifier PROVEN, by execution, that round 5's own

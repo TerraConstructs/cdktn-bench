@@ -27,11 +27,12 @@ file: a **multi-step** task has no root `instruction.md` at all — one per step
 | --- | --- | --- |
 | `terraform` CLI | **1.17.3** | direct download from `releases.hashicorp.com`, sha256-verified against hardcoded checksums (linux\_amd64 and linux\_arm64) from the published `terraform_1.17.3_SHA256SUMS`, not fetched-and-trusted at build time |
 | `hashicorp/aws` provider | **6.74.0** | mirrored into the image via `terraform providers mirror`, which itself verifies HashiCorp's registry signature at build time (`Package authenticated: signed by HashiCorp` in the build log) — the same version `arms/terraconstructs` and `arms/hcl-modules` mirror, so the Terraform-shaped arms resolve one provider schema (`../../DECISIONS.md` Amendment 60) |
+| `hashicorp/archive` provider | **2.8.1** | mirrored the same way; the version `@cdktn/provider-archive` 15.0.0 synthesizes and `arms/terraconstructs` mirrors, also mirrored by `arms/hcl-modules`. Every Terraform-shaped arm can package Lambda code in-band, and no arm image ships the `zip` CLI (`../../DECISIONS.md` Amendment 60) |
 | `uv` | **0.13.13** | pinned tarball from `github.com/astral-sh/uv`, sha256-verified against the checksum astral-sh publishes beside the asset; installs the MCP server below at build time |
 | AWS Docs MCP | **1.2.8** | `awslabs.aws-documentation-mcp-server` from PyPI via `uv tool install` into `/opt/uv-tools`, console script on PATH. Tuned equipping only, no grading path — `../../equipping/MANIFEST.json` |
 | base image | `debian:bookworm-slim` | **digest-pinned** (`@sha256:abd67ffcfa541b485a3dff59865ab629aa048a6c613e639d36e7456b0b229241`), not just tag-pinned — see `../../DECISIONS.md` "Pinning standard". Also carries the common agent-container baseline: `bash`, `git`, `curl`, `jq`, `unzip`, `ca-certificates`, AWS CLI v2 (see `../../DECISIONS.md` "Agent-container baseline contract") |
 
-Both pins are the toolchain freeze of `../../DECISIONS.md` Amendment 60: the
+The terraform and provider pins are the toolchain freeze of `../../DECISIONS.md` Amendment 60: the
 `hashicorp/aws` version is the one `@cdktn/provider-aws` 26.1.0 synthesizes, which
 also satisfies every vendored `terraform-aws-modules` floor the `hcl-modules` arm
 inherits from this mirror (tightest: `ecs` 7.8.0, `>= 6.71`). Re-run `preflight.sh` before merging a

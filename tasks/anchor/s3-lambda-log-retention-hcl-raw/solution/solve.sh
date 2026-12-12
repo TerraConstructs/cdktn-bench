@@ -12,10 +12,9 @@
 # v1's oracle is plan-only (never apply) so the file's actual byte content
 # is never graded -- verified directly: `terraform plan` succeeds fully
 # offline (--network none) against a plain placeholder file with no real
-# zip structure at all. This arm's image has no `zip` binary (only
-# `unzip`), so a real agent trial would need to reach the same conclusion
-# (a real handler zip is not actually required for this v1, plan-only
-# oracle) -- flagged as an open concern in this scenario's delivery notes.
+# zip structure at all. No arm image ships the `zip` CLI; a real package on
+# this arm comes from the mirrored `hashicorp/archive` 2.8.1 provider's
+# `data "archive_file"` or from python3's zipfile module.
 set -euo pipefail
 
 printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-it' > function.zip

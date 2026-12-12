@@ -10141,6 +10141,8 @@ later bump is a new amendment. No battery has run, so no row straddles the bump.
 | `hashicorp/aws` | terraconstructs | 6.52.0 | **6.74.0** |
 | `hashicorp/aws` | hcl-raw, hcl-modules | 6.66.0 | **6.74.0** |
 | `hashicorp/archive` (mirror) | terraconstructs | 2.8.0 | 2.8.1 |
+| `hashicorp/archive` (mirror) | hcl-raw, hcl-modules | absent | **2.8.1** |
+| `zip` (apt) | awscdk | bookworm's | **removed** |
 | `hashicorp/tls` (mirror) | hcl-modules | 4.4.1 | 4.4.2 |
 | opa | all four | 1.19.0 | 1.23.1 |
 | jq | all four | 1.7.1 | 1.8.2 |
@@ -10166,6 +10168,22 @@ provider schema: a cross-arm score difference can no longer be a provider-versio
 difference. `generator/tests/test_vendored_modules.py` checks the floors against the
 hcl-raw Dockerfile pin.
 
+**Lambda packaging parity: the archive provider on both HCL arms, no `zip` CLI on any
+arm** (owner ruling, 2026-12-12). `hcl-raw` and `hcl-modules` mirror `hashicorp/archive`
+at the pin terraconstructs mirrors. That pin is fixed by `@cdktn/provider-archive`
+15.0.0, whose published package records `providerVersion: '2.8.1'`, so the three
+Terraform-shaped arms resolve one archive schema as they resolve one `hashicorp/aws`.
+No vendored module declares the provider; `test_hcl_modules_image.py` names it as the
+mirror's one addition beyond the module tree and checks the pin is equal on all three
+mirrors. The awscdk image drops the `zip` apt package, the only arm that had it. Nothing
+in that arm's toolchain shells out to it: the CDK CLI 2.1149.0 zips assets in-process
+(`writeZipFile` over `yazl`), and no `zip` invocation appears in aws-cdk-lib 2.278.0,
+the arm's preflight, the generated verifier, any reference `solve.sh` or any gate that
+runs in the image. `unzip` stays on every arm. A Lambda-bearing scenario's packaging
+therefore costs each arm only what its own toolchain makes it cost; prompts still say
+nothing about packaging. Reference solutions that point at a pre-seeded S3 object or a
+placeholder file stay valid: a plan-only oracle never reads the package bytes.
+
 **Behaviour changes the bump brings into the agent container.**
 
 - cdktn-cli 0.25 sends usage telemetry unless `CHECKPOINT_DISABLE` is set (the image
@@ -10188,6 +10206,10 @@ hcl-raw Dockerfile pin.
   offline. The terraconstructs image reports node 22.23.5, typescript 6.0.3, cdktn
   0.25.2, terraform 1.17.3 and terraconstructs 0.2.24, and inits offline against a
   mirror holding only `hashicorp/aws` 6.74.0 and `hashicorp/archive` 2.8.1.
+- The archive pin and the `zip` removal on the HCL and awscdk images postdate that
+  build. They need `make build-arms` again, which moves the equipping hash of every
+  hcl-raw, hcl-modules and awscdk task, and `make preflight` re-run on the rebuilt
+  images; the evidence above was taken on images without them.
 - The `make ci` per-spec gates (gen-sync, check-paths, seed-parity, tier1-coverage,
   falsifiability, grading-proof) pass on every spec and every enabled arm under
   terraform 1.17.3, opa 1.23.1 and jq 1.8.2, once the three changes above are in.
@@ -10222,7 +10244,8 @@ CLI on their own; they are not arm images and move with the shard scenarios.
 
 **What promotes this.** One live trial per arm (awscdk, hcl_raw, terraconstructs,
 hcl_modules) on the rebuilt images, each emitting its row with the image's toolchain
-versions as pinned above.
+versions as pinned above. Images built before the archive pin and the `zip` removal do
+not count: promotion evidence is taken on images rebuilt with both.
 
 ## Amendment 61 — prompts state the need without naming the catch, agent-readable files carry no study vocabulary, and four oracles stop denying working shapes — DRAFT
 

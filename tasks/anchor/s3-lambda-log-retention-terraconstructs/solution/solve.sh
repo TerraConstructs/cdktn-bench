@@ -12,7 +12,7 @@
 # `compute.Code.fromInline` needed the `hashicorp/archive` Terraform
 # provider, which this arm's offline provider mirror did not carry. That
 # gap is now closed (arms/terraconstructs/environment/mirror-src/main.tf
-# now mirrors `hashicorp/archive` 2.8.0 -- see that fix's own commentary),
+# now mirrors `hashicorp/archive` 2.8.1 -- see that fix's own commentary),
 # so this scenario now uses the SAME L2 surface its own
 # arms.terraconstructs.reason in specs/s3-lambda-log-retention.yaml cites:
 # `storage.Bucket` + `storage.Bucket.addEventNotification(EventType.

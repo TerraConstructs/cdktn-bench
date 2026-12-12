@@ -153,7 +153,8 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
 - **Toolchain pins (Amendment 60, DRAFT):** terraform 1.17.3 and
   `hashicorp/aws` 6.74.0 on all three Terraform-shaped arms (the version
   `@cdktn/provider-aws` 26.1.0 synthesizes, so no per-arm provider split),
-  aws-cdk 2.1149.0 / aws-cdk-lib 2.278.0, terraconstructs 0.2.24 on cdktn
+  `hashicorp/archive` 2.8.1 mirrored on the same three (no arm image ships
+  the `zip` CLI), aws-cdk 2.1149.0 / aws-cdk-lib 2.278.0, terraconstructs 0.2.24 on cdktn
   0.25.2, node 22.23.5, opa 1.23.1, jq 1.8.2. The arm Dockerfiles are the
   source of truth; a bump is a new amendment and `make build-arms`.
 - Mutating scenarios run the agent as **`QALocalInvocationApplicationAdmin`**

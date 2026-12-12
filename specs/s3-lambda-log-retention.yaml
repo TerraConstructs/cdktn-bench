@@ -66,7 +66,7 @@ arms:
       `fn.addPermission()` mechanism this arm's SUPPORTED verdict actually
       depends on was never exercised, so this catch measured "raw L1
       TypeScript vs raw HCL" here, not the predicted L2-vs-HCL
-      discrimination. `hashicorp/archive` 2.8.0 is now mirrored
+      discrimination. `hashicorp/archive` 2.8.1 is now mirrored
       (arms/terraconstructs/environment/mirror-src/main.tf), and the
       reference solution now uses the full L2 path this reason cites:
       `storage.Bucket` + `compute.LambdaFunction` +

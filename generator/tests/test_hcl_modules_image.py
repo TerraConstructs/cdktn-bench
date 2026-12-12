@@ -78,6 +78,12 @@ MIRRORED = _declared_providers(ARM / "mirror-src")
 # exactly one so that a SECOND judgment call has to be argued here rather than
 # quietly added to mirror-src/main.tf.
 NOT_MIRRORED = {"kreuzwerker/docker"}
+# The one provider the mirror carries and no module declares. Lambda packaging
+# parity: every Terraform-shaped arm mirrors `hashicorp/archive` at one pin and
+# no arm image ships the `zip` CLI (DECISIONS.md Amendment 60).
+# An exception list of exactly one, under the same rule as NOT_MIRRORED.
+NOT_FROM_TREE = {"hashicorp/archive"}
+TCONS = REPO_ROOT / "arms" / "terraconstructs" / "environment"
 
 
 # ---------------------------------------------------------------------------
@@ -94,7 +100,7 @@ def test_the_mirror_declares_every_provider_the_vendored_tree_names() -> None:
     and `random` is missing from the spec matrix §4b table, which is why this
     test recomputes the set instead of restating it. NOT_MIRRORED is the one
     documented exception."""
-    expected = set(VENDORED) - NOT_MIRRORED
+    expected = (set(VENDORED) - NOT_MIRRORED) | NOT_FROM_TREE
     assert set(MIRRORED) == expected, sorted(expected ^ set(MIRRORED))
 
 
@@ -102,13 +108,31 @@ def test_the_mirror_declares_nothing_the_tree_does_not_name() -> None:
     """A provider nobody needs is 30-200 MB of image and one more thing to
     re-pin. Covered by the equality above; stated separately so a failure says
     which direction broke."""
-    assert not set(MIRRORED) - set(VENDORED)
+    assert set(MIRRORED) - set(VENDORED) == NOT_FROM_TREE
 
 
 def test_the_excluded_provider_is_still_one_the_tree_declares() -> None:
     """A stale exception is an exception that stops meaning anything: if a
     refresh drops docker-build, the omission has to be re-argued or deleted."""
     assert NOT_MIRRORED <= set(VENDORED)
+
+
+def test_the_added_provider_is_still_one_the_tree_does_not_declare() -> None:
+    """If a module refresh starts declaring `hashicorp/archive`, its floors must
+    be checked like every other tree provider's, so the exception goes."""
+    assert not NOT_FROM_TREE & set(VENDORED)
+
+
+@pytest.mark.parametrize("source", sorted(NOT_FROM_TREE))
+def test_the_added_provider_is_one_pin_on_every_terraform_shaped_arm(source: str) -> None:
+    """Packaging parity holds only while the three mirrors resolve one version;
+    terraconstructs' is fixed by what `@cdktn/provider-archive` synthesizes."""
+    pins = {
+        arm: _declared_providers(env / "mirror-src").get(source)
+        for arm, env in (("hcl-modules", ARM), ("hcl-raw", RAW), ("terraconstructs", TCONS))
+    }
+    assert all(p is not None and len(p) == 1 for p in pins.values()), pins
+    assert len({p[0] for p in pins.values()}) == 1, pins
 
 
 @pytest.mark.parametrize("source", sorted(set(VENDORED) - NOT_MIRRORED))

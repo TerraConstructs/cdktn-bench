@@ -17,7 +17,8 @@
 #                            sidecar and agent are one image, two commands)
 #   terraformrc host block   makes a registry module source resolve to that
 #                            sidecar with no discovery request and no DNS
-#   eight mirrored providers the union the vendored tree declares, not just aws
+#   nine mirrored providers  the eight the vendored tree declares (not just
+#                            aws), plus hashicorp/archive as on hcl-raw
 #
 # Base image is digest-pinned (not just tag-pinned) so a rebuild months from
 # now can't silently swap the OS layer under an already-measured toolchain —
@@ -245,7 +246,10 @@ RUN set -eu; \
 # --- took 370s of a 415s step against Harbor's 600s build_timeout_sec);
 # --- generator/tests/test_hcl_modules_image.py recomputes that set. `aws` is
 # --- pinned to the same version as arms/hcl-raw so the Terraform-shaped arms
-# --- resolve identical provider schemas (Amendments 48 and 60).
+# --- resolve identical provider schemas (Amendments 48 and 60). One entry no
+# --- module declares: `hashicorp/archive`, pinned as on hcl-raw and
+# --- terraconstructs, so every Terraform-shaped arm can package Lambda code
+# --- in-band and none ships the `zip` CLI.
 WORKDIR /opt/mirror-src
 COPY mirror-src/main.tf ./main.tf
 RUN terraform providers mirror /opt/terraform-plugin-mirror \

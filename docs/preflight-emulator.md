@@ -266,8 +266,8 @@ reference's live rollout (reset the ACL, then switch ownership) is why every
 
 **A solve.sh may use only what the arm image ships.** The offline
 falsifiability gate runs these scripts on the host; the pre-flight runs them in
-the arm image, where a host-only tool (`zip`: the hcl images install `unzip`
-only) fails the reference at step 1. The apigw-redeploy hcl scripts build their
+the arm image, where a host-only tool (`zip`: no arm image ships it, only
+`unzip`) fails the reference at step 1. The apigw-redeploy hcl scripts build their
 Lambda archives with `python3 -m zipfile`. On those two arms
 `triggers-incomplete-hash` is a live-only catch: it passes the static tiers at
 step 2, Terraform keeps the step-1 deployment because the hash is unchanged,

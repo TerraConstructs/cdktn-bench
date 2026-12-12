@@ -11,12 +11,9 @@
 # source_code_hash/size, but this scenario's oracle is plan-only (never
 # apply), and `terraform plan` succeeds fully offline against a plain
 # placeholder file with no real zip structure at all (verified directly).
-# This arm's own mirror does not carry `hashicorp/archive` (unlike
-# terraconstructs' -- see specs/lambda-log-group-ownership-and-
-# retention.yaml's header comment for why this spec does not add it, a
-# shared, non-scenario-owned bootstrap file this task must not touch), so a
-# plain placeholder file -- not `data "archive_file"` -- is this arm's own
-# path, matching the established precedent above.
+# The image mirrors `hashicorp/archive` 2.8.1, so `data "archive_file"`
+# would plan too; the placeholder is the shorter path for a plan-only
+# oracle, matching the precedent above.
 #
 # aws_cloudwatch_log_group.name is built by interpolating
 # aws_lambda_function.event_processor.function_name -- verified directly at

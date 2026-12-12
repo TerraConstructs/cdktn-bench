@@ -717,7 +717,8 @@ Authoring order: §1 → §6 → §2 → §9 → §10 → §4 → §8 → §11 �
 Harness deltas this batch needs: offline STS for hcl-raw (§4), a literal AMI id
 (§3), `verifier.teardown` (§12). Provider-mirror delta: add
 `hashicorp/archive` — which lets every Lambda-bearing scenario seed **nothing**,
-keeping the packaging differential measurable.
+keeping the packaging differential measurable. Landed in `DECISIONS.md`
+Amendment 60: 2.8.1 on all three Terraform-shaped arms, no `zip` CLI on any.
 
 ### Batch B — brownfield (4 remaining) — **UNBLOCKED 2026-08-26**
 

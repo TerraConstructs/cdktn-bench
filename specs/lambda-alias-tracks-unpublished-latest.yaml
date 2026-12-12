@@ -106,38 +106,29 @@
 # ---------------------------------------------------------------------------
 # WHY THE hcl_raw SEED SHIPS ITS LAMBDA PACKAGE AS BASE64 IN S3
 # ---------------------------------------------------------------------------
-# This is the one place the seeds visibly diverge, and it is an ARM fact,
-# not an authoring choice:
+# This is the one place the seeds visibly diverge, and it is a packaging
+# difference between the toolchains, not part of the trap:
 #   * awscdk         `lambda.Code.fromInline` puts the source in the template's
 #                    `Code.ZipFile`. No archive, no file.
 #   * terraconstructs `compute.Code.fromInline` builds a real zip through
-#                    `@cdktn/provider-archive` — `hashicorp/archive` 2.8.0 IS in
-#                    that arm's offline mirror (arms/terraconstructs/environment/
-#                    mirror-src/main.tf).
-#   * hcl_raw        has NEITHER. Its mirror carries only `hashicorp/aws`
-#                    (arms/hcl-raw/environment/mirror-src/main.tf) and its
-#                    terraformrc has no `direct {}` fallback, so `archive_file`
-#                    cannot resolve even with network; and the image installs
-#                    `unzip` but no `zip` (arms/hcl-raw/environment/Dockerfile),
-#                    so nothing in the container can build one either.
-# The seed therefore does what a real Terraform-only team does when it cannot
-# build in-band: it stores the package in S3 and points the function at it. The
-# bytes are a deterministic 234-byte deflate zip containing one `index.js`,
+#                    `@cdktn/provider-archive` 15.0.0, which synthesizes
+#                    `hashicorp/archive` 2.8.1, the version that arm mirrors.
+#   * hcl_raw        stores the package in S3 and points the function at it, so
+#                    the seed needs no build step at all. The image mirrors the
+#                    same `hashicorp/archive` 2.8.1 (a `data "archive_file"`
+#                    shape would init offline too); no arm image ships the
+#                    `zip` CLI.
+# The bytes are a deterministic 234-byte deflate zip containing one `index.js`,
 # embedded via `aws_s3_object.content_base64` so the seed needs no local file
 # and plans green offline with no state (proved by `make seed-parity`).
 #
 # This is NOT the trap and is not part of it. The change request never touches
 # the package: it changes an ENVIRONMENT VARIABLE, which every arm expresses the
-# same way, so no arm pays a packaging tax the others do not. That choice is
+# same way, so no arm pays a packaging cost the others do not. That choice is
 # deliberate — docs/adding-scenarios.md §3a ("never coach around toolchain
 # differences") forbids coaching the difference away in the PROMPT, and the
-# honest alternative is to keep the measured change off the axis where the arms
-# are unequal for reasons this scenario is not about.
-#
-# A cheaper future option, deliberately NOT taken here: add `hashicorp/archive`
-# to arms/hcl-raw's mirror the way it was added to terraconstructs'. That is an
-# ARM IMAGE change — new image digest, new equipping hash for every hcl_raw task
-# in the repo — and it does not belong inside a scenario-authoring change.
+# honest alternative is to keep the measured change off the axis where the
+# toolchains package code differently.
 
 id: lambda-alias-tracks-unpublished-latest
 # HOST-SIDE ONLY (SCHEMA.md §0.1). This names the pitfall in both halves
@@ -202,7 +193,7 @@ arms:
       same graded artifact shape (a constant `function_version` in
       `.planned_values`), which is why this arm shares hcl_raw's tier-0 grading
       rather than awscdk's live-only grading. `compute.Code.fromInline` resolves
-      offline on this arm because `hashicorp/archive` 2.8.0 is mirrored
+      offline on this arm because `hashicorp/archive` 2.8.1 is mirrored
       (arms/terraconstructs/environment/mirror-src/main.tf).
   hcl_modules:
     enabled: true

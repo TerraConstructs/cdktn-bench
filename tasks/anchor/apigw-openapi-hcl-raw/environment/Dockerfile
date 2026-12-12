@@ -1,7 +1,7 @@
 # cdktn-bench / hcl-raw arm — hand-written Terraform HCL, no modules.
 #
-# Ships: a pinned terraform CLI + a pre-warmed hashicorp/aws provider
-# filesystem mirror baked into the image, so `terraform init` and
+# Ships: a pinned terraform CLI + a pre-warmed hashicorp/aws + hashicorp/archive
+# provider filesystem mirror baked into the image, so `terraform init` and
 # `terraform validate` need zero network access at trial time. See
 # environment/terraformrc and README.md for how the offline guarantee works.
 #
@@ -52,7 +52,7 @@ ARG AWS_PROVIDER_VERSION=6.74.0
 ARG TARGETARCH
 
 LABEL org.opencontainers.image.title="cdktn-bench hcl-raw" \
-      org.opencontainers.image.description="Hand-written Terraform HCL arm: terraform CLI + offline hashicorp/aws provider mirror" \
+      org.opencontainers.image.description="Hand-written Terraform HCL arm: terraform CLI + offline hashicorp/aws and hashicorp/archive provider mirror" \
       cdktn-bench.arm="hcl-raw" \
       cdktn-bench.terraform.version="${TERRAFORM_VERSION}" \
       cdktn-bench.aws-provider.version="${AWS_PROVIDER_VERSION}"
@@ -245,8 +245,11 @@ RUN set -eu; \
       "awslabs.aws-documentation-mcp-server==${AWS_DOCUMENTATION_MCP_VERSION}"; \
     command -v awslabs.aws-documentation-mcp-server
 
-# --- pre-warm the hashicorp/aws provider filesystem mirror. This step needs
-# --- network (image build time only); nothing after this layer does.
+# --- pre-warm the provider filesystem mirror. This step needs network (image
+# --- build time only); nothing after this layer does. hashicorp/archive is
+# --- pinned to the version arms/terraconstructs mirrors, so every
+# --- Terraform-shaped arm can package Lambda code in-band and none ships the
+# --- `zip` CLI (Amendment 60, the frozen toolchain pins).
 WORKDIR /opt/mirror-src
 COPY mirror-src/main.tf ./main.tf
 RUN terraform providers mirror /opt/terraform-plugin-mirror \

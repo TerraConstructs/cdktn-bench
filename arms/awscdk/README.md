@@ -68,8 +68,10 @@ could foreshadow (`specs/SCHEMA.md` §0.1, `DECISIONS.md` Amendments 27 §5.1 /
 - **`CDK_DISABLE_VERSION_CHECK=true`** and `NPM_CONFIG_UPDATE_NOTIFIER=false` /
   `NPM_CONFIG_FUND=false` / `NPM_CONFIG_AUDIT=false` are set so nothing in the
   toolchain tries an update-check network call at synth/build time.
-- Utility packages (`ca-certificates curl unzip less groff jq zip git`) match the
-  upstream dataset Dockerfile's baseline set.
+- Utility packages (`ca-certificates curl unzip less groff jq git`) are the
+  upstream dataset Dockerfile's baseline set minus `zip`: no arm image ships the
+  `zip` CLI (`../../DECISIONS.md` Amendment 60). The CDK CLI zips assets
+  in-process, so nothing in this toolchain needs it.
 
 ### Pinned versions
 
