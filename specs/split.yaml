@@ -24,11 +24,11 @@
 algorithm_version: 1
 seed: 'cdktn-bench-split-v1'
 train_fraction: 0.6
-generated_at: '2026-12-12'
+generated_at: '2026-12-16'
 counts:
-  total: 21
+  total: 22
   train: 13
-  holdout: 8
+  holdout: 9
 assignments:
   acm-dns-validation-record-wiring:
     group: train
@@ -41,19 +41,19 @@ assignments:
   apigw-redeploy:
     group: holdout
     score: 'e1c40a27324d48a8'
-    rank: 18
+    rank: 19
   apigwv2-route-settings-zero-vs-unset:
     group: holdout
     score: 'c67fedad64d018ce'
-    rank: 17
+    rank: 18
   asg-launch-template-tag-propagation:
     group: holdout
     score: 'ff3d9ab763f6438b'
-    rank: 20
+    rank: 21
   caller-identity-arn-as-principal:
     group: holdout
     score: 'af4bb5d430c2936c'
-    rank: 14
+    rank: 15
   ddb-gsi-attribute-definitions:
     group: train
     score: '5ad4d2b56e44a07e'
@@ -67,9 +67,9 @@ assignments:
     score: '1afb4343b90f4a49'
     rank: 5
   iam-managed-policy-exclusive-vs-attachment:
-    group: train
+    group: holdout
     score: 'a0201dbb718f2e79'
-    rank: 12
+    rank: 13
   lambda-alias-tracks-unpublished-latest:
     group: train
     score: '5a02f6ef380e5f40'
@@ -77,7 +77,7 @@ assignments:
   lambda-log-group-ownership-and-retention:
     group: holdout
     score: 'c203ffbb9c4d2168'
-    rank: 16
+    rank: 17
   named-resource-replacement:
     group: train
     score: '05ab499efa4bcfcc'
@@ -85,7 +85,7 @@ assignments:
   s3-acl-vs-object-ownership-log-delivery:
     group: holdout
     score: 'fbd578b7e3875fb9'
-    rank: 19
+    rank: 20
   s3-bucket-hardening-decomposition:
     group: train
     score: '0553983a5f8f7fc7'
@@ -97,15 +97,19 @@ assignments:
   s3-notification-authoritative-singleton:
     group: holdout
     score: 'a27cf854dd4368f6'
-    rank: 13
+    rank: 14
   s3-notification-custom-resource-tax:
     group: train
     score: '97676d193aad422a'
+    rank: 12
+  s3-notification-on-unowned-bucket:
+    group: train
+    score: '69adcdf75c014972'
     rank: 11
   sfn-jsonata:
     group: holdout
     score: 'b5c518e8a2acdfdc'
-    rank: 15
+    rank: 16
   sg-inline-vs-standalone-rules:
     group: train
     score: '3d9430cb45e41595'

@@ -981,6 +981,17 @@ it.
 
 ## 5. `s3-notification-on-unowned-bucket`
 
+**Specced** as `specs/s3-notification-on-unowned-bucket.yaml` (DECISIONS.md,
+the amendment titled by this scenario). Where the spec departs from this
+blueprint: the oracle is behavioural only (delivery to the function and to
+the media queue), so §5.4's structural asserts and Rego rules are dropped
+except "a Lambda function is declared", each being false for a working shape
+on some arm; `workspace_id` is `media-thumbnails`; the catches are
+`media-feed-dropped-on-first-deploy`, `stale-copy-of-media-feeds` and
+`second-prefix-not-wired`, and §5.5's `owned-bucket-created`,
+`managed-true-override` and `permission-missing` are not fixtures, since none
+is a naive first solution and the live check would catch each anyway.
+
 | field | value |
 |---|---|
 | `id` | `s3-notification-on-unowned-bucket` |

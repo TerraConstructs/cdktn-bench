@@ -339,6 +339,22 @@
         "path": "tasks/anchor/s3-notification-custom-resource-tax-terraconstructs"
       },
       {
+        "name": "s3-notification-on-unowned-bucket-awscdk",
+        "path": "tasks/anchor-3/s3-notification-on-unowned-bucket-awscdk"
+      },
+      {
+        "name": "s3-notification-on-unowned-bucket-hcl-modules",
+        "path": "tasks/anchor-2/s3-notification-on-unowned-bucket-hcl-modules"
+      },
+      {
+        "name": "s3-notification-on-unowned-bucket-hcl-raw",
+        "path": "tasks/anchor-4/s3-notification-on-unowned-bucket-hcl-raw"
+      },
+      {
+        "name": "s3-notification-on-unowned-bucket-terraconstructs",
+        "path": "tasks/anchor-1/s3-notification-on-unowned-bucket-terraconstructs"
+      },
+      {
         "name": "sfn-jsonata-awscdk",
         "path": "tasks/anchor/sfn-jsonata-awscdk"
       },

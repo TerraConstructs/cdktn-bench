@@ -18,6 +18,7 @@ from CloudOpsBench.
 | `singleton-child-resource-clobber` | no | `harbrook-reports-archive-replica`, role `reports-archive-replication`, `/reports-archive/logs-retention-days` |
 | `s3-acl-vs-object-ownership-log-delivery` | no | `harbrook-application-storage-access-logs-archive`, `/application-storage/access-logs/target-prefix` |
 | `ecr-repo-destroy-force-delete` | no | role `platform-pipeline-deployer`, `platform-pipeline-artifacts`, `/aws/codebuild/platform-pipeline` |
+| `s3-notification-on-unowned-bucket` | no (multi-step) | queue `harbrook-media-ingest`, bucket `harbrook-media-uploads` with its `media-ingest` entry; step 02 appends `media-exports` |
 
 Each name is a `name_prefix`; the trial appends `-<8 hex>`, or `-<account id>`
 for a resource declaring `name_suffix: account_id` (required on a queue and on a

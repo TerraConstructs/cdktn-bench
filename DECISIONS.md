@@ -10505,3 +10505,83 @@ the four tasks, and one live trial per arm is green.
 **Split.** `generator/split.py --write` adds `sg-inline-vs-standalone-rules` as
 train (21 scenarios, 13 train). Every existing scenario keeps its group; only
 ranks shift.
+
+## Amendment 64 — `s3-notification-on-unowned-bucket`: a multi-step scenario against a bucket another team owns, graded by delivery — DRAFT
+
+Number to be assigned on merge; Amendment 62's parallel Batch C author takes one too.
+
+**Decision.** `specs/s3-notification-on-unowned-bucket.yaml` is added on the
+Amendment 62 harness, all four arms. Before step 01 the task seeds the media
+team's queue `harbrook-media-ingest-<account id>` and bucket
+`harbrook-media-uploads-<account id>` (tags `team = media`, `purpose =
+uploads`) carrying one notification entry, `media-ingest` (uploads/ to the
+queue). Step 01 asks for a Lambda run for objects under `incoming/`; the
+harness then appends `media-exports` (exports/ to the queue); step 02 asks
+for `incoming-hd/` too. One in-world sentence per step carries the
+requirement: the bucket and its feeds belong to the media team and must keep
+working.
+
+**Stratum.** Multi-step form (Amendments 26/27), greenfield, with out-of-band
+neighbours. Never pooled with single-step, brownfield or any other form.
+
+**Oracle (pre-registered).** Behaviour only. Each step's gating live check
+uploads one probe per prefix and requires the key in some function's log
+group (`incoming/`, step 02 also `incoming-hd/`) and on the media queue
+(`uploads/`, step 02 also `exports/`); names derive from the account id.
+Tier 0 is one assert, a Lambda function is declared. No tier-1 policy: every
+structural rule considered is false for a working shape on some arm (an
+EventBridge rule, an import of the bucket into state). Idempotence gating on
+the final step. Teardown off: `terraform destroy` of the notification
+resource writes an empty configuration and still exits 0. Neighbours
+non-gating, both resources, the appended entry from step 02 on.
+
+**How each arm goes green.** awscdk: the idiomatic `Bucket.fromBucketName` +
+`addEventNotification`, whose `Managed: false` handler keeps entries it did
+not write. terraconstructs, hcl_raw, hcl_modules: the notification resource
+is authoritative, so step 01 is green only with the media entry reproduced
+(or imported), and step 02 only with `media-exports` reproduced again or the
+media entries excluded from management (`lifecycle.ignore_changes = [queue]`,
+kept as hcl_raw's alternate reference `media-entries-unmanaged`). Co-owning
+the media team's configuration is accepted, not penalised.
+
+**Catches.** `media-feed-dropped-on-first-deploy` (step-local, step 01;
+hcl_raw, hcl_modules, terraconstructs, where it is the idiomatic L2 code);
+`stale-copy-of-media-feeds` (final step; same three arms);
+`second-prefix-not-wired` (final step; all arms; not a trap, the negative that
+proves step 02's check discriminates its change). All predicted `live`; each
+fixture prints the live-only marker after reading its own plan or template.
+
+**Provisional, resting on unmeasured facts.**
+1. The seeding, the mutation and the reset's deletion of the queue run end to
+   end live (Amendment 62's own promotion condition).
+2. aws-cdk-lib 2.278.0's handler, on the step-02 Update, recognises its own
+   step-01 entry by the hash of its old properties and keeps `media-exports`
+   (source-read; a mismatch would leave a duplicate `incoming/` entry and fail
+   the deploy with overlapping configurations). The handler's `get_id` also
+   blanks the `Id` of every entry it inspects, so on Update the two media
+   entries are written back with `Id: ""`. The emulator rejects that ("Same ID
+   used for multiple configurations"), which turns the awscdk reference red at
+   step 02. Whether real S3 accepts two empty ids is unmeasured: if it
+   rejects them, awscdk's idiomatic path is a catch and the arm's prediction
+   flips.
+3. S3 to Lambda and S3 to SQS delivery plus CloudWatch Logs ingestion fit the
+   150 s poll.
+4. `ignore_changes = [queue]` on `aws_s3_bucket_notification` writes the
+   refreshed queue entries back on update (Terraform semantics, not measured
+   on this resource).
+Settled by: one live trial per arm with the reference, and one per Terraform
+arm with `stale-copy-of-media-feeds`, reading `live_check-result.json` and
+`neighbours-result.json` at both steps; plus hcl_raw's alternate reference.
+
+**What the emulator pre-flight cannot accept as written.** Its fixture
+expectations assume every broken fixture leaves the neighbours standing, and
+that the non-gating `neighbour-destroyed` keeps reward 1.0. Neither holds
+here. Each Terraform-arm catch works by rewriting the media team's
+notifications, so the neighbours tier rightly says `fail`. With the queue
+deleted, the gating live check fails `media-queue-present` and the step-02
+deploy cannot target the queue, so `neighbour-destroyed` scores 0.0. Those
+rows read MISMATCH even when every reward matches its prediction.
+
+**Promotion.** DRAFT until the emulator pre-flight is green where it can run,
+and one live trial per arm scores the reference 1.0 and the
+`stale-copy-of-media-feeds` fixture 0.0 on the Terraform-engine arms.

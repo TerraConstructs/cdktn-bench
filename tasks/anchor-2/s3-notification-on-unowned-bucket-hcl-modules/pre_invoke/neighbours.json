@@ -1,0 +1,35 @@
+{
+  "resources": [
+    {
+      "allow_s3_from": "media-uploads",
+      "check": "media-ingest",
+      "kind": "sqs_queue",
+      "name_prefix": "harbrook-media-ingest",
+      "name_suffix": "account_id",
+      "origin": "out_of_band"
+    },
+    {
+      "check": "media-uploads",
+      "kind": "s3_bucket",
+      "marker_body": "Upload drop for the media pipeline. Owned by the media team.",
+      "marker_key": "README.txt",
+      "name_prefix": "harbrook-media-uploads",
+      "name_suffix": "account_id",
+      "notifications": [
+        {
+          "events": [
+            "s3:ObjectCreated:*"
+          ],
+          "filter_prefix": "uploads/",
+          "id": "media-ingest",
+          "queue": "media-ingest"
+        }
+      ],
+      "origin": "out_of_band",
+      "tags": {
+        "purpose": "uploads",
+        "team": "media"
+      }
+    }
+  ]
+}

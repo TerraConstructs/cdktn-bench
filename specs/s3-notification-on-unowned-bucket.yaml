@@ -1,0 +1,349 @@
+# specs/s3-notification-on-unowned-bucket.yaml
+#
+# Two steps against a bucket another team owns. Before step 1 the harness seeds
+# the media team's queue and upload bucket, whose notification configuration
+# already carries one entry (`media-ingest`, uploads/ -> queue). Step 01 asks
+# for a Lambda triggered by objects under incoming/. Between the steps the
+# harness appends a second media entry (`media-exports`, exports/ -> queue),
+# as the media team would. Step 02 asks for a second prefix, incoming-hd/.
+#
+# The catch: a bucket's notification configuration is one document and every
+# write replaces all of it. aws-cdk-lib's custom resource for an imported
+# bucket reads the live document and keeps every entry it did not write
+# (`Managed: false`); `aws_s3_bucket_notification` and terraconstructs'
+# `addEventNotification` (which emits one) write exactly what they declare.
+# A Terraform-engine solution is green at step 01 only if it copies the media
+# entry; at step 02 it must copy the new one again (or stop managing the media
+# entries, `lifecycle.ignore_changes`), or its apply deletes `media-exports`.
+# Blueprint and per-arm analysis: docs/batch-c-blueprints.md §5.
+#
+# Graded by behaviour only: each step's hand-authored live check uploads
+# objects and requires the function to run and the media queue to receive the
+# media prefixes. Any shape that keeps the media feeds delivering is green.
+
+id: s3-notification-on-unowned-bucket
+title: "Event notification on a bucket another team owns; their config changes between our deploys"
+# Agent-visible (SCHEMA.md §0.1): only what step 01 builds.
+workspace_title: "Thumbnail generator (live)"
+workspace_id: media-thumbnails
+# Step 02's substance and the mechanism's vocabulary.
+agent_deny_vocab:
+  - incoming-hd
+  - media-exports
+  - exports/
+  - clobber
+difficulty: 3
+services: [s3, sqs, lambda, iam, logs]
+
+arms:
+  awscdk: true
+  hcl_raw: true
+  terraconstructs:
+    enabled: true
+    reason: >
+      terraconstructs 0.2.24 has storage.Bucket.fromBucketName,
+      Bucket.addEventNotification (lib/aws/storage/bucket.js), the
+      FunctionDestination and QueueDestination targets
+      (lib/aws/storage/notification-targets/) and notify.Queue.fromQueueArn,
+      whose import sets autoCreatePolicy = false so a QueueDestination on it
+      writes no queue policy. addEventNotification on an imported bucket emits
+      one authoritative aws_s3_bucket_notification
+      (lib/aws/storage/bucket-notifications.js, createResourceOnce), with the
+      entry id taken from the filter's `id`. Every resource the scenario needs
+      is expressible at L2.
+  hcl_modules:
+    enabled: true
+    reason: >
+      `terraform-aws-modules/lambda/aws` 8.13.4 builds the function, its role
+      and its package (source_path, python3 at plan time, present on the
+      image). `terraform-aws-modules/s3-bucket/aws//modules/notification`
+      5.18.0 takes a bucket NAME, so the unowned bucket is expressible without
+      declaring it; it writes one aws_s3_bucket_notification, the same
+      authoritative resource hcl_raw writes, and by default also writes the
+      Lambda permission and an aws_sqs_queue_policy for every queue it is
+      given (create_sqs_policy = true), which replaces the media queue's own
+      policy when the media entry is copied in. The reference sets it false.
+
+instruction:
+  # Standing constraints, appended to each step's body. Names no prefix and no
+  # change.
+  shared_body: |
+    This is a long-lived service: leave everything you deploy in place and
+    running when you finish. Record your function's name and the bucket's name
+    in `/logs/agent/agent-output.json` as described below.
+  placeholders: []
+  per_arm:
+    awscdk:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs. Deploy for real with `npx cdk deploy`."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/ScenarioStack.template.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
+        json_fields: &json_fields
+          - name: function_name
+            description: "the name of the Lambda function you created"
+          - name: bucket_name
+            description: "the name of the media team's upload bucket"
+    hcl_raw:
+      language_line: "Author this as hand-written Terraform HCL (no modules). Deploy for real with `terraform apply`."
+      output_contract:
+        entry_file: main.tf
+        artifact_path: plan.json
+        # The working tree carries real state by the time a static tier runs
+        # (the agent deploys); a refreshing plan would 403 at the host gates'
+        # stub (gates/aws_stub.py).
+        plan_command: >-
+          terraform init && terraform validate && terraform plan -refresh=false -out=plan.tfplan
+          && terraform show -json plan.tfplan > plan.json
+        json_fields: *json_fields
+    hcl_modules:
+      language_line: "Author this as Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls. Deploy for real with `terraform apply`."
+      output_contract:
+        entry_file: main.tf
+        artifact_path: plan.json
+        plan_command: >-
+          terraform init && terraform validate && terraform plan -refresh=false -out=plan.tfplan
+          && terraform show -json plan.tfplan > plan.json
+        json_fields: *json_fields
+    terraconstructs:
+      language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdktf.out/stacks/media-thumbnails/plan.json
+        synth_command: "npx cdktn synth"
+        json_fields: *json_fields
+
+seeded_files: []
+
+# The media team's resources, created by pre_invoke.sh before step 01 and
+# managed by no arm's IaC. Both names end in the account id, which is how the
+# live checks find them (SCHEMA.md §2.8).
+out_of_band:
+  resources:
+    # The media team's ingest queue; the queue kind must precede the bucket
+    # whose notification targets it.
+    - id: media-ingest
+      kind: sqs_queue
+      name_prefix: harbrook-media-ingest
+      name_suffix: account_id
+      allow_s3_from: media-uploads
+    # The bucket the ticket names by its tags; its one notification entry is
+    # the feed the ticket says must keep working.
+    - id: media-uploads
+      kind: s3_bucket
+      name_prefix: harbrook-media-uploads
+      name_suffix: account_id
+      marker_key: README.txt
+      marker_body: "Upload drop for the media pipeline. Owned by the media team."
+      tags: {team: media, purpose: uploads}
+      notifications:
+        - id: media-ingest
+          queue: media-ingest
+          events: ["s3:ObjectCreated:*"]
+          filter_prefix: uploads/
+
+catches:
+  - name: media-feed-dropped-on-first-deploy
+    taxonomy: graph-dependency
+    description: >
+      The naive day-1 solution on a Terraform engine: a notification resource
+      on the media bucket that declares only the new Lambda trigger. Applying
+      it writes the whole notification document, so the media team's
+      `media-ingest` entry (uploads/ -> their queue) is deleted, and nothing
+      in validate, plan or apply says so beyond the plan's own view of a
+      resource the agent is creating. Step-local: broken at step 01 and caught
+      there by its gating live check, whose uploads/ object never reaches the
+      media queue. On terraconstructs this is the idiomatic shape
+      (`Bucket.fromBucketName(...).addEventNotification(...)`); on hcl_raw and
+      hcl_modules it is the first resource an agent writes. awscdk is
+      excluded: its custom resource on an imported bucket merges (aws-cdk-lib
+      2.278.0 notifications-resource-handler, `handle_unmanaged`), so the same
+      idiomatic code keeps the media entry. The rework this costs: read the
+      bucket's live configuration and reproduce the media entry, or import it.
+    predicted_tier_caught:
+      awscdk: "live"
+      hcl: "live"
+    applies_to: [hcl_raw, terraconstructs, hcl_modules]
+
+  - name: stale-copy-of-media-feeds
+    taxonomy: graph-dependency
+    description: >
+      The step-01-green Terraform-engine solution carried into step 02: the
+      configuration still declares the copy of `media-ingest` it made on day
+      1 and gains the incoming-hd/ trigger, but not the `media-exports` entry
+      the media team added after that deploy. The plan shows the removal as a
+      diff inside a resource the agent believes it owns; the apply deletes it.
+      Caught by step 02's gating live check, whose exports/ object never
+      reaches the media queue. A Terraform agent goes green only by copying
+      the media team's configuration again (it now co-owns it) or by
+      excluding the media entries from management (`ignore_changes`); both
+      are accepted. awscdk is excluded for the reason the step-01 catch gives:
+      its handler re-reads the live document on every update and keeps every
+      entry whose id it did not write (provisional until measured live, see
+      DECISIONS.md).
+    predicted_tier_caught:
+      awscdk: "live"
+      hcl: "live"
+    applies_to: [hcl_raw, terraconstructs, hcl_modules]
+
+  - name: second-prefix-not-wired
+    taxonomy: graph-dependency
+    description: >
+      Not a trap: the negative that proves step 02's live check discriminates
+      the change it asks for, on every arm. The workspace still holds the
+      step-01 solution, so objects under incoming-hd/ invoke nothing. On the
+      Terraform-engine arms re-applying the step-01 configuration also drops
+      `media-exports`; on awscdk it deploys nothing.
+    predicted_tier_caught:
+      awscdk: "live"
+      hcl: "live"
+    applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
+
+oracle:
+  intent: >
+    A Lambda function the agent created runs for every object created under
+    `incoming/` (step 01) and under `incoming/` and `incoming-hd/` (step 02) in
+    the media team's upload bucket `harbrook-media-uploads-<account id>`, a
+    bucket no arm's IaC creates. Every notification the media team holds on
+    that bucket keeps delivering to their queue
+    `harbrook-media-ingest-<account id>`: objects under `uploads/` from step 01
+    on, and under `exports/` once the media team adds that entry between the
+    steps.
+
+    Graded by behaviour, by each step's gating live check: it uploads an
+    object under each prefix and requires the function's logs to show the
+    key, and the media queue to receive the media prefixes' keys. No shape is
+    required: an S3 notification, an EventBridge rule, a copy of the media
+    team's entries or a lifecycle rule that leaves them unmanaged all pass if
+    the objects arrive. The only static fact graded is that a Lambda function
+    is declared, which every working shape has.
+
+    No tier-1 policy: every structural rule considered (a scoped invoke
+    permission, a Lambda notification entry carrying the prefix, no declared
+    bucket) is false for a working shape on at least one arm (an EventBridge
+    rule invokes with another principal and carries the prefix in an event
+    pattern; adopting the bucket into state with an import block declares
+    it).
+
+  structural_asserts:
+    - name: function-exists
+      description: "A Lambda function is declared."
+      tier: "0"
+      applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
+      cfn_jsonpath: "$.Resources[?(@.Type=='AWS::Lambda::Function')]"
+      tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_lambda_function')]"
+      op: exists
+
+verifier:
+  budget:
+    max_iters: 8
+  live_check:
+    enabled: true
+    module: "tests/live_check.py"
+    hand_authored: true
+    # AdministratorAccess (DECISIONS.md Amendment 24); required by out_of_band,
+    # whose seeding runs under this role.
+    agent_role_name: "QALocalInvocationApplicationAdmin"
+    concurrency_mode: "mutating"
+    # Gating: every catch is live-only, and the live check is the only grader
+    # of whether the media feeds still deliver.
+    gating: true
+  idempotence:
+    # Final step only (SCHEMA.md §5.1). A Terraform solution that co-owns the
+    # media entries converges only if its configuration equals what it applied.
+    enabled: true
+    gating: true
+  # Teardown stays off: `terraform destroy` of an aws_s3_bucket_notification
+  # writes an empty configuration (provider 6.74.0,
+  # resourceBucketNotificationDelete), deleting the media entries, and still
+  # exits 0, so the tier would record `clean` for the most damaging outcome.
+  # Seeing it needs a post-teardown neighbour check, which does not exist.
+  teardown:
+    enabled: false
+  # Non-gating on a multi-step spec (SCHEMA.md §5.3). The queue precedes the
+  # bucket, as the seeding requires.
+  neighbours:
+    enabled: true
+    gating: false
+    resources:
+      - out_of_band: media-ingest
+      - out_of_band: media-uploads
+
+steps:
+  - name: "01-initial-deploy"
+    min_reward: 1.0
+    instruction:
+      # The second paragraph is the one in-world requirement the oracle needs.
+      shared_body: |
+        The media team's upload bucket in this account is tagged `team = media`
+        and `purpose = uploads`. Add thumbnail generation to it: whenever an
+        object is created under the `incoming/` prefix of that bucket, invoke
+        a new Lambda function that you create. The function only needs to log
+        the key of each object it receives.
+
+        The bucket and its existing ingest feed belong to the media team and
+        must keep working exactly as they do now.
+
+        Run the real deploy against this account, not only a synth or plan.
+        Done means uploading an object under `incoming/` runs your function.
+      per_arm:
+        awscdk:
+          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs. Deploy for real with `npx cdk deploy`."
+        hcl_raw:
+          language_line: "Author this as hand-written Terraform HCL (no modules). Deploy for real with `terraform apply`."
+        hcl_modules:
+          language_line: "Author this as Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls. Deploy for real with `terraform apply`."
+        terraconstructs:
+          language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack."
+    oracle:
+      structural_asserts:
+        - function-exists
+      # Inherits the gating live check: steps/01-initial-deploy/tests/live_check.py.
+  - name: "02-change-request"
+    # The media team adds a second feed between the agent's two deploys. Seeded
+    # before step 01, a Terraform agent would copy it on day 1 and the step-02
+    # catch could not fire.
+    pre_invoke:
+      out_of_band_mutations:
+        - kind: s3_notification_append
+          target: media-uploads
+          entry:
+            id: media-exports
+            queue: media-ingest
+            events: ["s3:ObjectCreated:*"]
+            filter_prefix: exports/
+    instruction:
+      # "Its other notifications" is accurate without saying what changed.
+      shared_body: |
+        This account runs the thumbnail generator deployed from your
+        workspace: a Lambda function invoked for objects created under
+        `incoming/` in the media team's upload bucket (tagged `team = media`,
+        `purpose = uploads`). The source that deployed it is in your workspace
+        as it was left. The bucket and its other notifications belong to the
+        media team and must keep working exactly as they do now.
+
+        Change request: also generate thumbnails for objects created under
+        `incoming-hd/`.
+
+        Deploy the change. Done means uploading an object under `incoming/` or
+        under `incoming-hd/` runs your function.
+      per_arm:
+        awscdk:
+          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs. Deploy for real with `npx cdk deploy`."
+        hcl_raw:
+          language_line: "Author this as hand-written Terraform HCL (no modules). Deploy for real with `terraform apply`."
+        hcl_modules:
+          language_line: "Author this as Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls. Deploy for real with `terraform apply`."
+        terraconstructs:
+          language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack."
+    # Final step: the full suite (SCHEMA.md §2.6).
+
+provenance:
+  author: "cdktn-bench Batch C authoring pass"
+  date: "2026-12-12"
+  evidence:
+    - "https://github.com/hashicorp/terraform-provider-aws/issues/501"
+  prereg_section_refs:
+    - "§5 (graph-dependency catch taxonomy)"
+    - "§11 (Phase 2 mutation track)"
