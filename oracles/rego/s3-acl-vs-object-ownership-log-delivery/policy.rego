@@ -71,7 +71,12 @@
 #           `.configuration` node. Readable, via the hop below -- the same
 #           one-hop-indirection pattern
 #           `oracles/rego/s3-notification-authoritative-singleton/policy.rego`
-#           documents for a bucket policy.
+#           documents for a bucket policy. On terraconstructs the policy
+#           argument itself is then the string
+#           `"${data.aws_iam_policy_document.X.json}"`, which is a reference
+#           and never the document.
+#         * Any shape, when every input is known at plan time -> the resolved
+#           document is in `planned_values`, and that is read first.
 #
 # What (b) deliberately does NOT do is evaluate the grant: no action check, no
 # resource-ARN coverage check, no condition-key evaluation, no Deny handling.
@@ -239,40 +244,84 @@ deny contains msg if {
 
 policy_expression(bp) := object.get(object.get(bp.resource, "expressions", {}), "policy", {})
 
+# The resolved document, present whenever every input to it is known at plan
+# time (a re-plan against deployed state). Unknown values are absent from
+# planned_values, so a fresh plan falls through to the configuration readers.
+planned_policy(bp) := v if {
+	some p in planned_resources
+	p.address == bp.address
+	v := object.get(p, ["values", "policy"], null)
+	is_string(v)
+	v != ""
+}
+
 # The document as a literal string, which is what Terraform's JSON syntax
-# (cdktn's cdk.tf.json) produces.
+# (cdktn's cdk.tf.json) produces. JSON syntax also spells a pure reference as a
+# string -- `"${data.aws_iam_policy_document.X.json}"`, with the same reference
+# under `references` -- so a string counts as a document only if its statement
+# structure survives with every `${...}` interpolation removed. Reading the
+# interpolation itself as the document denied a correct solution on the
+# terraconstructs arm.
 policy_constant(bp) := v if {
 	v := object.get(policy_expression(bp), "constant_value", null)
 	is_string(v)
+	contains(regex.replace(v, `\$\{[^}]*\}`, ""), "Statement")
 }
 
 # One hop: `policy = data.aws_iam_policy_document.X.json`. The referenced data
 # source's own configuration node keeps its statement literals.
 referenced_policy_documents(bp) := [d |
 	some ref in object.get(policy_expression(bp), "references", [])
-	startswith(ref, "data.aws_iam_policy_document.")
 	some d in bp.scope.resources
 	d.type == "aws_iam_policy_document"
-	startswith(ref, sprintf("data.aws_iam_policy_document.%s", [object.get(d, "name", "")]))
+	target := sprintf("data.aws_iam_policy_document.%s", [object.get(d, "name", "")])
+	names_data_source(ref, target)
 ]
+
+names_data_source(ref, target) if ref == target
+
+names_data_source(ref, target) if startswith(ref, concat("", [target, "."]))
 
 # Every string anywhere inside a node -- shape-agnostic on purpose, because the
 # exact nesting of `statement[].principals[].identifiers[].constant_value`
 # differs between provider versions and between the L2s that emit it, and this
 # rule's job is "does the document mention this principal", not "is it nested
-# where I expect".
+# where I expect". The principal must stand as a whole value -- an exact
+# string, or a quoted JSON string inside a document -- because
+# terraconstructs' `ServicePrincipal` can render it with a region suffix
+# (`logging.s3.amazonaws.com.us-east-1.amazonaws.com`), which S3 rejects.
+mentions_logging_principal(node) if {
+	walk(node, [_, value])
+	value == logging_service_principal
+}
+
 mentions_logging_principal(node) if {
 	walk(node, [_, value])
 	is_string(value)
-	contains(value, logging_service_principal)
+	contains(value, sprintf("%q", [logging_service_principal]))
 }
 
 readable_document(bp) := doc if {
+	doc := planned_policy(bp)
+} else := doc if {
 	doc := policy_constant(bp)
 } else := doc if {
 	docs := referenced_policy_documents(bp)
 	count(docs) > 0
+	not principal_behind_reference(docs)
 	doc := docs
+}
+
+# A principal identifier that is itself a reference is not readable one hop
+# out: terraconstructs' `ServicePrincipal` resolves through
+# `data.aws_service_principal`, so a correct grant's identifier is the string
+# `"${data.aws_service_principal.X.name}"`. Silent here; live_check grades it.
+principal_behind_reference(docs) if {
+	some d in docs
+	walk(d, [path, node])
+	path[count(path) - 1] == "identifiers"
+	is_object(node)
+	count(object.get(node, "references", [])) > 0
 }
 
 # (b) If it is readable, it must name the logging service principal. A module

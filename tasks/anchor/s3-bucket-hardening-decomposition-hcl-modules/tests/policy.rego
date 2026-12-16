@@ -102,10 +102,13 @@
 #      reference with the block addresses its definition mentions, once per
 #      mention -- what Terraform would have recorded had the value been
 #      written inline. Every rule reads references through it, so a DRY
-#      hoist grades exactly like the inline spelling. A local whose
-#      definition cannot be read (no merged source -- terraconstructs,
-#      hcl_modules -- or an ambiguous/undefined symbol) stays `local.x` and
-#      gets the accurate "references only local value(s)" deny.
+#      hoist grades exactly like the inline spelling. hcl_modules merges its
+#      root `*.tf` and terraconstructs its synthesized `cdk.tf.json`
+#      (`oracle.hcl_merge_arms`), so a root `local` -- a cdktn
+#      `TerraformLocal` on terraconstructs -- reads the same way there. A
+#      local whose definition cannot be read (an ambiguous/undefined symbol,
+#      or one declared inside an installed module) stays `local.x` and gets
+#      the accurate "references only local value(s)" deny.
 #  (b) IN-CONFIG KMS ALIAS: `kms_master_key_id = aws_kms_alias.x.arn`
 #      where `aws_kms_alias.x.target_key_id` references an `aws_kms_key`
 #      this configuration creates is exactly "a key created in this same
@@ -253,14 +256,23 @@ module_call_sites contains site if {
 # Every reference a call's ARGUMENTS make, qualified to the CALLER's scope --
 # the only place a module resource's inputs are visible, since a module body
 # names them `var.<x>` and the plan carries no link back.
+#
+# A root-level argument may route its value through a root `local`
+# (hcl_modules merges the root `*.tf`, `oracle.hcl_merge_arms`), read through
+# its definition exactly as a root resource's own arguments are.
 call_argument_refs(prefix) := {ref |
 	some site in module_call_sites
 	site.prefix == prefix
 	some _, expr in object.get(site.call, "expressions", {})
 	is_object(expr)
-	some raw in object.get(expr, "references", [])
+	raws := object.get(expr, "references", [])
+	some raw in call_refs_in_scope(site.parent, raws)
 	ref := qualify(site.parent, raw)
 }
+
+call_refs_in_scope(parent, raws) := expand_refs(raws) if parent == ""
+
+call_refs_in_scope(parent, raws) := raws if parent != ""
 
 # `module.<call>.<output>` -> what that output's own expression references,
 # qualified into the called module's scope. One hop, no further: an output
@@ -291,7 +303,14 @@ planned_resources := input.planned_values.root_module.resources
 
 # --- `local.` references, read through the merged .tf source --------------
 
-config_block_addrs := {r.address | some r in configured_resources}
+# The addresses a `local`'s definition can name: every configured block, and
+# every root `module.<call>.<output>` (`resolution_of` follows the output).
+config_block_addrs := {r.address | some r in configured_resources} | {addr |
+	some site in module_call_sites
+	site.parent == ""
+	some name, _ in object.get(object.get(site.call, "module", {}), "outputs", {})
+	addr := concat(".", [site.prefix, name])
+}
 
 # Terraform lists every prefix of a traversal beside it (`local.arns.bucket`
 # comes with `local.arns`); the prefix is not a second mention.

@@ -1205,11 +1205,21 @@ class Oracle(BaseModel):
     # permission's `source_arn`, a topic policy's `arn`) cannot otherwise tell a
     # DRY hoist from a laundered wrong-resource ARN.
     #
-    # SCOPE: hcl_raw only. awscdk resolves TS variables at synth and names its
-    # referent in an `Fn::GetAtt`; cdktn does the same and emits no `locals`
-    # block, so neither arm has anything to resolve. Setting this with hcl_raw
+    # SCOPE: hcl_raw, plus `hcl_merge_arms` below. awscdk resolves TS variables
+    # at synth and names its referent in an `Fn::GetAtt`; cdktn does the same
+    # unless the agent writes a `TerraformLocal`. Setting this with hcl_raw
     # disabled is a spec bug, not a no-op, and is rejected below.
     hcl_traversal: bool = False
+    # Which arms MERGE their configuration source under `_hcl` when
+    # `hcl_traversal` is true (SCHEMA.md §4.6). hcl_raw always does.
+    # hcl_modules merges the agent's ROOT-module `*.tf` (a root `local` routed
+    # into a module call); terraconstructs merges the synthesized
+    # `cdk.tf.json` beside its plan (a cdktn `TerraformLocal`), with no
+    # hcl2json. Opt-in per spec: a policy that reads `_hcl` for anything but
+    # `local.` dereferencing may fail closed on a merge it did not expect.
+    hcl_merge_arms: list[Literal["hcl_raw", "hcl_modules", "terraconstructs"]] = Field(
+        default_factory=lambda: ["hcl_raw"]
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -2404,6 +2414,22 @@ class Spec(BaseModel):
                 "generated tests/static_tiers.sh (specs/SCHEMA.md §4.6), so "
                 "this flag would do nothing at all on this spec"
             )
+        if "hcl_raw" not in self.oracle.hcl_merge_arms:
+            raise ValueError(
+                "oracle.hcl_merge_arms must include hcl_raw: that arm always "
+                "merges when oracle.hcl_traversal is true (specs/SCHEMA.md §4.6)"
+            )
+        if self.oracle.hcl_merge_arms != ["hcl_raw"]:
+            if not self.oracle.hcl_traversal:
+                raise ValueError(
+                    "oracle.hcl_merge_arms is set but oracle.hcl_traversal is "
+                    "false, so no arm merges anything"
+                )
+            disabled = [a for a in self.oracle.hcl_merge_arms if a not in self.arms.enabled_arms()]
+            if disabled:
+                raise ValueError(
+                    f"oracle.hcl_merge_arms names disabled arm(s) {disabled}"
+                )
         return self
 
     @model_validator(mode="after")

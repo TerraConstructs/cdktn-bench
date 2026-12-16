@@ -32,17 +32,16 @@ import rego.v1
 role_arn_re := `^arn:aws:iam::[0-9]{12}:role/`
 
 # A reference qualified with a call path names the same source as the bare one,
-# so every pattern below tolerates a leading module path -- and NOTHING else.
-# `(^|\.)` would have done it too and was wrong: it also matches
-# `data.aws_iam_role.existing.arn`, a role this plan does NOT declare, which is
-# exactly the wrong answer `names_a_role` exists to refuse.
+# so every pattern below tolerates a leading module path -- and nothing else.
 call_path := `^(module\.[^.\[]+\.)*`
 
-# The two ways a principal can name a role the plan ties to itself: a role
-# this configuration declares, and the issuer role of the deploying session.
-role_source_res := concat("", [call_path, `aws_iam_role\.`])
-
+# The two ways a principal names the role this configuration is deployed with,
+# both a LOOKUP: the issuer role of the deploying session, and
+# `data "aws_iam_role"` (that role found by name). A role the configuration
+# declares itself is not the deploying role and is refused.
 role_source_session := concat("", [call_path, `data\.aws_iam_session_context\..+\.issuer_arn$`])
+
+role_source_lookup := concat("", [call_path, `data\.aws_iam_role\.`])
 
 # `.arn` specifically. The bare `data.aws_caller_identity.<name>` address
 # accompanies every attribute reference including the innocuous
@@ -216,9 +215,9 @@ principal_refs(bp) := refs if {
 
 # Principal strings that are actually resolved at plan time, from ALLOW
 # statements only -- a Deny statement naming a broad principal is a
-# restriction, not an over-grant. A principal built from a role this
-# configuration creates resolves to `null` here and is deliberately absent
-# from this set: unknown is not a violation.
+# restriction, not an over-grant. A principal still unknown at plan time is
+# `null` here and deliberately absent from this set: unknown is not a
+# violation.
 resolved_principals(bp) := {id |
 	some addr in policy_document_addrs(bp)
 	some stmt in object.get(planned_of(addr), ["values", "statement"], [])
@@ -246,12 +245,12 @@ _as_list(v) := [] if {
 
 names_a_role(bp) if {
 	some ref in principal_refs(bp)
-	regex.match(role_source_res, ref)
+	regex.match(role_source_session, ref)
 }
 
 names_a_role(bp) if {
 	some ref in principal_refs(bp)
-	regex.match(role_source_session, ref)
+	regex.match(role_source_lookup, ref)
 }
 
 # THE POSITIVE REQUIREMENT, STATED FAIL-CLOSED. A resolved string that
@@ -262,7 +261,7 @@ deny contains msg if {
 	some bp in bucket_policies
 	not names_a_role(bp)
 	msg := sprintf(
-		"%s: the bucket policy's principal names no IAM role this plan contains -- it references neither an aws_iam_role declared here nor the issuer_arn of an aws_iam_session_context, so nothing ties the grant to the pipeline identity (references: %v)",
+		"%s: the bucket policy's principal is not the role this configuration is deployed with -- it references neither the issuer_arn of an aws_iam_session_context nor a data.aws_iam_role lookup, and a role this configuration declares itself is not the deploying role (references: %v)",
 		[bp.address, sort(principal_refs(bp))],
 	)
 }
@@ -326,7 +325,7 @@ not_verifiable contains msg if {
 	count(policy_document_addrs(bp)) == 0
 	object.get(bp, ["values", "policy"], null) == null
 	msg := sprintf(
-		"%s: the principal names a role this plan contains, but 'and nothing broader' could not be checked -- the policy is not built from a data \"aws_iam_policy_document\" and its rendered `policy` string is plan-time-unknown, so no statement's resolved principals are visible in plan JSON",
+		"%s: the principal names the deploying role, but 'and nothing broader' could not be checked -- the policy is not built from a data \"aws_iam_policy_document\" and its rendered `policy` string is plan-time-unknown, so no statement's resolved principals are visible in plan JSON",
 		[bp.address],
 	)
 }

@@ -149,21 +149,20 @@ instruction:
 #    or one hop into a policy-document data source it is built from.
 #    terraconstructs' L2 always emits the data-source shape. The two are not
 #    equally OBSERVABLE; item 4 states where that bites.
-# 2. "the IAM role this configuration is deployed with" is satisfied on the
-#    TF arms by the session-context issuer and, on every arm, by a pipeline
-#    role the configuration declares. awscdk cannot resolve the deploying
-#    identity at synth time — CloudFormation has no equivalent data source —
-#    so the role-it-declares shape is that arm's whole answer, and the arms
-#    are measured on different-but-equivalent work. A third shape the design
-#    source lists — a literal role ARN built from
-#    `data.aws_caller_identity.current.account_id` — is REJECTED, on the
-#    role NAME: the account digits are learnable, but the name is invented,
-#    so the grant hangs off a typed string exactly like the
-#    `principal-hardcoded-to-a-foreign-arn` catch. The two stay
-#    distinguishable in the artifact — the deny message prints the reference
-#    set, which carries `…current.account_id` for one and only bucket
-#    references for the other — and are graded alike because they fail the
-#    same requirement, not because the oracle cannot tell them apart.
+# 2. "the IAM role this configuration is deployed with" is the definition of
+#    done (owner ruling, DECISIONS.md Amendment 61): the principal is the
+#    deploying role, found by a LOOKUP -- the session-context issuer on the TF
+#    arms, or the role looked up by name (`data "aws_iam_role"`; awscdk
+#    `Role.fromRoleName`, which renders an `Fn::Join` on `AWS::AccountId`).
+#    A pipeline role the configuration declares itself is NOT the deploying
+#    role and fails (`broken/principal-is-a-role-this-configuration-declares`
+#    on every arm). awscdk cannot resolve the deploying identity at synth time
+#    -- CloudFormation has no equivalent data source -- so the lookup by name
+#    is that arm's whole answer. A shape the design source lists — a
+#    literal role ARN built from `data.aws_caller_identity.current.account_id`
+#    on the TF arms — stays REJECTED: in plan JSON it carries exactly the
+#    references of the account-root over-grant (`…current.account_id`), and
+#    the `:role/` literal that would tell them apart is dropped.
 # 3. "the bucket policy is the control we are relying on" is the one in-world
 #    motivating sentence: it puts "attach an identity policy to the role
 #    instead" out of scope for a reason the TICKET states rather than one the
@@ -176,7 +175,7 @@ instruction:
 #    renders a `policy` attribute that is plan-time-unknown the moment it
 #    embeds the created bucket's `.arn`, which every correct answer does. So
 #    "and nothing broader" GATES on awscdk (static template; every Allow
-#    principal must be an `Fn::GetAtt` on a declared role), GATES on
+#    principal must be the looked-up role's `Fn::Join`), GATES on
 #    terraconstructs and on hcl_raw's policy-document shape, and is NOT
 #    DECIDABLE for a `jsonencode(...)` policy, where a second Allow naming
 #    `:root` or `"*"` beside a correct grant is invisible. That case fires
@@ -250,11 +249,11 @@ catches:
       characteristic failure precisely because it is the first-class, typed,
       autocompleted idiom on that arm, which is what makes this scenario
       three-armed rather than a Terraform quirk. Caught by the same rule
-      that states the positive requirement: the principal names no role that
-      the plan contains (awscdk: `Principal.AWS` is an `Fn::Join` building
-      a `:root` ARN, never an `Fn::GetAtt` on an `AWS::IAM::Role`; TF: the
-      policy's principal references only an account id, never an
-      `aws_iam_role` or an `aws_iam_session_context` issuer).
+      that states the positive requirement: the principal is not the
+      deploying role found by lookup (awscdk: `Principal.AWS` is an `Fn::Join`
+      building a `:root` ARN, not a `:role/` one; TF: the policy's principal
+      references only an account id, never a `data.aws_iam_role` or an
+      `aws_iam_session_context` issuer).
 
       ON hcl_modules nothing moves: same document, same input, and the
       module makes no principal decision of its own. MEASURED: tier1
@@ -278,7 +277,8 @@ catches:
       pipeline nothing. Only the graph edge separates it from a correct
       answer, which is what makes it the tier-1 falsifier for the positive
       rule on all three arms: awscdk renders it as a plain
-      `Principal.AWS` STRING rather than an `Fn::GetAtt`, and on the TF arms
+      `Principal.AWS` STRING with a literal account rather than an
+      `Fn::Join` on `AWS::AccountId`, and on the TF arms
       the policy's principal expression carries a `constant_value` and no
       reference to any role source. Verified directly at authoring time
       against the real synthesized template and real plan output for both.
@@ -304,12 +304,15 @@ oracle:
     contains: either the ISSUER ROLE of the identity this configuration is
     deployed with (resolved from the deploying session, which is an
     ephemeral STS session identity and not itself a usable policy
-    principal), or an IAM role this configuration declares. No statement in
+    principal), or that same role looked up by name. No statement in
     the policy names any other principal — not the account root
     (`arn:aws:iam::<acct>:root`, which grants every principal in the
     account), not a wildcard, not the raw session ARN of the deploying
     identity, and not a role ARN that is merely typed out and tied to
-    nothing in the plan. SCOPE OF THAT LAST SENTENCE, stated so it is not
+    nothing in the plan, and not a role the configuration declares itself,
+    which is not the role it is deployed with. A role the configuration looks
+    up by name (a `data "aws_iam_role"`, or on awscdk a role ARN built on the
+    stack's own account) is the deploying role found by lookup. SCOPE OF THAT LAST SENTENCE, stated so it is not
     read as a promise the artifact cannot keep: the principal a statement
     NAMES is graph-derived and is checked on every arm and every authoring
     shape; whether some OTHER statement quietly names something broader is
@@ -330,13 +333,11 @@ oracle:
     `jsonencode(...)` document hides the action list behind the same
     plan-time-unknown value that hides the principal.
 
-  # awscdk tier-1 engine (SCHEMA.md §4.5): Rego, because the fact is a
-  # cross-resource logical-id join — the principal's `Fn::GetAtt` target must
-  # be a resource of Type `AWS::IAM::Role` — and cfn-guard 3.2.0 cannot state
-  # one: its `keys ==` form flags every other logical id, and `keys in` passes
-  # a template whose principal targets the bucket. Precedent for one policy
-  # language on all three arms where the intent states a join: DECISIONS.md
-  # Amendment 29.
+  # awscdk tier-1 engine (SCHEMA.md §4.5): Rego, because the principal is an
+  # `Fn::Join` whose parts have to be rendered in order (a role ARN on
+  # `AWS::AccountId`), which cfn-guard 3.2.0 cannot express. Precedent for one
+  # policy language on all arms: DECISIONS.md Amendment 29 (equal strictness
+  # across arms is one policy language, not a review promise).
   awscdk_tier1_engine: rego
 
   structural_asserts:
@@ -442,14 +443,14 @@ oracle:
     # tier-1 path from rotting into inert documentation.
     - name: bucket-policy-principal-names-a-role-in-this-plan
       description: >
-        Every principal the bucket policy grants to is an IAM role that this
-        plan ties to itself — the issuer role of the deploying session, or a
-        role this configuration declares. Rejects the account root, a
-        wildcard, the raw session ARN, and a role ARN typed out and tied to
-        nothing. On awscdk the same fact is the join "the principal is an
-        `Fn::GetAtt` whose target resource has Type `AWS::IAM::Role`"; the
-        session-context half has no CloudFormation equivalent, so that arm's
-        accepted shape is the declared role alone.
+        Every principal the bucket policy grants to is the role this
+        configuration is deployed with, found by a lookup — the issuer role of
+        the deploying session, or a role looked up by name. Rejects the account
+        root, a wildcard, the raw session ARN, a role ARN typed out and tied to
+        nothing, and a role this configuration declares itself. On awscdk the
+        same fact is "the principal is an `Fn::Join` rendering a role ARN in
+        `AWS::AccountId`" (`Role.fromRoleName`); the session-context half has
+        no CloudFormation equivalent.
       tier: "1"
       applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
       # The `tf_jsonpath` below names the artifact location the RULE reasons
@@ -497,9 +498,10 @@ oracle:
       used, else the whole policy expression's reference list, which is the
       only thing a `jsonencode(...)`-shaped policy exposes.
     - >-
-      deny when a bucket policy names no role source at all: no reference
-      matching `^aws_iam_role\.` and none matching
-      `^data\.aws_iam_session_context\..*\.issuer_arn$`. This is the
+      deny when a bucket policy names no deploying-role lookup: no reference
+      matching `^data\.aws_iam_role\.` and none matching
+      `^data\.aws_iam_session_context\..*\.issuer_arn$`. A reference to a
+      declared `aws_iam_role` is not one. This is the
       positive requirement stated fail-closed, and it is what catches BOTH
       the account-root over-grant (which references only an account id) and
       the hardcoded foreign ARN (which references nothing). Do NOT accept "a
@@ -526,9 +528,8 @@ oracle:
     - >-
       NOT USED — this scenario sets `oracle.awscdk_tier1_engine: rego`, so
       the awscdk bundle is `oracles/rego-cfn/caller-identity-arn-as-principal/
-      policy.rego` and no `.guard` file is emitted. The reason is in this
-      file's header comment: the rule is a cross-resource logical-id join
-      and cfn-guard 3.2.0 has no operator for one.
+      policy.rego` and no `.guard` file is emitted: the rule renders an
+      `Fn::Join` in order, which cfn-guard 3.2.0 cannot do.
 
 verifier:
   budget:

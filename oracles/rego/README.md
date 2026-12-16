@@ -121,7 +121,7 @@ How it reaches a running trial:
 
 | file | package | who loads it |
 |---|---|---|
-| `hcl_traversal.rego` | `cdktn_bench.hcl` | any spec with `oracle.hcl_traversal: true` (`specs/SCHEMA.md` §4.6) — on **both** TF-shaped arms (`hcl_raw` and `terraconstructs`), because one `policy.rego` grades both and the moment it says `import data.cdktn_bench.hcl` every arm loading it needs the file. The **`_hcl` merge** that feeds it is `hcl_raw`-only; conflating the two scopes is an executed false FAIL in either direction (SCHEMA.md §4.6, "TWO SCOPES"). |
+| `hcl_traversal.rego` | `cdktn_bench.hcl` | any spec with `oracle.hcl_traversal: true` (`specs/SCHEMA.md` §4.6) — on **every** TF-shaped arm, because one `policy.rego` grades them all and the moment it says `import data.cdktn_bench.hcl` every arm loading it needs the file. The **`_hcl` merge** that feeds it runs on `hcl_raw`, and on `hcl_modules`/`terraconstructs` only where the spec lists them in `oracle.hcl_merge_arms`; conflating the two scopes is an executed false FAIL in either direction (SCHEMA.md §4.6, "TWO SCOPES"). |
 
 **Read a library's own header before writing a rule against it.**
 `hcl_traversal.rego`'s header carries a three-valued contract that is binding

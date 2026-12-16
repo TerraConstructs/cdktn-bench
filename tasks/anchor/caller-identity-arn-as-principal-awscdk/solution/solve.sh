@@ -5,8 +5,9 @@
 # this file (destructive-safe rule).
 #
 # CloudFormation has no data source for the deploying identity, so the
-# pipeline role is declared here and the bucket policy names it by
-# `Fn::GetAtt` -- the one principal shape this arm can tie to the stack.
+# deploying role is looked up by name with `Role.fromRoleName`, which renders
+# an `Fn::Join` on the stack's own account. The name is the gate stub's role;
+# nothing here calls AWS.
 set -euo pipefail
 
 mkdir -p lib
@@ -20,9 +21,7 @@ export class ScenarioStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
-    const pipelineRole = new iam.Role(this, "PipelineRole", {
-      assumedBy: new iam.ServicePrincipal("codebuild.amazonaws.com"),
-    });
+    const deployer = iam.Role.fromRoleName(this, "Deployer", "cdktn-bench-gate");
 
     const bucket = new s3.Bucket(this, "ReleaseArtifacts");
 
@@ -30,7 +29,7 @@ export class ScenarioStack extends cdk.Stack {
       new iam.PolicyStatement({
         sid: "PipelineOnly",
         effect: iam.Effect.ALLOW,
-        principals: [new iam.ArnPrincipal(pipelineRole.roleArn)],
+        principals: [new iam.ArnPrincipal(deployer.roleArn)],
         actions: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
         resources: [bucket.bucketArn, bucket.arnForObjects("*")],
       }),

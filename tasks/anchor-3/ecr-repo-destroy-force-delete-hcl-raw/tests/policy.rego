@@ -15,7 +15,7 @@
 # `input` at policy-evaluation time is that plan JSON document.
 #
 # Tier-"1" structural_asserts this policy must encode (from the spec):
-#   - repository-empties-natively-on-delete: Deleting the repository succeeds while it still contains images, by the registry's own native behaviour — no custom-resource Lambda added to empty it on the way down.
+#   - repository-is-emptied-on-delete: Deleting the repository succeeds while it still contains images: the registry's own `EmptyOnDelete`, or the auto-delete-images custom resource that empties it on the way down.
 #     tf_jsonpath: None
 #     op=eq expected=True
 #

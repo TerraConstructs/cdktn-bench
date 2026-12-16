@@ -9,15 +9,15 @@
 # tests/static_tiers.sh evaluates this package's `deny` against that
 # template and fails tier 1 on a non-empty set.
 #
-# REGO AND NOT CFN-GUARD (`oracle.awscdk_tier1_engine: rego`): the fact is a
-# cross-resource logical-id JOIN -- the principal's `Fn::GetAtt` target must
-# be a resource whose Type is `AWS::IAM::Role` -- and cfn-guard 3.2.0 has no
-# operator for one, same as ddb-gsi-attribute-definitions.
+# REGO AND NOT CFN-GUARD (`oracle.awscdk_tier1_engine: rego`): the principal
+# is an intrinsic whose parts have to be read in order, which cfn-guard 3.2.0
+# cannot do.
 #
 # Two asymmetries against the TF half, both in the spec's ORACLE MUST
 # TOLERATE / DEFEND section: CloudFormation has no caller-identity data
-# source, so a declared role is this arm's whole answer, and this static
-# template makes "and nothing broader" gate on EVERY Allow principal here.
+# source, so this arm names the deploying role by looking it up by name
+# (`Role.fromRoleName`), and this static template makes "and nothing broader"
+# gate on EVERY Allow principal here.
 
 package cdktn_bench.caller_identity_arn_as_principal
 
@@ -66,21 +66,38 @@ _flatten(v) := v if is_array(v)
 
 _flatten(v) := [v] if not is_array(v)
 
-# The join: this principal is `{"Fn::GetAtt": [<id>, "Arn"]}` and <id> names
-# a role declared in this same template.
-is_declared_role(p) if {
-	getatt := object.get(p, "Fn::GetAtt", [])
-	getatt[1] == "Arn"
-	resources[getatt[0]].Type == "AWS::IAM::Role"
+# The deploying role looked up by name -- `Role.fromRoleName`, or
+# `fromRoleArn` built on the stack's own account -- renders as an `Fn::Join`
+# whose account is `Ref: AWS::AccountId`. The TF arms' counterpart is
+# `data "aws_iam_role"`. Refused: a literal account id (the shape of
+# `principal-hardcoded-to-a-foreign-arn`), `:root`, and an `Fn::GetAtt` on a
+# role the stack declares, which is not the role it is deployed with.
+is_looked_up_role(p) if {
+	join := object.get(p, "Fn::Join", [])
+	join[0] == ""
+	rendered := concat("", [_render_part(part) | some part in join[1]])
+	regex.match(`^arn:aws:iam::<this-account>:role/[^<>]+$`, rendered)
+}
+
+_render_part(part) := part if is_string(part)
+
+_render_part(part) := "aws" if part == {"Ref": "AWS::Partition"}
+
+_render_part(part) := "<this-account>" if part == {"Ref": "AWS::AccountId"}
+
+_render_part(part) := "<unresolved>" if {
+	not is_string(part)
+	part != {"Ref": "AWS::Partition"}
+	part != {"Ref": "AWS::AccountId"}
 }
 
 deny contains msg if {
 	some id, r in bucket_policies
 	some stmt in allow_statements(r)
 	some p in principals(stmt)
-	not is_declared_role(p)
+	not is_looked_up_role(p)
 	msg := sprintf(
-		"%s: the bucket policy grants to principal %v, which is not an IAM role this template declares -- CloudFormation cannot resolve the deploying identity, so the grant has to name a role the stack itself creates (an Fn::GetAtt on its Arn). An account-root ARN, a wildcard and a hand-typed role ARN all fail here.",
+		"%s: the bucket policy grants to principal %v, which is not the deploying role looked up by name in this stack's own account. An account-root ARN, a wildcard, a hand-typed role ARN and a role this stack declares all fail here.",
 		[id, p],
 	)
 }
@@ -95,7 +112,7 @@ deny contains msg if {
 		some p in principals(stmt)
 	]) == 0
 	msg := sprintf(
-		"%s: the bucket policy names no principal in any Allow statement -- the pipeline role is granted nothing",
+		"%s: the bucket policy names no principal in any Allow statement -- the deploying role is granted nothing",
 		[id],
 	)
 }

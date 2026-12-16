@@ -2437,16 +2437,22 @@ def build_hcl_merge_py() -> str:
 #     moment it imports the resolver, an arm without the library file makes
 #     every `hcl.slot(...)` a compile-time `rego_type_error: undefined
 #     function`, which aborts `opa eval` and reports ENGINE_ERROR.
-#   the `.tf` MERGE runs on hcl_raw ONLY, because terraconstructs synthesizes
+#   the `.tf` MERGE runs on hcl_raw by default, because terraconstructs synthesizes
 #     cdk.tf.json and emits no `locals` block, and hcl_modules declares the
 #     graded resource inside an INSTALLED module body -- the parse would glob
 #     nothing (or the wrong thing), write an `_hcl` that answers nothing, and
 #     trip the policy's own "no .tf source was supplied" fail-closed deny.
+#   `oracle.hcl_merge_arms` opts terraconstructs and hcl_modules into a
+#     merge for a policy that reads `_hcl` only to dereference a ROOT-level
+#     `local.`: hcl_modules parses its root `*.tf`, terraconstructs reads the
+#     synthesized `cdk.tf.json` beside its plan ("merge_synth", no hcl2json).
 def hcl_input_mode(spec: Spec, arm: Arm) -> str | None:
     if not spec.oracle.hcl_traversal:
         return None
     if arm == "hcl_raw":
         return "merge"
+    if arm in spec.oracle.hcl_merge_arms:
+        return "merge_synth" if arm == "terraconstructs" else "merge"
     if arm == "terraconstructs":
         return "lib"
     if arm == "hcl_modules":
@@ -2787,7 +2793,7 @@ def build_static_tiers_sh(spec: Spec, arm: Arm, step: Step | None = None) -> str
     """tests/static_tiers.sh, now a shim over tests/verify.py --static-only."""
     hcl = hcl_input_mode(spec, arm)
     return build_static_tiers_sh_shim(
-        spec.id, arm, HCL_MERGED_PATH if hcl == "merge" else None
+        spec.id, arm, HCL_MERGED_PATH if hcl in ("merge", "merge_synth") else None
     )
 
 
@@ -4585,12 +4591,11 @@ def write_tests_dir(spec: Spec, arm: Arm, tests_dir: Path, step: Step | None = N
         shutil.copy2(ORACLES_DIR / "rego" / "lib" / "hcl_traversal.rego", lib_dest)
     elif lib_dest.exists():
         lib_dest.unlink()
-    # Only hcl_raw: terraconstructs synthesizes cdk.tf.json and has no .tf
-    # source to pre-parse, and emitting the parser there would glob nothing and
-    # write an EMPTY `_hcl` -- which the policy's own fail-closed deny reads as
-    # "no .tf source was supplied", scoring a correct solution 0.0.
+    # Only an arm that merges (hcl_input_mode): elsewhere the parser would glob
+    # nothing and write an EMPTY `_hcl` -- which a policy's fail-closed deny
+    # reads as "no .tf source was supplied", scoring a correct solution 0.0.
     merge_py_dest = tests_dir / "hcl_merge.py"
-    if arm == "hcl_raw" and spec.oracle.hcl_traversal:
+    if hcl_input_mode(spec, arm) in ("merge", "merge_synth"):
         merge_py_dest.write_text(build_hcl_merge_py())
         make_executable(merge_py_dest)
     elif merge_py_dest.exists():

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Deliberately-BAD reference solution -- HAND-AUTHORED (SCHEMA.md §8.2
-# point 8). Reproduces exactly one mistake from this arm's reference
-# solution and nothing else.
+# Deliberately-BAD solution -- HAND-AUTHORED (SCHEMA.md §8.2 point 8). The
+# principal is the only thing it gets wrong; the role it declares alongside is
+# unused by the grant.
 #
 # The principal is a hand-typed role ARN that this stack does not create
 # and that nothing ties to the deploying identity.

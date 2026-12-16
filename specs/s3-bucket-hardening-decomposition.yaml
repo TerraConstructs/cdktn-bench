@@ -615,12 +615,15 @@ oracle:
   # closes both documented gaps. No fixture verdict changed.
   awscdk_tier1_engine: rego
 
-  # hcl_raw merges the agent's parsed .tf files into the tier-1 input
+  # Every TF-shaped arm merges its configuration source into the tier-1 input
   # (SCHEMA.md §4.6) so the policy can read a `local.` reference through its
   # definition: a Resource list, `bucket` argument or key id hoisted into
-  # `locals` grades exactly like the inline spelling. The other TF-shaped
-  # arms get the resolver library only.
+  # `locals` grades exactly like the inline spelling. hcl_raw parses its .tf
+  # files; hcl_modules its ROOT .tf (a root local handed to a module call);
+  # terraconstructs its synthesized cdk.tf.json (a cdktn `TerraformLocal`).
+  # Each arm's `solution/reference-alt-*locals*` fixture proves it.
   hcl_traversal: true
+  hcl_merge_arms: [hcl_raw, hcl_modules, terraconstructs]
 
   structural_asserts:
     # --- TIER 0 (executed unconditionally by every trial's static_tiers.sh) ---

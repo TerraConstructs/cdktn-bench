@@ -1045,6 +1045,7 @@ def _hcl_input(cfg, artifact):
     if mode is None:
         return "OK", artifact
     lib = DIR / "hcl_traversal.rego"
+    # "merge_synth" reads only the synthesized `*.tf.json`, which is JSON.
     if mode == "merge" and not have("hcl2json"):
         return "TOOL_MISSING", artifact
     if not lib.is_file():
@@ -1066,10 +1067,11 @@ def _hcl_input(cfg, artifact):
         rc = subprocess.run(
             ["python3", str(merge), str(artifact), str(merged)],
             # The pre-parser globs *.tf in its OWN cwd, so it is run in the
-            # project dir. From anywhere else it merges nothing, exits 0 and
-            # hands the policy a document with an empty `_hcl` -- a silently
-            # wrong verdict where every other failure here is a loud status.
-            cwd=PROJECT,
+            # project dir -- or, for "merge_synth", the synthesized stack dir
+            # the plan sits in. From anywhere else it merges nothing, exits 0
+            # and hands the policy an empty `_hcl`: a silently wrong verdict
+            # where every other failure here is a loud status.
+            cwd=Path(artifact).parent if mode == "merge_synth" else PROJECT,
             stdout=log,
             stderr=subprocess.STDOUT,
         ).returncode

@@ -1640,7 +1640,8 @@ oracle:
   cfn_guard_hints: [<string>, ...]   # optional, default []
   awscdk_tier1_engine: rego          # optional, default rego — §4.5 (awscdk only)
   tier0_engine: jq | rego            # optional, default jq — §4.5.1 (every arm)
-  hcl_traversal: false | true        # optional, default false — §4.6 (the hcl_raw MERGE only)
+  hcl_traversal: false | true        # optional, default false — §4.6 (the hcl_raw MERGE)
+  hcl_merge_arms: [hcl_raw, ...]     # optional, default [hcl_raw] — §4.6 (which other arms merge)
 ```
 
 ### 4.1 `intent`
@@ -2173,11 +2174,29 @@ on a *correct* solution, in either direction:
 | | which arms | why |
 |---|---|---|
 | the **library** (`-d hcl_traversal.rego`) | **EVERY TF-shaped arm** (hcl_raw, terraconstructs, hcl_modules) | `oracles/rego/<id>/policy.rego` is ONE file that grades them all. The moment it says `import data.cdktn_bench.hcl`, every arm loading it needs the file: without it each `hcl.*` call is a compile-time `rego_type_error: undefined function` — not an undefined value — so `opa eval` ABORTS and the verifier reports **ENGINE_ERROR on a correct solution** (measured, opa 1.19.0). |
-| the **`_hcl` merge** (`hcl2json` over `*.tf`) | **hcl_raw only** | terraconstructs synthesizes `cdk.tf.json` and has no `.tf` files, and hcl_modules declares the graded resource inside an INSTALLED module body no glob over the agent's own `*.tf` reads. Running the merge on either writes an `_hcl` that answers nothing and trips the policy's own "no `.tf` source was supplied" fail-closed deny — a second false fail from the opposite mistake. |
+| the **`_hcl` merge** (`hcl2json` over `*.tf`) | **hcl_raw**, plus each arm in `oracle.hcl_merge_arms` | terraconstructs synthesizes `cdk.tf.json` and has no `.tf` files, and hcl_modules declares the graded resource inside an INSTALLED module body no glob over the agent's own `*.tf` reads. For a policy that reads `_hcl` as its source of truth (`s3-notification-authoritative-singleton`), a merge there writes an `_hcl` that answers nothing and trips its "no `.tf` source was supplied" fail-closed deny — a second false fail from the opposite mistake. A policy that reads `_hcl` ONLY to dereference a root `local.` opts in per arm, below. |
 
 `generator/gen.py::hcl_input_mode` calls these `"lib"` and `"merge"`; the
 terraconstructs and hcl_modules branches both return `"lib"` (library path +
-`LIB_MISSING` check, no parse).
+`LIB_MISSING` check, no parse) unless the spec opts them in:
+
+```yaml
+oracle:
+  hcl_traversal: true
+  hcl_merge_arms: [hcl_raw, hcl_modules, terraconstructs]   # default [hcl_raw]
+```
+
+- **hcl_modules** → `"merge"` over the agent's ROOT `*.tf` (the glob is not
+  recursive, so installed module bodies are never read): a root `local` handed
+  to a module call dereferences like hcl_raw's.
+- **terraconstructs** → `"merge_synth"`: the same `hcl_merge.py`, run in the
+  synthesized stack directory beside the plan, so it reads `cdk.tf.json` as
+  JSON (cdktn's `TerraformLocal` writes an object-spelled `locals` block) and
+  needs no `hcl2json`, which that image does not ship.
+
+`hcl_merge_arms` must include `hcl_raw`, may only name enabled arms, and needs
+`hcl_traversal: true` (`spec_model.Spec._hcl_traversal_requires_hcl_raw`).
+`s3-bucket-hardening-decomposition` is the one spec that opts in.
 The parse itself is a generated `tests/hcl_merge.py` (`build_hcl_merge_py()`),
 invoked as `python3 "$DIR/hcl_merge.py" "$ARTIFACT" "$HCL_MERGED"` and written
 for the hcl_raw arm only. A missing file is the same fail-closed `LIB_MISSING`
@@ -2248,9 +2267,10 @@ an oracle bug charged to the agent.
 > the generated verifier and belongs in its own change with its own
 > regeneration sweep.
 
-#### Scope: the MERGE is `hcl_raw` only, and that is verified rather than assumed
+#### Scope: the MERGE is `hcl_raw` unless `hcl_merge_arms` says otherwise
 
-`hcl_traversal: true` means **"the `hcl_raw` arm merges HCL"**. It is not a
+`hcl_traversal: true` means **"the `hcl_raw` arm merges HCL"**; `hcl_merge_arms`
+(above) is the only way another arm merges. It is not a
 statement about the scenario, and it does not gate any other arm.
 
 Setting it with `arms.hcl_raw` disabled is a **spec error**
@@ -2262,11 +2282,13 @@ three arms were checked by synthesis and need no merge:
 - **terraconstructs** — cdktn does the same and emits **no `locals` block at
   all** (verified across five real `cdk.tf.json` documents). It is graded by
   the same `oracles/rego/<id>/policy.rego`, and simply never takes the
-  `local.` path; a `TerraformLocal` on that arm would resolve to UNRESOLVABLE
-  and DENY, which is fail-closed and loud.
+  `local.` path unless the agent writes a `TerraformLocal`. Without
+  `hcl_merge_arms` that local resolves to UNRESOLVABLE and DENIES, fail-closed
+  and loud; with it (`"merge_synth"`) the local reads through cdk.tf.json.
 - **hcl_modules** — the graded resource is declared inside an INSTALLED module
-  body, which no glob over the agent's own `*.tf` reads, so the merge is not
-  run there and `input._hcl` is ABSENT. `hcl_input_mode` returns `"lib"`: the
+  body, which no glob over the agent's own `*.tf` reads, so by default the
+  merge is not run there and `input._hcl` is ABSENT (a spec listing the arm in
+  `hcl_merge_arms` merges the ROOT `*.tf` only). `hcl_input_mode` returns `"lib"`: the
   resolver library is loaded (the policy is ONE file and a missing library
   makes every `hcl.*` call a `rego_type_error`, which aborts `opa eval` and
   reports ENGINE_ERROR on a correct solution — measured on opa 1.19.0), and no

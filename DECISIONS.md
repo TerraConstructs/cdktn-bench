@@ -10285,6 +10285,11 @@ No battery has run, so no row straddles them.
 | `asg-launch-template-tag-propagation` | hcl-raw fixture `provider-default-tags-instead` failed at `terraform init`; fixture `tags-only-on-the-asg-resource` failed at build (awscdk, terraconstructs) or plan (hcl-raw) on a `tags` argument the group does not take | both fixtures build and plan green and fail tier 0 on `volume-tag-costcenter-present`; `tags-only-on-the-asg-resource` is the shape reached after that refusal: group `tag` blocks on hcl-raw, `Tags.of(fleet)` with the launch template a sibling construct on the TypeScript arms. On awscdk and hcl-raw its artifact equals `instance-tags-but-no-volume-tags` |
 | `singleton-child-resource-clobber`, `s3-acl-vs-object-ownership-log-delivery` | seed and live asserts named fixed buckets (`harbrook-reports-archive`, `harbrook-application-storage-app-data`, `harbrook-application-storage-access-logs`) | the names end in `-<account id>`; the static seed asserts pin the stem (a 12-digit regex on the Terraform arms, the exact `Fn::Join` with `AWS::AccountId` on awscdk) and the live asserts and live checks resolve the id at run time |
 | `ecr-repo-destroy-force-delete` | awscdk `autoDeleteImages` denied as deprecated extra compute | still denied; the stated reason is the outcome: the helper function's log group outlives the destroy |
+| `s3-acl-vs-object-ownership-log-delivery` (live-trial finding, 2026-12-12) | terraconstructs: the bucket policy's `policy` argument, spelled by cdktn's JSON syntax as the string `"${data.aws_iam_policy_document.X.json}"` (with that reference under `references`), was read as a literal document, found to name no principal, and denied a correct solution before the one-hop data-source read was tried (trial `a61b-…-terraconstructs/2026-12-12__17-01-44`: every live check passed, tier 1 scored 0) | the resolved document in `planned_values` is read first when the plan knows it; a configuration string counts as a document only if its statement structure survives with every `${…}` removed; the data-source hop matches the document name exactly; a principal identifier that is itself a reference (terraconstructs `ServicePrincipal` resolves through `data.aws_service_principal`) is unreadable and left to the gating live check; the principal must appear as a whole value, so `logging.s3.amazonaws.com.<region>.amazonaws.com` no longer counts. The trial's own shape is `solution/policy-via-resource-policy-document/` on terraconstructs |
+| `caller-identity-arn-as-principal` (owner ruling, 2026-12-12: done = look up the IAM role the configuration is deployed with and use it as principal) | the principal had to be the session-context issuer or a role the configuration declares; `data "aws_iam_role"` was a negative fixture (`principal-is-a-role-looked-up-by-name`) on hcl-raw and hcl-modules; awscdk's only accepted shape, and its reference, was an `Fn::GetAtt` on a role the stack declares | the principal must be the deploying role found by a lookup: the session-context issuer or `data.aws_iam_role.*` on the Terraform arms, and on awscdk an `Fn::Join` rendering `arn:aws:iam::<AWS::AccountId>:role/<name>` (`Role.fromRoleName`, now that arm's reference). A role the configuration declares itself fails on every arm (negative `principal-is-a-role-this-configuration-declares`, all four arms); the raw session ARN stays the catch, and the account root and a hand-typed role ARN still fail. Alternative reference `principal-is-a-looked-up-role` on the three Terraform arms. The ticket is unchanged: it already names "the IAM role this configuration is deployed with" |
+| `s3-bucket-hardening-decomposition` (owner ruling, 2026-12-12) | hcl-modules and terraconstructs denied a value routed through a root-level `local` | `oracle.hcl_merge_arms` (`specs/SCHEMA.md` §4.6) merges hcl-modules' root `*.tf` and terraconstructs' synthesized `cdk.tf.json` (no hcl2json) so the policy reads a root `local` / cdktn `TerraformLocal` through its definition, including a local naming a module output. Alternative references `reference-alt-root-locals` (hcl-modules) and `reference-alt-terraform-locals` (terraconstructs); negatives `kms-key-not-referenced-via-local` and `tls-policy-misses-object-arn-via-local` prove a read local is not a free pass |
+| `ecr-repo-destroy-force-delete` (owner ruling, 2026-12-12: penalise only what the ticket asks) | the row above: awscdk `autoDeleteImages` denied for the helper's leftover log group; catch `auto-delete-images-custom-resource` | accepted: the ticket asks for the repository and its images gone, and they are. Catch removed; the awscdk tier-1 assert is `repository-is-emptied-on-delete` (`EmptyOnDelete: true`, or a `Custom::ECRAutoDeleteImages` naming the repository); the fixture is the alternative reference `solution/auto-delete-images-custom-resource/`. A retained repository still fails at tier 0 (`removal-policy-retained`) |
+| `lambda-log-group-ownership-and-retention` (owner ruling, 2026-12-12) | catch `log-group-retained-on-delete` and asserts `log-group-not-retained-on-stack-delete-cfn`/`-tf` | unchanged: every arm's ticket asks in-world that "when this stack is torn down, nothing of it may be left behind in the account", so a retained log group fails what the ticket asks. `retention-via-deprecated-log-retention-prop` is unchanged for the same reason |
 
 **Prompt changes.** `apigw-redeploy` (API named `greeting-service-api`; no
 grading talk, no unenforced IAM path, step 2 never says "redeploy"),
@@ -10308,6 +10313,23 @@ sanctioned sentence.
 - `lambda-alias-tracks-unpublished-latest` carries its 234-byte zip as
   `content_base64` inside the seed's `aws_s3_object`, not as a seeded file;
   moving it would change that spec's seed and prompt.
+- `s3-acl-vs-object-ownership-log-delivery`: a principal written as a
+  `${…}` interpolation inside a literal JSON template, or a `Deny`/`Sid`
+  string naming the principal, still satisfies the tier-1 mention test; the
+  gating live check grades the grant.
+- `caller-identity-arn-as-principal`: any role looked up by name is accepted,
+  not only the deploying one (the static artifact cannot tell which role the
+  name names), and a hand-typed ARN of the deploying role (or one built from
+  `data.aws_caller_identity.*.account_id` on the Terraform arms, which plan
+  JSON cannot tell from the account-root over-grant) is still refused. On
+  awscdk "the role this configuration is deployed with" is the agent's own
+  role, while CloudFormation applies the stack under the bootstrap execution
+  role; either looked up by name passes.
+- `lambda-log-group-ownership-and-retention`: `logRetention` with
+  `logRemovalPolicy: DESTROY` deletes the group but is still refused for its
+  `Custom::LogRetention` resource, whose helper log group outlives the destroy
+  — the shape `ecr-repo-destroy-force-delete` now tolerates under a ticket that
+  names only the repository.
 
 **Promotion.** DRAFT until the arm images are rebuilt from this content, the
 emulator pre-flight passes on the allowlist, and one live trial per arm is green.

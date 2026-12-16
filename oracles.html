@@ -318,10 +318,11 @@
     named a module <em>output</em> and the created-zone check matched nothing. The fix is to
     <strong>derive the prefix, never loosen the anchor</strong> — a created zone under
     <code>module.&lt;call&gt;.</code> makes that call prefix a valid reference, and the agent's shape
-    ships as a second reference. Loosening is the wrong repair, measured: relaxing
-    <code>^aws_iam_role\.</code> to <code>(^|\.)aws_iam_role\.</code> also admits
-    <code>data.aws_iam_role.…</code> — a role the plan does <em>not</em> declare — which is the exact
-    wrong answer the rule exists to refuse, on all four arms.</p>
+    ships as a second reference. Loosening is the wrong repair: an anchor widened to
+    <code>(^|\.)aws_iam_role\.</code> admits whatever else happens to end in that name. Where a
+    further source is accepted it is named as its own pattern, as
+    <code>caller-identity-arn-as-principal</code> names <code>data.aws_iam_role.…</code> (the deploying
+    role looked up by name, accepted by owner ruling).</p>
   </div>
 
   <div class="note bad">

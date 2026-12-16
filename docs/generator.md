@@ -77,8 +77,9 @@ them inside a task dir rather than here:
                          whose verifier reads it (specs/SCHEMA.md
                          §4.5.1). No spec selects it, so no task dir carries
                          one; `make tier0-parity` compiles its own.
-    tests/hcl_merge.py   the `.tf`/`.tf.json` -> JSON pre-parse, `hcl_raw` arm
-                         of an `oracle.hcl_traversal` spec only. Invoked as
+    tests/hcl_merge.py   the `.tf`/`.tf.json` -> JSON pre-parse, on the `hcl_raw`
+                         arm of an `oracle.hcl_traversal` spec and on any arm
+                         its `oracle.hcl_merge_arms` adds. Invoked as
                          `python3 hcl_merge.py <artifact> <merged>`;
                          a missing file is the fail-closed `LIB_MISSING` status,
                          never a verdict. It was a heredoc inside the emitted
