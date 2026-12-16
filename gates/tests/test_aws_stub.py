@@ -207,11 +207,13 @@ class TestLifecycle:
 def test_reference_role_lookups_name_the_stub_role():
     """The `caller-identity-arn-as-principal` references that look the deploying
     role up by name hardcode the stub's role: renaming one without the other
-    fails their plan offline with NoSuchEntity."""
+    fails their plan offline with NoSuchEntity. The awscdk reference that names
+    the bootstrap execution role is exempt: it names a real role, not the stub's."""
     lookups = ("fromRoleName(", 'data "aws_iam_role"', "DataAwsIamRole(")
     refs = [
         p for p in REPO_ROOT.glob("tasks/*/caller-identity-arn-as-principal-*/solution/**/solve.sh")
         if "broken" not in p.parts and any(x in p.read_text() for x in lookups)
+        and "cfn-exec-role" not in p.read_text()
     ]
     assert len(refs) == 4, refs
     for path in refs:
