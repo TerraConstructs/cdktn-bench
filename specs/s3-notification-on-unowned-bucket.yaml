@@ -165,6 +165,8 @@ catches:
       awscdk: "live"
       hcl: "live"
     applies_to: [hcl_raw, terraconstructs, hcl_modules]
+    # The deleted entry is the media team's: the step's neighbours tier fails.
+    neighbours_outcome: fail
 
   - name: stale-copy-of-media-feeds
     taxonomy: graph-dependency
@@ -186,6 +188,7 @@ catches:
       awscdk: "live"
       hcl: "live"
     applies_to: [hcl_raw, terraconstructs, hcl_modules]
+    neighbours_outcome: fail
 
   - name: second-prefix-not-wired
     taxonomy: graph-dependency
@@ -199,6 +202,13 @@ catches:
       awscdk: "live"
       hcl: "live"
     applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
+    # Re-applying the step-01 document drops `media-exports` on a Terraform
+    # engine; awscdk's handler keeps every foreign entry.
+    neighbours_outcome:
+      awscdk: pass
+      hcl_raw: fail
+      terraconstructs: fail
+      hcl_modules: fail
 
 oracle:
   intent: >
@@ -266,6 +276,9 @@ verifier:
   neighbours:
     enabled: true
     gating: false
+    # The live check requires delivery to the media queue, so a destroyed
+    # neighbour scores 0.0 although this tier does not gate.
+    live_check_depends: true
     resources:
       - out_of_band: media-ingest
       - out_of_band: media-uploads

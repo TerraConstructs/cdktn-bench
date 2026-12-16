@@ -78,10 +78,13 @@ workspace sources, copied in per fixture with the rest, so the arm image still
 stands in. Any other difference is refused.
 On a task with the neighbours tier (`docs/out-of-band-neighbours.md`) the seed
 step must leave `/logs/neighbours-record.json` saying `neighbours_recorded`
-(or, with a §2.7.1 seed deploy, the seed receipt saying `seed_deployed`), every
-fixture must leave `neighbours-result.json` saying `pass`, and
+(or, with a §2.7.1 seed deploy, the seed receipt saying `seed_deployed`). A
+broken fixture named for a catch must leave `neighbours-result.json` saying
+that catch's `neighbours_outcome` on this arm (`specs/SCHEMA.md` §3; `any`
+accepts every outcome); every other fixture must leave it saying `pass`.
 `broken/neighbour-destroyed` must leave it saying `fail`, with reward 0.0 when
-the tier gates and 1.0 when it does not.
+the tier gates or `verifier.neighbours.live_check_depends` says the live check
+reads the neighbours, and 1.0 otherwise.
 Toolchain scratch dirs are tmpfs, so a fixture leaves nothing on the Docker
 disk. Containers and networks are `preflight-emu-*` and removed afterwards.
 
@@ -227,6 +230,13 @@ re-proved when `EMULATOR_IMAGE` moves.
   runtime can diverge.
 - **Lambda accepts a nonexistent execution role**, so a role-wiring mistake
   that fails `CreateFunction` live deploys here.
+- **S3 refuses notification entries with an empty `Id`.** Real S3 accepts a
+  `PutBucketNotificationConfiguration` whose entries carry `Id: ""` or no `Id`
+  and assigns each a generated id; it refuses only a non-empty id used twice
+  (DECISIONS.md Amendment 64). The emulator refuses two empty ids as the same
+  id, which is what aws-cdk-lib's notification handler writes back for foreign
+  entries on update, so `s3-notification-on-unowned-bucket`'s awscdk step-02
+  rows are red here and expected green live.
 - **No propagation delay.** IAM, alias and DNS changes are visible at once; a
   live check that must poll through eventual consistency is not exercised.
 - **Verifiers that hardcode `*.amazonaws.com` hosts** reach the emulator only

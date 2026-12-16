@@ -10445,13 +10445,16 @@ predicted `live` with a fixture that ships its own step 01 form and proves the
 mixed shape is in the graded plan before printing the live-only marker;
 `https-still-open-to-old-range` (all arms, tier 1). awscdk has no trap catch.
 
-**Provisional predictions (no live or emulator measurement yet).**
+**Measured.**
 - M1: a CloudFormation update of `AWS::EC2::SecurityGroup.SecurityGroupIngress`
   leaves a rule owned by a separate `AWS::EC2::SecurityGroupIngress` in place.
-  Settled by a scratch stack: deploy the awscdk step 01 reference, change the
-  inline CIDR, deploy, `describe-security-groups`. If the 9100 rule is gone,
-  awscdk joins `idiomatic-l2-group-peer.applies_to`, its reference inlines the
-  rule with `Peer.securityGroupId`, and the idiomatic shape becomes its fixture.
+  Measured 2026-12-16 on anchor-1, us-east-1, with a scratch stack: a security
+  group holding an inline 443 rule plus a separate `AWS::EC2::SecurityGroupIngress`
+  for 8080. After create the group held `443 10.0.0.0/8; 8080 10.2.0.0/16`;
+  after an update that changed only the inline rule's CIDR it held
+  `443 10.1.0.0/16; 8080 10.2.0.0/16`. awscdk keeps no trap catch.
+
+**Provisional predictions (no live or emulator measurement yet).**
 - M2: `aws_security_group` with inline `ingress` (hashicorp/aws 6.74.0)
   revokes, at its next update, a rule created by
   `aws_vpc_security_group_ingress_rule`. Settled by applying the hcl_raw
@@ -10499,7 +10502,7 @@ inline rules only on groups whose configuration declares `ingress`.
 owns its rules inline, that advice is the trap. Any equipped cell of this
 scenario measures the skill steering into it.
 
-**Promotion.** DRAFT until M1 to M4 are measured, the emulator pre-flight runs
+**Promotion.** DRAFT until M2 to M4 are measured, the emulator pre-flight runs
 the four tasks, and one live trial per arm is green.
 
 **Split.** `generator/split.py --write` adds `sg-inline-vs-standalone-rules` as
@@ -10559,11 +10562,19 @@ fixture prints the live-only marker after reading its own plan or template.
    (source-read; a mismatch would leave a duplicate `incoming/` entry and fail
    the deploy with overlapping configurations). The handler's `get_id` also
    blanks the `Id` of every entry it inspects, so on Update the two media
-   entries are written back with `Id: ""`. The emulator rejects that ("Same ID
-   used for multiple configurations"), which turns the awscdk reference red at
-   step 02. Whether real S3 accepts two empty ids is unmeasured: if it
-   rejects them, awscdk's idiomatic path is a catch and the arm's prediction
-   flips.
+   entries are written back with `Id: ""`. Real S3 accepts that: measured
+   2026-12-16 on anchor-1, us-east-1, a `PutBucketNotificationConfiguration`
+   whose entries carry `Id: ""` (or no `Id`) succeeds and S3 assigns each a
+   fresh generated id; only two identical non-empty ids are refused ("Same ID
+   used for multiple configurations"). The awscdk reference is therefore
+   expected green live. The emulator refuses two empty ids, an emulator
+   divergence (`docs/preflight-emulator.md`), so the awscdk step-02 emulator
+   rows stay red until it matches. The rewrite is an observable side effect on
+   the media team's configuration: their entries keep destination, events and
+   filter under new ids. The neighbours tier matches an entry by that shape,
+   not by id, and records the new ids as `id_changed` on the neighbour's result
+   entry without failing it (`docs/out-of-band-neighbours.md`). The handler's
+   own-entry recognition stays unmeasured.
 3. S3 to Lambda and S3 to SQS delivery plus CloudWatch Logs ingestion fit the
    150 s poll.
 4. `ignore_changes = [queue]` on `aws_s3_bucket_notification` writes the
@@ -10573,14 +10584,17 @@ Settled by: one live trial per arm with the reference, and one per Terraform
 arm with `stale-copy-of-media-feeds`, reading `live_check-result.json` and
 `neighbours-result.json` at both steps; plus hcl_raw's alternate reference.
 
-**What the emulator pre-flight cannot accept as written.** Its fixture
-expectations assume every broken fixture leaves the neighbours standing, and
-that the non-gating `neighbour-destroyed` keeps reward 1.0. Neither holds
-here. Each Terraform-arm catch works by rewriting the media team's
-notifications, so the neighbours tier rightly says `fail`. With the queue
-deleted, the gating live check fails `media-queue-present` and the step-02
-deploy cannot target the queue, so `neighbour-destroyed` scores 0.0. Those
-rows read MISMATCH even when every reward matches its prediction.
+**Neighbour expectations, declared in the spec.** Each Terraform-arm catch
+works by rewriting the media team's notifications, so the neighbours tier
+rightly says `fail` on it: `media-feed-dropped-on-first-deploy` and
+`stale-copy-of-media-feeds` declare `neighbours_outcome: fail`, and
+`second-prefix-not-wired` declares `fail` on the three Terraform-engine arms
+(re-applying the step-01 document drops `media-exports`) and `pass` on awscdk.
+With the queue deleted, the gating live check fails `media-queue-present` and
+the step-02 deploy cannot target the queue, so `neighbour-destroyed` scores
+0.0 although the tier does not gate: `verifier.neighbours.live_check_depends:
+true` says so. The emulator pre-flight reads both (`specs/SCHEMA.md` §3 and
+§5.3); every other spec keeps the expectations it had.
 
 **Promotion.** DRAFT until the emulator pre-flight is green where it can run,
 and one live trial per arm scores the reference 1.0 and the

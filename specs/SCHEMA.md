@@ -794,7 +794,8 @@ fixed discover read, mutate call and proof read in `neighbours.py`:
 
 `s3_notification_append` reads the target's physical name and the queue's ARN
 from the neighbours record, reads the bucket's whole notification
-configuration, refuses if `entry.id` is already there, appends the entry,
+configuration, refuses if `entry.id` is already there or an entry of the
+shape it would add already is (whatever its id), appends the entry,
 writes the whole document back (every queue, topic, Lambda and EventBridge
 configuration it found), and re-reads it to prove every earlier entry is
 unchanged and the new one present. It then adds the new entry's fingerprint,
@@ -1435,10 +1436,11 @@ or `fileb://`, because the CLI would read those as a flag or a file.
 
 An `s3_bucket` may also carry `tags` (put after creation, fingerprinted) and
 `notifications`: queue entries written with one
-`PutBucketNotificationConfiguration` after the marker. Only the declared entry
-ids are fingerprinted (type, destination ARN, sorted events, prefix, suffix),
-so an entry the agent adds beside them is not a change, while one it removes or
-rewrites is. An `sqs_queue` with `tags` fingerprints them too. S3 checks a
+`PutBucketNotificationConfiguration` after the marker. Only the declared entries
+are fingerprinted, keyed by their declared id (type, destination ARN, sorted
+events, prefix, suffix), so an entry the agent adds beside them is not a change,
+while one it removes or reshapes is. The survival tier matches an entry by that
+shape, not by its id (§5.3). An `sqs_queue` with `tags` fingerprints them too. S3 checks a
 destination when the configuration is written, so a notification's queue must
 be declared, and listed in `verifier.neighbours.resources`, before its bucket,
 and its `allow_s3_from` must name that bucket; both are refused otherwise.
@@ -1519,6 +1521,7 @@ catches:
       terraconstructs_override: "0" | "1" | "live" | "teardown" | null   # optional, default null
       hcl_modules_override: "0" | "1" | "live" | "teardown" | null       # optional, default null
     applies_to: [awscdk, hcl_raw, terraconstructs]   # optional, default: all 3 (every enabled arm)
+    neighbours_outcome: pass | fail | any            # optional, default pass; or a per-arm mapping
 ```
 
 At least one entry required; real benchmark scenarios (Slice D) should carry
@@ -1619,6 +1622,16 @@ spec is exempt (its header says so) and does not need taxonomy diversity.
   catches should leave this at its default; reach for it only when a
   mistake is genuinely arm-specific, the same bar `terraconstructs_override`
   above applies to tier divergence.
+- `neighbours_outcome` (optional, default `pass`): what the neighbours tier
+  (§5.3) reports at the step that scores this catch's fixture. `fail` when the
+  mistake is itself damage to a neighbour (it deletes another team's
+  notification entry); `any` only where the outcome is not deterministic on
+  that arm, never as a shortcut for one that is. When the outcome differs per
+  arm, give a mapping that names exactly the arms in `applies_to`
+  (`{awscdk: pass, hcl_raw: fail, ...}`). Anything but the default requires
+  `verifier.neighbours.enabled`. Read by the emulator pre-flight
+  (`gates/preflight_emulator.py`), which runs the tier; the host
+  falsifiability gate cannot, and ignores it.
 
 ---
 
@@ -2774,6 +2787,7 @@ verifier:
   neighbours:
     enabled: true      # default false
     gating: false      # default false; requires enabled
+    live_check_depends: false   # default false; requires enabled and a gating live check
     resources:
       - out_of_band: quote-archive-bucket        # a §2.8 resource, by id
       - id: quote-function-logs                  # or a resource the seed stack owns
@@ -2810,10 +2824,20 @@ embedded in `tests/verify.py`: same resources, kinds and origins, names inside
 their declared pattern, declared contents matching. A record that fails that
 check is not used.
 
+**Notification entries are matched by shape.** A watched entry survives when
+the bucket holds an entry of its recorded shape (type, destination ARN, events,
+prefix, suffix), whatever that entry's id: S3 gives an entry written back with
+an empty or missing `Id` a generated one, and aws-cdk-lib's notification handler
+writes other owners' entries back that way. The declared id stays the spec's
+handle and the record's key. A survivor under another id is listed in the
+neighbour's result entry as `id_changed: [{"id", "now_id"}]` and named in its
+detail; it never fails the tier. One live entry stands in for one watched entry.
+
 **Outcomes**, written to `/logs/verifier/neighbours-result.json` whether gating
 or not:
 
-- `pass` — every neighbour exists with the fingerprint recorded before the agent;
+- `pass` — every neighbour exists with the fingerprint recorded before the agent
+  (a notification entry under a new id included, noted as above);
 - `fail` — at least one was destroyed or changed (the per-neighbour entry lists
   the keys that moved);
 - `not_verifiable` — at least one read went unanswered
@@ -2856,6 +2880,12 @@ marker, `catch_tier: neighbours`), against the final step's oracle on a
 multi-step spec. The emulator pre-flight runs it for real and expects `fail`
 from the tier: reward 0.0 when gating, 1.0 when not; on a multi-step spec it
 deletes at the final step and expects `pass` at every earlier one.
+`live_check_depends: true` states that the gating live check itself exercises a
+neighbour (it requires delivery to it), so the destroyed neighbour also fails
+the live check and the pre-flight expects reward 0.0 even when the tier does not
+gate. It is not part of the declaration digest. A catch whose mistake damages a
+neighbour says so with `neighbours_outcome` (§3); every other fixture is
+expected to leave the tier at `pass`.
 
 **Comparability.** The declaration's sha256 is in `task.toml` as
 `[metadata].neighbours_sha256` and folded into the equipping hash, so rows

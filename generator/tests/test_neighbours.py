@@ -38,6 +38,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TOY = REPO_ROOT / "specs" / "_toy" / "toy-ssm-parameter.yaml"
 REAL = REPO_ROOT / "specs" / "lambda-alias-tracks-unpublished-latest.yaml"
 GREENFIELD_WITHOUT = REPO_ROOT / "specs" / "ecs-swappiness.yaml"
+S3_NOTIF = REPO_ROOT / "specs" / "s3-notification-on-unowned-bucket.yaml"
 
 
 @pytest.fixture(scope="module")
@@ -200,6 +201,37 @@ class TestValidators:
             d["out_of_band"]["resources"][0]["tags"] = {"team": "x"}
         with pytest.raises(ValidationError, match="tags is not a field of kind ssm_parameter"):
             _mutated(toy_raw, m)
+
+    def test_a_catch_states_its_neighbours_outcome_per_arm(self) -> None:
+        spec = load_spec(S3_NOTIF)
+        catch = next(c for c in spec.catches if c.name == "second-prefix-not-wired")
+        assert catch.neighbours_outcome_for("awscdk") == "pass"
+        assert catch.neighbours_outcome_for("hcl_raw") == "fail"
+        assert spec.verifier.neighbours.live_check_depends
+        assert all(c.neighbours_outcome == "pass" for c in load_spec(REAL).catches)
+
+    def test_a_per_arm_outcome_must_name_exactly_the_catchs_arms(self) -> None:
+        raw = yaml.safe_load(S3_NOTIF.read_text())
+
+        def drop_one(d):
+            next(c for c in d["catches"] if c["name"] == "second-prefix-not-wired")[
+                "neighbours_outcome"].pop("hcl_modules")
+        with pytest.raises(ValidationError, match="must name exactly the arms in applies_to"):
+            _mutated(raw, drop_one)
+
+    def test_an_outcome_without_the_tier_is_refused(self) -> None:
+        raw = yaml.safe_load(GREENFIELD_WITHOUT.read_text())
+        with pytest.raises(ValidationError, match="set neighbours_outcome but verifier.neighbours"):
+            _mutated(raw, lambda d: d["catches"][0].update(neighbours_outcome="fail"))
+
+    def test_live_check_depends_needs_a_gating_live_check(self, toy_raw: dict) -> None:
+        with pytest.raises(ValidationError, match="live_check_depends requires"):
+            _mutated(toy_raw, lambda d: d["verifier"]["neighbours"].update(live_check_depends=True))
+
+    def test_live_check_depends_stays_out_of_the_digest(self) -> None:
+        raw = yaml.safe_load(S3_NOTIF.read_text())
+        off = _mutated(raw, lambda d: d["verifier"]["neighbours"].pop("live_check_depends"))
+        assert build_declaration(off) == build_declaration(load_spec(S3_NOTIF))
 
     def test_a_random_suffix_keeps_the_declaration_bytes(self, toy: Spec) -> None:
         """`name_suffix` defaults to random and is then absent from the
@@ -423,6 +455,105 @@ class TestRuntime:
 
     def test_the_selftest_answers(self, nb) -> None:
         assert nb.selftest() is True
+
+
+def _seeded_bucket(nb):
+    """The selftest world: a bucket `n` with one watched entry `feed`, seeded."""
+    fake = nb.FakeAws()
+    aws = nb.Aws(fake)
+    decl = nb.SELFTEST_DECLARATION
+    record = nb.seed(decl, aws, suffix="0123abcd")
+    bucket = next(e["physical_name"] for e in record["resources"] if e["check"] == "n")
+    return fake, aws, decl, record, bucket
+
+
+def _rewrite(aws, bucket, edit) -> tuple[int, str, str]:
+    doc = aws.call("s3api", "get-bucket-notification-configuration", "--bucket", bucket)
+    edit(doc)
+    return aws.runner(["s3api", "put-bucket-notification-configuration", "--bucket", bucket,
+                       "--notification-configuration", json.dumps(doc)])
+
+
+def _bucket_item(items):
+    return next(i for i in items if i["check"] == "n")
+
+
+class TestNotificationIds:
+    """A watched notification entry is matched by shape, not by id."""
+
+    def test_an_entry_written_back_without_its_id_survives_and_is_noted(self, nb) -> None:
+        _, aws, decl, record, bucket = _seeded_bucket(nb)
+
+        def blank(doc):
+            doc["QueueConfigurations"][0]["Id"] = ""
+        assert _rewrite(aws, bucket, blank)[0] == 0
+        outcome, reason, _, items = nb.survival(decl, record, aws)
+        item = _bucket_item(items)
+        new_id = item["id_changed"][0]["now_id"]
+        assert (outcome, item["status"]) == ("pass", "pass")
+        assert item["id_changed"] == [{"id": "feed", "now_id": new_id}] and new_id != "feed"
+        assert "feed -> %s" % new_id in item["detail"] and "notification ids on n" in reason
+
+    def test_an_entry_with_no_id_key_survives_too(self, nb) -> None:
+        _, aws, decl, record, bucket = _seeded_bucket(nb)
+        _rewrite(aws, bucket, lambda doc: doc["QueueConfigurations"][0].pop("Id"))
+        assert nb.survival(decl, record, aws)[0] == "pass"
+
+    def test_a_reshaped_entry_under_a_new_id_fails(self, nb) -> None:
+        _, aws, decl, record, bucket = _seeded_bucket(nb)
+
+        def reshape(doc):
+            conf = doc["QueueConfigurations"][0]
+            conf["Id"] = ""
+            conf["Filter"]["Key"]["FilterRules"][0]["Value"] = "elsewhere/"
+        _rewrite(aws, bucket, reshape)
+        outcome, _, _, items = nb.survival(decl, record, aws)
+        assert (outcome, _bucket_item(items).get("id_changed")) == ("fail", None)
+
+    def test_a_dropped_entry_fails(self, nb) -> None:
+        _, aws, decl, record, bucket = _seeded_bucket(nb)
+        _rewrite(aws, bucket, lambda doc: doc.update(QueueConfigurations=[]))
+        assert nb.survival(decl, record, aws)[0] == "fail"
+
+    def test_an_entry_the_agent_adds_moves_nothing(self, nb) -> None:
+        _, aws, decl, record, bucket = _seeded_bucket(nb)
+        queue_arn = record["resources"][4]["fingerprint"]["arn"]
+
+        def add(doc):
+            doc["QueueConfigurations"].append({"Id": "", "QueueArn": queue_arn, "Events": ["s3:ObjectRemoved:*"]})
+        assert _rewrite(aws, bucket, add)[0] == 0
+        outcome, _, _, items = nb.survival(decl, record, aws)
+        assert outcome == "pass" and "id_changed" not in _bucket_item(items)
+
+    def test_one_live_entry_stands_in_for_one_watched_entry(self, nb) -> None:
+        fake, aws, decl, record, bucket = _seeded_bucket(nb)
+        entry = dict(decl["resources"][5]["notifications"][0], id="twin")
+        amended = {"resources": [dict(r, appended_notifications=[entry]) if r["check"] == "n" else r
+                                 for r in decl["resources"]]}
+        twin = dict(record["resources"][5]["fingerprint"]["notifications"]["feed"])
+        record["resources"][5]["fingerprint"]["notifications"]["twin"] = twin
+        _rewrite(aws, bucket, lambda doc: doc["QueueConfigurations"][0].update(Id=""))
+        outcome, _, _, items = nb.survival(amended, record, aws)
+        assert outcome == "fail" and len(_bucket_item(items)["id_changed"]) == 1
+
+    def test_the_fake_assigns_empty_ids_and_refuses_a_repeated_one(self, nb) -> None:
+        fake, aws, _, record, bucket = _seeded_bucket(nb)
+        queue_arn = record["resources"][4]["fingerprint"]["arn"]
+        conf = {"QueueArn": queue_arn, "Events": ["s3:ObjectCreated:*"]}
+        two_empty = {"QueueConfigurations": [dict(conf, Id=""), dict(conf, Id="")]}
+        args = ["s3api", "put-bucket-notification-configuration", "--bucket", bucket, "--notification-configuration"]
+        assert fake(args + [json.dumps(two_empty)])[0] == 0
+        ids = [c["Id"] for c in fake.buckets[bucket]["notification"]["QueueConfigurations"]]
+        assert all(ids) and len(set(ids)) == 2
+        rc, _, err = fake(args + [json.dumps({"QueueConfigurations": [dict(conf, Id="x"), dict(conf, Id="x")]})])
+        assert rc != 0 and "Same ID used for multiple configurations" in err
+
+    def test_the_mutation_refuses_an_entry_already_present_under_another_id(self, nb) -> None:
+        _, aws, _, record, bucket = _seeded_bucket(nb)
+        seeded = nb.SELFTEST_DECLARATION["resources"][5]["notifications"][0]
+        mutation = {"kind": "s3_notification_append", "target": "n", "entry": dict(seeded, id="again")}
+        with pytest.raises(nb.MutationFailed, match="already carries the entry 'again' appends"):
+            nb.s3_notification_append(aws, record, mutation)
 
 
 # ---------------------------------------------------------------------------

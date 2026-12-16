@@ -151,7 +151,8 @@ class Fixture:
     label: str
     rel_solve: str
     expect: float
-    # On a task with the neighbours tier: the outcome its result must carry.
+    # On a task with the neighbours tier: the outcome its scored step must
+    # carry, `any` for none in particular; every earlier step must say `pass`.
     expect_neighbours: str | None = None
     # Multi-step only: one entry per step the live trial runs; the last is scored.
     plan: tuple[StepPlan, ...] = ()
@@ -197,7 +198,8 @@ class FixtureResult:
         # §5.3); every step before the scored one must leave the neighbours standing.
         if expected is not None and plan and any(s.neighbours != "pass" for s in self.steps[:-1]):
             return False
-        return _reward_is(self.reward, self.fixture.expect) and (expected is None or self.neighbours == expected)
+        return _reward_is(self.reward, self.fixture.expect) and (
+            expected in (None, "any") or self.neighbours == expected)
 
 
 @dataclass
@@ -360,14 +362,30 @@ def _step_broken_fixtures(task: Path, steps: list[TaskStep]) -> list[Fixture]:
     return fixtures
 
 
+def neighbour_expectations(spec: Spec, arm: Arm) -> dict | None:
+    """What `enumerate_fixtures` expects of the neighbours tier on this arm,
+    from the spec (specs/SCHEMA.md §3 `neighbours_outcome`, §5.3); None
+    when the tier is off."""
+    nb = spec.verifier.neighbours
+    if not nb.enabled:
+        return None
+    return {
+        "gating": nb.gating,
+        "live_check_depends": nb.live_check_depends,
+        "outcomes": {c.name: c.neighbours_outcome_for(arm) for c in spec.catches if arm in c.applies_to},
+    }
+
+
 def enumerate_fixtures(task: Path, neighbours: dict | None = None,
                        steps: list[TaskStep] | None = None) -> list[Fixture]:
     """Same enumeration as gates/oracle_falsifiability.py: the reference, every
     alternative solution beside it, every broken/ fixture.
 
-    With the neighbours tier enabled (`neighbours` = {"gating": bool}), every
-    fixture must leave every neighbour standing except neighbour-destroyed,
-    whose tier must say `fail`; non-gating, that fixture's reward stays 1.0.
+    With the neighbours tier enabled (`neighbours`, from `neighbour_expectations`),
+    a broken fixture named for a catch expects that catch's `outcomes` entry;
+    every other fixture expects `pass`, except neighbour-destroyed, which
+    expects `fail` and reward 0.0 when the tier gates or the live check
+    depends on the neighbours, else 1.0.
 
     With `steps`, the task-root solution/ tree is the final step's (specs/SCHEMA.md,
     multi-step layout): each fixture gets a plan that reaches the final step
@@ -384,15 +402,22 @@ def enumerate_fixtures(task: Path, neighbours: dict | None = None,
             fixtures.append(Fixture(f"broken/{d.name}", f"solution/broken/{d.name}/solve.sh", 0.0))
     if neighbours is not None:
         for fx in fixtures:
-            fx.expect_neighbours = "pass"
             if fx.label == NEIGHBOUR_DESTROYED:
-                fx.expect_neighbours = "fail"
-                fx.expect = 0.0 if neighbours["gating"] else 1.0
+                fx.expect = 0.0 if neighbours["gating"] or neighbours.get("live_check_depends") else 1.0
     if steps:
         final = len(steps) - 1
         for fx in fixtures:
             fx.plan = _plan(task, steps, final, fx.rel_solve, fx.expect)
         fixtures.extend(_step_broken_fixtures(task, steps))
+    if neighbours is not None:
+        outcomes = neighbours.get("outcomes") or {}
+        for fx in fixtures:
+            broken = fx.label.startswith("broken/") or "/broken/" in fx.label
+            fx.expect_neighbours = (
+                "fail" if fx.label == NEIGHBOUR_DESTROYED
+                else outcomes.get(fx.label.rsplit("/", 1)[-1], "pass") if broken
+                else "pass"
+            )
     return fixtures
 
 
@@ -790,8 +815,7 @@ def run_task(task: Path, ctx: dict) -> TaskRun:
         ctx["deploy_before_verify"] = bool(ctx["steps"]) or has_live_tier(spec)
         ctx["stage"] = ctx["out"] / task.name / "stage"
         stage_task(task, ctx["stage"])
-        nb = spec.verifier.neighbours
-        for fx in enumerate_fixtures(task, {"gating": nb.gating} if nb.enabled else None, ctx["steps"]):
+        for fx in enumerate_fixtures(task, neighbour_expectations(spec, arm), ctx["steps"]):
             r = run_fixture(task, spec_id, arm, fx, ctx)
             run.results.append(r)
             print(f"  {fx.label:<48} expect {fx.expect:.1f}  reward {r.reward:<4}  neighbours {r.neighbours:<14} "

@@ -83,6 +83,67 @@ def test_a_fixture_is_ok_only_with_its_neighbours_outcome():
     assert not pe.FixtureResult(fx, reward="1.0").ok
 
 
+def test_any_accepts_every_scored_outcome_but_not_an_earlier_step_failure():
+    plan = (pe.StepPlan("01-a", "a", 1.0), pe.StepPlan("02-b", "b", 0.0))
+    fx = pe.Fixture("broken/x", "b", 0.0, expect_neighbours="any", plan=plan)
+    for outcome in ("pass", "fail"):
+        steps = [pe.StepOutcome("01-a", reward="1.0", neighbours="pass"),
+                 pe.StepOutcome("02-b", reward="0.0", neighbours=outcome)]
+        assert pe.FixtureResult(fx, reward="0.0", neighbours=outcome, steps=steps).ok
+    steps = [pe.StepOutcome("01-a", reward="1.0", neighbours="fail"),
+             pe.StepOutcome("02-b", reward="0.0", neighbours="pass")]
+    assert not pe.FixtureResult(fx, reward="0.0", neighbours="pass", steps=steps).ok
+
+
+def test_existing_neighbour_specs_expect_what_they_always_did():
+    # Every spec that predates the per-catch field: every fixture `pass`, the
+    # destroyed one `fail` at a reward set by gating alone.
+    from spec_model import load_spec
+    for spec_id in ("lambda-alias-tracks-unpublished-latest", "ecr-repo-destroy-force-delete",
+                    "named-resource-replacement", "s3-acl-vs-object-ownership-log-delivery",
+                    "singleton-child-resource-clobber"):
+        spec = load_spec(pe.spec_path(spec_id))
+        for arm in spec.arms.enabled_arms():
+            task = next(REPO.glob(f"tasks/*/{spec_id}-{pe.ARM_DIRNAME[arm]}"))
+            got = {f.label: (f.expect, f.expect_neighbours)
+                   for f in pe.enumerate_fixtures(task, pe.neighbour_expectations(spec, arm))}
+            legacy = {f.label: (f.expect, f.expect_neighbours)
+                      for f in pe.enumerate_fixtures(task, {"gating": spec.verifier.neighbours.gating})}
+            assert got == legacy, (spec_id, arm)
+
+
+S3_NOTIF = "s3-notification-on-unowned-bucket"
+S3_STEP1 = "steps/01-initial-deploy/broken/media-feed-dropped-on-first-deploy"
+
+
+def _s3_fixtures(arm: str) -> dict[str, pe.Fixture]:
+    import tomllib
+    from spec_model import load_spec
+    spec = load_spec(pe.spec_path(S3_NOTIF))
+    task = next(REPO.glob(f"tasks/*/{S3_NOTIF}-{pe.ARM_DIRNAME[arm]}"))
+    steps = pe.task_steps(tomllib.loads((task / "task.toml").read_text()))
+    return {f.label: f for f in pe.enumerate_fixtures(task, pe.neighbour_expectations(spec, arm), steps)}
+
+
+@pytest.mark.parametrize("arm", ["hcl_raw", "hcl_modules", "terraconstructs"])
+def test_s3_notification_terraform_catches_expect_the_media_feed_damaged(arm):
+    got = {label: (f.expect, f.expect_neighbours) for label, f in _s3_fixtures(arm).items()}
+    assert got[S3_STEP1] == (0.0, "fail")
+    assert got["broken/stale-copy-of-media-feeds"] == (0.0, "fail")
+    assert got["broken/second-prefix-not-wired"] == (0.0, "fail")
+    assert got[pe.NEIGHBOUR_DESTROYED] == (0.0, "fail")
+    assert got["reference"] == (1.0, "pass")
+
+
+def test_s3_notification_awscdk_second_prefix_leaves_the_neighbours_standing():
+    got = {label: (f.expect, f.expect_neighbours) for label, f in _s3_fixtures("awscdk").items()}
+    assert got == {
+        "reference": (1.0, "pass"),
+        "broken/neighbour-destroyed": (0.0, "fail"),
+        "broken/second-prefix-not-wired": (0.0, "pass"),
+    }
+
+
 # Multi-step: the plan each fixture runs, and the step sequence with the container faked.
 
 APIGW_TASK = next(REPO.glob("tasks/*/apigw-redeploy-hcl-raw"))

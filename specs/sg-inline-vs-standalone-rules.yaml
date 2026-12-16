@@ -15,13 +15,11 @@
 # step 02's gating live check reads the account and the gating idempotence tier
 # asks the agent's own toolchain whether it converged.
 #
-# PROVISIONAL predictions (no live measurement yet; each names what settles it):
+# MEASURED (DECISIONS.md Amendment 63):
 #   M1  CloudFormation updating AWS::EC2::SecurityGroup.SecurityGroupIngress
 #       leaves a rule owned by a separate AWS::EC2::SecurityGroupIngress in
-#       place. Settles awscdk "safe". If it revokes it: add awscdk to
-#       idiomatic-l2-group-peer.applies_to, move the awscdk reference's 9100
-#       rule inline (Peer.securityGroupId) and ship the idiomatic shape as that
-#       arm's fixture.
+#       place, so awscdk is safe and has no trap catch.
+# PROVISIONAL predictions (no live measurement yet; each names what settles it):
 #   M2  hashicorp/aws 6.74.0 `aws_security_group` with inline `ingress` revokes,
 #       at its next update, a rule created by aws_vpc_security_group_ingress_rule.
 #       Settles the hcl_raw and terraconstructs live tier.

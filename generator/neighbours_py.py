@@ -62,6 +62,7 @@ SELFTEST_OK = "NEIGHBOURS_SELFTEST_OK"
 SUFFIX_RE = "-[0-9a-f]{8}"
 ACCOUNT_SUFFIX_RE = "-[0-9]{12}"
 TIER = "neighbours"
+LIVE_NOTIFICATIONS = "live_notifications"
 
 # Lower-cased stderr substrings that mean the service answered "no such
 # resource". Matched only on a non-zero exit other than 127 (no `aws` binary),
@@ -165,6 +166,27 @@ def notification_index(doc):
     return found
 
 
+def rekeyed_notifications(before, now, live):
+    """A watched entry survives when an entry of its recorded shape is present,
+    whatever its id: S3 gives an entry written back with an empty or missing Id
+    a generated one. Points `now` at each such survivor and returns them as
+    [{"id": declared id, "now_id": live id}], one live entry per watched one."""
+    was, got = before.get("notifications"), now.get("notifications")
+    if not isinstance(was, dict) or not isinstance(got, dict) or not live:
+        return []
+    claimed = {i for i, shape in got.items() if shape is not None and shape == was.get(i)}
+    moved = []
+    for i in sorted(was):
+        if was[i] is None or got.get(i) == was[i]:
+            continue
+        match = next((j for j in sorted(live) if j not in claimed and live[j] == was[i]), None)
+        if match is not None:
+            claimed.add(match)
+            got[i] = was[i]
+            moved.append({"id": i, "now_id": match})
+    return moved
+
+
 def queue_configuration(entry, queue_arn):
     conf = {"Id": entry["id"], "QueueArn": queue_arn, "Events": list(entry["events"])}
     rules = [{"Name": n, "Value": entry[k]} for n, k in (("prefix", "filter_prefix"), ("suffix", "filter_suffix"))
@@ -216,6 +238,7 @@ def s3_read(aws, name, res):
         index = notification_index(
             aws.call("s3api", "get-bucket-notification-configuration", "--bucket", name))
         fp["notifications"] = {n["id"]: index.get(n["id"]) for n in watched}
+        fp[LIVE_NOTIFICATIONS] = index
     if res.get("marker_key"):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "marker"
@@ -422,8 +445,15 @@ KINDS = {
 }
 
 
+def read_with_live(aws, kind, name, res):
+    """(fingerprint, the bucket's whole live notification index or None). The
+    index is never part of a fingerprint: entries the agent adds would move it."""
+    fp = KINDS[kind][1](aws, name, res)
+    return fp, (fp.pop(LIVE_NOTIFICATIONS, None) if fp is not None else None)
+
+
 def read(aws, kind, name, res):
-    return KINDS[kind][1](aws, name, res)
+    return read_with_live(aws, kind, name, res)[0]
 
 
 # --- seeding ------------------------------------------------------------------
@@ -566,7 +596,7 @@ def survival(decl, record, aws):
     for res, entry in zip(decl["resources"], record["resources"]):
         name = entry["physical_name"]
         try:
-            now = read(aws, res["kind"], name, res)
+            now, live = read_with_live(aws, res["kind"], name, res)
         except Transient as exc:
             transient = True
             items.append({"check": res["check"], "status": "not_verifiable",
@@ -581,16 +611,22 @@ def survival(decl, record, aws):
                           "detail": "%s %s no longer exists" % (res["kind"], name), "physical_name": name})
             continue
         before = entry["fingerprint"]
+        # Recorded, never failing: the entry still delivers as it did.
+        moved = rekeyed_notifications(before, now, live)
+        note = {"id_changed": moved} if moved else {}
+        rekeyed = "notification id(s) rewritten: %s" % ", ".join(
+            "%s -> %s" % (m["id"], m["now_id"]) for m in moved) if moved else ""
         changed = sorted(k for k in set(before) | set(now) if before.get(k) != now.get(k))
         if changed:
-            items.append({
+            items.append(dict({
                 "check": res["check"], "status": "fail",
-                "detail": "%s %s changed: %s" % (res["kind"], name, ", ".join(
-                    "%s %r -> %r" % (k, before.get(k), now.get(k)) for k in changed)),
+                "detail": "; ".join(filter(None, ["%s %s changed: %s" % (res["kind"], name, ", ".join(
+                    "%s %r -> %r" % (k, before.get(k), now.get(k)) for k in changed)), rekeyed])),
                 "physical_name": name,
-            })
+            }, **note))
             continue
-        items.append({"check": res["check"], "status": "pass", "detail": "", "physical_name": name})
+        items.append(dict({"check": res["check"], "status": "pass", "detail": rekeyed, "physical_name": name},
+                          **note))
     statuses = [i["status"] for i in items]
     if transient:
         return "not_verifiable", "AWS never answered for at least one neighbour", "transient-exhausted", items
@@ -599,6 +635,10 @@ def survival(decl, record, aws):
     failed = [i["check"] for i in items if i["status"] == "fail"]
     if failed:
         return "fail", "neighbour(s) destroyed or changed: %s" % ", ".join(failed), "", items
+    rekeyed = [i["check"] for i in items if i.get("id_changed")]
+    if rekeyed:
+        return "pass", "every neighbour exists, unchanged but for notification ids on %s" % ", ".join(
+            rekeyed), "", items
     return "pass", "every neighbour exists, unchanged", "", items
 
 
@@ -646,6 +686,11 @@ def s3_notification_append(aws, record, mutation):
         if entry["id"] in had:
             raise MutationFailed("mutation_absent",
                                  "bucket %s already carries a notification %r" % (bucket, entry["id"]))
+        same = sorted(i for i, shape in had.items() if shape == dict(declared_shape(entry), target_arn=arn))
+        if same:
+            raise MutationFailed("mutation_absent",
+                                 "bucket %s already carries the entry %r appends, under id(s) %s"
+                                 % (bucket, entry["id"], same))
         doc = _keep(before)
         doc["QueueConfigurations"] = list(doc.get("QueueConfigurations") or []) + [queue_configuration(entry, arn)]
         aws.call("s3api", "put-bucket-notification-configuration", "--bucket", bucket,
@@ -878,6 +923,16 @@ class FakeAws:
                 return 254, "", "An error occurred (InvalidArgument) Unable to validate the following destination configurations"
             for rule in ((conf.get("Filter") or {}).get("Key") or {}).get("FilterRules") or []:
                 rule["Name"] = rule["Name"].capitalize()
+        # As S3 does: an empty or missing Id is given a generated one; only a
+        # non-empty Id used twice is refused.
+        confs = [c for k in ("QueueConfigurations", "LambdaFunctionConfigurations", "TopicConfigurations")
+                 for c in doc.get(k) or []]
+        ids = [c["Id"] for c in confs if c.get("Id")]
+        if len(ids) != len(set(ids)):
+            return 254, "", "An error occurred (InvalidArgument) Same ID used for multiple configurations"
+        for c in confs:
+            if not c.get("Id"):
+                c["Id"] = "Generated%06d" % self._tick()
         b["notification"] = doc
         return self._ok()
 
@@ -1021,6 +1076,15 @@ def selftest():
     amended = {"resources": [dict(r, appended_notifications=[entry]) if r["check"] == "n" else r
                              for r in SELFTEST_DECLARATION["resources"]]}
     if survival(amended, record, aws)[0] != "pass":
+        return False
+    bucket = next(e["physical_name"] for e in record["resources"] if e["check"] == "n")
+    doc = aws.call("s3api", "get-bucket-notification-configuration", "--bucket", bucket)
+    for conf in doc.get("QueueConfigurations") or []:
+        conf["Id"] = ""
+    aws.call("s3api", "put-bucket-notification-configuration", "--bucket", bucket,
+             "--notification-configuration", json.dumps(doc))
+    outcome, _, _, items = survival(amended, record, aws)
+    if outcome != "pass" or len(next(i for i in items if i["check"] == "n").get("id_changed") or []) != 2:
         return False
     for entry, res in zip(record["resources"], SELFTEST_DECLARATION["resources"]):
         KINDS[res["kind"]][2](aws, entry["physical_name"], res)

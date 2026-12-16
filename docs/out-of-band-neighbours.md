@@ -92,6 +92,20 @@ Every outcome is written to `neighbours-result.json` and to `checks.json`: one
 entry per neighbour plus one `outcome` entry. The row carries them in
 `tier_evidence.checks`.
 
+**A watched notification entry is matched by shape, not by id.** The declared
+id is the spec's handle for the entry and the record's key. The entry survives
+when the bucket holds an entry of its recorded shape (destination type, target
+ARN, events, prefix, suffix), whatever that entry's id. S3 gives an entry
+written back with an empty or missing `Id` a generated one, and aws-cdk-lib's
+notification handler writes foreign entries back that way on update
+(DECISIONS.md Amendment 64), so a correct awscdk solution leaves the other
+team's entries delivering under new ids. That is not a failure. The
+neighbour's result entry lists each such entry under `id_changed`
+(`[{"id": <declared>, "now_id": <live>}]`) and its detail names them, so the
+rewrite stays visible on the row. One live entry stands in for one watched
+entry. The `s3_notification_append` mutation refuses to run when its id is
+already present, and also when an entry of the shape it would add already is.
+
 ## Cleanup
 
 The aws-bench reset, run only for mutating trials, diffs the shard against its

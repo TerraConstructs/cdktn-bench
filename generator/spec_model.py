@@ -62,6 +62,9 @@ Arm = Literal["awscdk", "hcl_raw", "terraconstructs", "hcl_modules"]
 # that declared only this arm and was asked for no path at all.
 TF_SHAPED_ARMS: tuple[str, ...] = tuple(a for a in get_args(Arm) if a != "awscdk")
 
+# A catch fixture's expected neighbours-tier outcome (SCHEMA.md §3, §5.3).
+NeighboursOutcome = Literal["pass", "fail", "any"]
+
 ID_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 PLACEHOLDER_TOKEN_RE = re.compile(r"\{\{([A-Za-z0-9_.\-]+)\}\}")
 
@@ -1073,6 +1076,34 @@ class Catch(BaseModel):
     applies_to: list[Arm] = Field(
         default_factory=lambda: ["awscdk", "hcl_raw", "terraconstructs"]
     )
+    neighbours_outcome: NeighboursOutcome | dict[Arm, NeighboursOutcome] = Field(
+        default="pass",
+        description=(
+            "What the neighbours tier (SCHEMA.md §5.3) reports at the step that "
+            "scores this catch's fixture, which the emulator pre-flight "
+            "(gates/preflight_emulator.py) requires. 'fail' when the mistake IS "
+            "damage to a neighbour; 'any' only when the outcome is not "
+            "deterministic on that arm. A mapping states it per arm and must name "
+            "exactly the arms in applies_to. Anything but the default requires "
+            "verifier.neighbours.enabled (Spec._neighbours_expectations_wellformed)."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _per_arm_neighbours_outcome_covers_applies_to(self) -> "Catch":
+        if isinstance(self.neighbours_outcome, dict) and set(self.neighbours_outcome) != set(self.applies_to):
+            raise ValueError(
+                f"catch {self.name!r}: a per-arm neighbours_outcome must name exactly "
+                f"the arms in applies_to {sorted(self.applies_to)}, got "
+                f"{sorted(self.neighbours_outcome)} -- an arm left out would be "
+                "expected 'pass' without anyone having said so"
+            )
+        return self
+
+    def neighbours_outcome_for(self, arm: Arm) -> NeighboursOutcome:
+        if isinstance(self.neighbours_outcome, dict):
+            return self.neighbours_outcome[arm]
+        return self.neighbours_outcome
 
 
 # --------------------------------------------------------------------------
@@ -1738,6 +1769,18 @@ class Neighbours(BaseModel):
         ),
     )
     resources: list[NeighbourRef] = Field(default_factory=list)
+    live_check_depends: bool = Field(
+        default=False,
+        description=(
+            "The gating live check itself exercises a neighbour (delivers to it, "
+            "reads from it), so destroying one fails the live check too: the "
+            "generator-owned broken/neighbour-destroyed fixture then scores 0.0 "
+            "even when this tier is non-gating, and the emulator pre-flight "
+            "expects that. Requires enabled and a gating live check "
+            "(Spec._neighbours_expectations_wellformed). Not in the declaration "
+            "digest: it states what the live check does, not what the account holds."
+        ),
+    )
 
     @model_validator(mode="after")
     def _wellformed(self) -> "Neighbours":
@@ -2532,6 +2575,26 @@ class Spec(BaseModel):
                 "role that can create and delete the declared resources: they are "
                 "created under the agent's own role (the pre-invoke role), so the "
                 "agent can disturb exactly what the harness created (SCHEMA.md §2.8)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _neighbours_expectations_wellformed(self) -> "Spec":
+        """§3/§5.3. A neighbours expectation is only read by a gate when the
+        tier runs, so one stated without it would be inert."""
+        nb = self.verifier.neighbours
+        stated = [c.name for c in self.catches if c.neighbours_outcome != "pass"]
+        if stated and not nb.enabled:
+            raise ValueError(
+                f"catches {stated} set neighbours_outcome but verifier.neighbours is "
+                "not enabled -- no tier would report the outcome they expect"
+            )
+        live = self.verifier.live_check
+        if nb.live_check_depends and not (nb.enabled and live.enabled and live.gating):
+            raise ValueError(
+                "verifier.neighbours.live_check_depends requires neighbours.enabled "
+                "and a gating live check -- only a gating live check can score the "
+                "neighbour-destroyed fixture 0.0"
             )
         return self
 
