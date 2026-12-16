@@ -10347,7 +10347,10 @@ sanctioned sentence.
   gating live check grades the grant.
 - `caller-identity-arn-as-principal`: any role looked up by name is accepted,
   not only the deploying one (the static artifact cannot tell which role the
-  name names), and a hand-typed ARN of the deploying role (or one built from
+  name names); on awscdk that includes the bootstrap CloudFormation execution
+  role, whose name carries the stack's own account and region and which a
+  live agent chose as the deploying role (reference
+  `solution/principal-is-the-cfn-execution-role`), and a hand-typed ARN of the deploying role (or one built from
   `data.aws_caller_identity.*.account_id` on the Terraform arms, which plan
   JSON cannot tell from the account-root over-grant) is still refused. On
   awscdk "the role this configuration is deployed with" is the agent's own

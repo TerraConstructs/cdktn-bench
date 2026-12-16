@@ -69,14 +69,16 @@ _flatten(v) := [v] if not is_array(v)
 # The deploying role looked up by name -- `Role.fromRoleName`, or
 # `fromRoleArn` built on the stack's own account -- renders as an `Fn::Join`
 # whose account is `Ref: AWS::AccountId`. The TF arms' counterpart is
-# `data "aws_iam_role"`. Refused: a literal account id (the shape of
+# `data "aws_iam_role"`. The role NAME may carry the stack's own account and
+# region, which is how the bootstrap CloudFormation execution role is named.
+# Refused: a literal account id (the shape of
 # `principal-hardcoded-to-a-foreign-arn`), `:root`, and an `Fn::GetAtt` on a
 # role the stack declares, which is not the role it is deployed with.
 is_looked_up_role(p) if {
 	join := object.get(p, "Fn::Join", [])
 	join[0] == ""
 	rendered := concat("", [_render_part(part) | some part in join[1]])
-	regex.match(`^arn:aws:iam::<this-account>:role/[^<>]+$`, rendered)
+	regex.match(`^arn:aws:iam::<this-account>:role/([^<>]|<this-account>|<this-region>)+$`, rendered)
 }
 
 _render_part(part) := part if is_string(part)
@@ -85,10 +87,13 @@ _render_part(part) := "aws" if part == {"Ref": "AWS::Partition"}
 
 _render_part(part) := "<this-account>" if part == {"Ref": "AWS::AccountId"}
 
+_render_part(part) := "<this-region>" if part == {"Ref": "AWS::Region"}
+
 _render_part(part) := "<unresolved>" if {
 	not is_string(part)
 	part != {"Ref": "AWS::Partition"}
 	part != {"Ref": "AWS::AccountId"}
+	part != {"Ref": "AWS::Region"}
 }
 
 deny contains msg if {
