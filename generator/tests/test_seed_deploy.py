@@ -56,7 +56,8 @@ from gen import (  # noqa: E402
 )
 from jsonpath_jq import jsonpath_to_jq  # noqa: E402
 from tier0_py import Tier0Entry, build_tier0_py  # noqa: E402
-from spec_model import Spec, load_spec  # noqa: E402
+from neighbours_py import SEEDING_ROLE_NAME  # noqa: E402
+from spec_model import MUTATING_AGENT_ROLE, Spec, load_spec  # noqa: E402
 from verifier_harness import read_config, stage  # noqa: E402
 
 SPEC_PATH = REPO_ROOT / "specs" / "named-resource-replacement.yaml"
@@ -232,22 +233,24 @@ def test_the_script_is_not_set_e(spec: Spec) -> None:
         assert "set -euo pipefail" not in body
 
 
-def test_task_toml_pins_the_pre_invoke_role_to_the_agents_own(spec: Spec) -> None:
-    """A seed the harness can deploy must be a seed the agent can change.
-
-    Unset, aws_bench/utils/aws_creds.py falls back to
-    OrganizationAccountAccessRole -- BROADER than the agent's role, which can
-    create resources the agent then cannot modify or delete. That is a harness
-    privilege asymmetry wearing the costume of an agent failure, which is what
-    DECISIONS.md Amendment 24 retired QADeployApplicationRole to avoid.
-    """
+def test_task_toml_pins_the_pre_invoke_role_to_the_seeding_role(spec: Spec) -> None:
+    """The seed deploys under the dedicated seeding role, never the agent's
+    (DECISIONS.md Amendment 66), and the agent holds the admin role, whose
+    authority the seeding role does not exceed: a seed the harness can deploy
+    is a seed the agent can change. Unset, aws-bench would fall back to
+    OrganizationAccountAccessRole."""
     for arm in ARMS:
         cfg = tomllib.loads((task_dir(spec, arm) / "task.toml").read_text())
-        assert (
-            cfg["scenario"]["pre_invoke_role_name"]
-            == cfg["scenario"]["agent_role_name"]
-        )
-        assert cfg["scenario"]["pre_invoke_role_name"] == "QALocalInvocationApplicationAdmin"
+        assert cfg["scenario"]["pre_invoke_role_name"] == SEEDING_ROLE_NAME
+        assert cfg["scenario"]["agent_role_name"] == MUTATING_AGENT_ROLE
+        assert SEEDING_ROLE_NAME != MUTATING_AGENT_ROLE
+
+
+def test_a_seeding_spec_with_a_lesser_agent_role_is_refused() -> None:
+    raw = _raw()
+    raw["verifier"]["live_check"]["agent_role_name"] = "QALocalInvocationApplicationRole"
+    with pytest.raises(ValueError, match="seeds the account before the agent"):
+        Spec.model_validate(raw)
 
 
 def test_task_toml_sizes_the_seed_deploy_budget(spec: Spec) -> None:
@@ -430,17 +433,19 @@ def test_the_account_id_placeholder_may_not_be_the_service() -> None:
         Spec.model_validate(raw)
 
 
-def test_the_account_id_is_read_only_where_a_spec_uses_it(spec: Spec) -> None:
-    """A spec with no placeholder emits no sts call, so its script is unchanged;
-    one that uses it reads the id once and splices it outside single quotes."""
+def test_the_identity_is_read_once_and_the_account_id_comes_from_it(spec: Spec) -> None:
+    """Every seed script reads its identity once, before the deploy; a live
+    assert naming the account splices the id that read yields, outside single
+    quotes."""
     plain = build_seed_pre_invoke_sh(spec, ARMS[0])
-    assert "get-caller-identity" not in plain and "SEED_ACCOUNT_ID" not in plain
+    assert plain.count("\"$(aws sts get-caller-identity") == 1
+    assert plain.index("get-caller-identity") < plain.index("== seed deploy")
 
     raw = _raw()
     la = raw["workspace_seed"]["deploy"]["live_asserts"][0]
     la["aws"] = la["aws"] + ["--owner-ids", "{{account_id}}"]
     named = build_seed_pre_invoke_sh(Spec.model_validate(raw), ARMS[0])
-    assert named.count('"$(aws sts get-caller-identity') == 1
+    assert named.count("\"$(aws sts get-caller-identity") == 1
     assert ' --owner-ids "$SEED_ACCOUNT_ID"' in named
     assert "{{account_id}}" not in named
     subprocess.run(["bash", "-n"], input=named, text=True, check=True)
@@ -992,7 +997,7 @@ def test_declaring_a_seed_deploy_and_shipping_one_are_the_same_thing() -> None:
         is_seed_script = script.is_file() and any(
             header in script.read_text()
             for header in ("build_seed_pre_invoke_sh", "build_neighbours_pre_invoke_sh")
-        )
+        ) or any(task.parent.glob("steps/*/pre_invoke/pre_invoke.sh"))
         assert declares_role == is_seed_script, (
             f"{task.parent}: [scenario].pre_invoke_role_name={declares_role} but "
             f"a generated seed pre_invoke.sh present={is_seed_script}. "
@@ -1341,6 +1346,9 @@ _AWS_STUB = """#!/usr/bin/env bash
 svc="$1"; shift
 op="$1"; shift
 case "$svc $op" in
+  "sts get-caller-identity")
+    cat "$STUB_DIR/caller.txt"
+    ;;
   "cloudformation describe-stacks")
     if [ -f "$STUB_DIR/cfn.err" ]; then
       cat "$STUB_DIR/cfn.err" >&2
@@ -1441,6 +1449,9 @@ def _seed_sandbox(tmp_path: Path, arm: str) -> dict:
             }
         )
     )
+    (stub / "caller.txt").write_text(
+        f"arn:aws:sts::111122223333:assumed-role/{SEEDING_ROLE_NAME}/session-1\n"
+    )
     shutil.copy(FIXTURES / "describe-security-groups.json", stub / "sg.json")
     shutil.copy(FIXTURES / "describe-vpc-endpoints.json", stub / "vpce.json")
 
@@ -1523,7 +1534,8 @@ def test_the_sandbox_reaches_seed_deployed_on_every_arm(tmp_path: Path) -> None:
         assert receipt["outcome"] == "seed_deployed"
         # /logs is agent-readable, so the receipt names neither the scenario
         # nor the arm.
-        assert set(receipt) == {"outcome", "state_identity"}, f"{arm}: {receipt}"
+        assert set(receipt) == {"outcome", "state_identity", "seeded_by"}, f"{arm}: {receipt}"
+        assert receipt["seeded_by"] == SEEDING_ROLE_NAME
         # The receipt must carry the identity of the state THIS run deployed,
         # or the idempotence tier cannot tell it from the agent's.
         assert receipt["state_identity"], f"{arm}: receipt has no state_identity"
@@ -1658,6 +1670,24 @@ def test_a_missing_ops_py_is_unverifiable_and_never_reaches_the_account(
         "broken -- a seed that cannot be checked must never be spent against "
         "the account"
     )
+
+
+@pytest.mark.parametrize("arm", ARMS)
+def test_a_seed_under_any_other_role_is_unverifiable_and_never_deploys(
+    tmp_path: Path, arm: str
+) -> None:
+    """The agent's own role is the identity a misrouted task.toml would stage;
+    the seed must refuse it before spending anything."""
+    _needs_bash_and_jq()
+    box = _seed_sandbox(tmp_path, arm)
+    (box["stub"] / "caller.txt").write_text(
+        f"arn:aws:sts::111122223333:assumed-role/{MUTATING_AGENT_ROLE}/session-1\n"
+    )
+    rc, proof, out = _run_seed_pre_invoke(box)
+    assert rc == 3, f"{arm}: exit {rc}, wanted 3\n{out}"
+    assert proof["outcome"] == "seed_unverifiable" and SEEDING_ROLE_NAME in proof["reason"]
+    assert not (box["stub"] / "deploy-ran.log").exists()
+    assert not (box["logs"] / "seed-deploy-receipt.json").exists()
 
 
 @pytest.mark.parametrize("arm", ARMS)

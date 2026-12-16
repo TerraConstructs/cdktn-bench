@@ -29,7 +29,7 @@ resource "aws_subnet" "worker_b" {
 }
 
 resource "aws_launch_template" "worker" {
-  name          = "cdktn-bench-worker-fleet"
+  name          = "worker-fleet"
   image_id      = "ami-0c55b159cbfafe1f0"
   instance_type = "t3.small"
 

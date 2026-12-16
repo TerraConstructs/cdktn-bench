@@ -15,7 +15,7 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 
 cat > main.tf <<'HCL'
 resource "aws_iam_role" "orders" {
-  name = "cdktn-bench-orders-api-role"
+  name = "orders-api-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

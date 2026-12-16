@@ -16,7 +16,7 @@ resource "aws_kms_key" "archive" {
 }
 
 resource "aws_s3_bucket" "archive" {
-  bucket = "cdktn-bench-document-archive"
+  bucket = "harbrook-document-archive"
 }
 
 # BUG: aws_s3_bucket_versioning is entirely absent (subresource-omitted).

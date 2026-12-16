@@ -34,7 +34,7 @@ cat > main.tf <<'HCL'
 module "archive" {
   source = "./vendored-s3-bucket"
 
-  bucket = "cdktn-bench-document-archive"
+  bucket = "harbrook-document-archive"
 }
 HCL
 

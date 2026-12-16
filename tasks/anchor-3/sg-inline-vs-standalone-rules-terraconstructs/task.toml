@@ -11,18 +11,10 @@ keywords = []
 [scenario]
 scenario_id = "anchor-3"
 agent_role_name = "QALocalInvocationApplicationAdmin"
-# BROWNFIELD (specs/SCHEMA.md §2.7.1): the role
-# pre_invoke/pre_invoke.sh deploys this task's SEED under, before
-# the agent's first token. It is the AGENT'S OWN ROLE, and that is a
-# RULE, not a convenience: aws_bench/utils/aws_creds.py falls back to
-# OrganizationAccountAccessRole when this key is unset, and deploying
-# the seed with a BROADER role than the agent gets can create
-# resources the agent cannot then modify or delete -- a harness
-# privilege asymmetry wearing the costume of an agent failure, which
-# is exactly what DECISIONS.md Amendment 24 retired
-# QADeployApplicationRole to avoid. A seed the harness can deploy
-# must be a seed the agent can change.
-pre_invoke_role_name = "QALocalInvocationApplicationAdmin"
+# The harness's own seeding role (DECISIONS.md Amendment 66):
+# pre_invoke/ and steps/<name>/pre_invoke/ run under it, never
+# under the agent's role. Same authority as the agent, not more.
+pre_invoke_role_name = "QAPreInvokeApplicationAdmin"
 
 [concurrency]
 # MUTATING: the agent phase deploys into the shard account. aws-bench

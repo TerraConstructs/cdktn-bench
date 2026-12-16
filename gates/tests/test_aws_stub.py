@@ -67,7 +67,7 @@ class TestRoutes:
         assert status == 200
         assert (
             b"<Arn>arn:aws:sts::123456789012:assumed-role/"
-            b"cdktn-bench-gate/gate-session</Arn>" in body
+            b"infra-deployer/gate-session</Arn>" in body
         )
         assert b"<UserId>AROACKCEVSQ6C2EXAMPLE:gate-session</UserId>" in body
 
@@ -78,12 +78,12 @@ class TestRoutes:
         with running_stub() as env:
             status, body = _post(
                 env,
-                b"Action=GetRole&RoleName=cdktn-bench-gate&Version=2010-05-08",
+                b"Action=GetRole&RoleName=infra-deployer&Version=2010-05-08",
                 {"Content-Type": "application/x-www-form-urlencoded"},
             )
         assert status == 200
-        assert b"<Arn>arn:aws:iam::123456789012:role/cdktn-bench-gate</Arn>" in body
-        assert b"<RoleName>cdktn-bench-gate</RoleName>" in body
+        assert b"<Arn>arn:aws:iam::123456789012:role/infra-deployer</Arn>" in body
+        assert b"<RoleName>infra-deployer</RoleName>" in body
 
     def test_get_role_for_any_other_name_is_no_such_entity_not_a_fake_role(self):
         """A stub that invented a role for every name asked would let a plan
@@ -202,3 +202,17 @@ class TestLifecycle:
         with socket.socket() as sock:
             sock.settimeout(5)
             assert sock.connect_ex(("127.0.0.1", port)) != 0
+
+
+def test_reference_role_lookups_name_the_stub_role():
+    """The `caller-identity-arn-as-principal` references that look the deploying
+    role up by name hardcode the stub's role: renaming one without the other
+    fails their plan offline with NoSuchEntity."""
+    lookups = ("fromRoleName(", 'data "aws_iam_role"', "DataAwsIamRole(")
+    refs = [
+        p for p in REPO_ROOT.glob("tasks/*/caller-identity-arn-as-principal-*/solution/**/solve.sh")
+        if "broken" not in p.parts and any(x in p.read_text() for x in lookups)
+    ]
+    assert len(refs) == 4, refs
+    for path in refs:
+        assert f'"{aws_stub.GATE_ROLE}"' in path.read_text(), path

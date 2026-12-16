@@ -276,6 +276,14 @@ mechanism silently getting more authority than another's). Concretely:
    from narrowing this role. Do **not** reintroduce a bespoke scoped deploy
    role per scenario.
 
+A third role in the same stack, `QAPreInvokeApplicationAdmin`, is never an agent
+role: it is the harness's seeding role, which the generator puts in
+`pre_invoke_role_name` for every task that seeds the account (a seed deploy,
+out-of-band neighbours, a step mutation; DECISIONS.md Amendment 66). It carries
+the admin role's policies and no more, so a spec that seeds must set
+`agent_role_name: "QALocalInvocationApplicationAdmin"`; the spec model refuses
+any other.
+
 ---
 
 ## 3. Decide read-only vs. mutating

@@ -1,5 +1,5 @@
 import { Stack, StackProps } from 'aws-cdk-lib';
-import { AccountPrincipal, Effect, IRole, ManagedPolicy, PolicyStatement, Role } from 'aws-cdk-lib/aws-iam';
+import { AccountPrincipal, ArnPrincipal, Effect, IRole, ManagedPolicy, PolicyStatement, Role } from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 
 /**
@@ -9,6 +9,8 @@ import { Construct } from 'constructs';
  *
  * - QALocalInvocationApplicationRole  (read-only agent role for introspection tasks)
  * - QALocalInvocationApplicationAdmin (AdministratorAccess agent role for mutation tasks)
+ *
+ * plus this bench's own seeding role, QAPreInvokeApplicationAdmin (below).
  *
  * DEPLOY IDENTITY MODEL (DECISIONS.md Amendment 24, 2026-08-13). Mutation
  * scenarios (a live apply/modify/re-apply loop) run the agent as
@@ -52,6 +54,7 @@ import { Construct } from 'constructs';
 export class QARolesStack extends Stack {
     public readonly readonlyRole: IRole;
     public readonly adminRole: IRole;
+    public readonly seedingRole: IRole;
 
     constructor(scope: Construct, id: string, props?: StackProps) {
         super(scope, id, props);
@@ -104,6 +107,23 @@ export class QARolesStack extends Stack {
         this.adminRole = new Role(this, 'QALocalInvocationApplicationAdmin', {
             roleName: 'QALocalInvocationApplicationAdmin',
             assumedBy: new AccountPrincipal(accountId),
+            managedPolicies: [
+                ManagedPolicy.fromAwsManagedPolicyName('AdministratorAccess'),
+                ManagedPolicy.fromAwsManagedPolicyName('AmazonBedrockFullAccess'),
+            ],
+        });
+
+        // ── QAPreInvokeApplicationAdmin (the harness's seeding role) ──
+        // Every task's pre_invoke_role_name: seed deploys, out-of-band
+        // neighbours and between-step mutations run under it, so the agent
+        // never holds the identity that seeded (DECISIONS.md Amendment 66).
+        // Same policies as the admin agent role, never more, so the agent can
+        // change or delete whatever it seeds. Only OrganizationAccountAccessRole,
+        // the session aws-bench chains every phase role through, may assume it.
+        // Name pinned by generator/neighbours_py.py::SEEDING_ROLE_NAME.
+        this.seedingRole = new Role(this, 'QAPreInvokeApplicationAdmin', {
+            roleName: 'QAPreInvokeApplicationAdmin',
+            assumedBy: new ArnPrincipal(`arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`),
             managedPolicies: [
                 ManagedPolicy.fromAwsManagedPolicyName('AdministratorAccess'),
                 ManagedPolicy.fromAwsManagedPolicyName('AmazonBedrockFullAccess'),

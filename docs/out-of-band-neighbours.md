@@ -37,9 +37,12 @@ collateral is one comment line above it in its spec.
 ## Flow
 
 1. **Before the agent.** `pre_invoke/pre_invoke.sh` runs `neighbours.py seed`
-   under `[scenario].pre_invoke_role_name`. It creates each out-of-band
+   under `[scenario].pre_invoke_role_name`, the harness's own seeding role
+   `QAPreInvokeApplicationAdmin` (`DECISIONS.md` Amendment 66), which the agent
+   never holds. It refuses any other identity, creates each out-of-band
    resource as `<name_prefix>-<8 hex>`, then reads every neighbour and writes
-   the fingerprints to `/logs/neighbours-record.json`. A neighbour that is
+   the fingerprints to `/logs/neighbours-record.json`, with `seeded_by` naming
+   the seeding role. A neighbour that is
    missing, unlike its declaration, or unreadable aborts the trial before the
    agent starts (exit 2 or 3, verdict in `/logs/pre_invoke/neighbours-proof.json`).
    On a §2.7.1 seed-deploy spec this runs after the seed's own proof and before
@@ -47,7 +50,8 @@ collateral is one comment line above it in its spec.
 2. **After the agent.** `tests/verify.py` calls `tests/neighbours.py::main`.
    That runs `tests/tiers.py` unchanged up to idempotence, then the neighbours
    tier, then teardown. The tier checks the record against the declaration in
-   `tests/verify.py`, re-reads each neighbour live, and compares.
+   `tests/verify.py` (a record not `seeded_by` the seeding role is
+   `run_invalid`), re-reads each neighbour live, and compares.
 3. **After the trial.** aws-bench's mutating reset deletes everything absent
    from the shard's baseline. The task deletes nothing itself.
 
@@ -57,7 +61,8 @@ The seeding runs once, from the task-level `pre_invoke/`, before step 1. Every
 step's verifier runs the tier, non-gating, against a declaration scoped to that
 step (`specs/SCHEMA.md` §5.3, per-step survival). Between steps, a step may
 declare an out-of-band mutation (`steps[].pre_invoke.out_of_band_mutations`,
-§2.6): its `pre_invoke.sh` runs `neighbours.py mutate` with that step's own copy
+§2.6): its `pre_invoke.sh` runs `neighbours.py mutate`, under the same seeding
+role, with that step's own copy
 of the module and `mutations.json`, appends one notification entry to a seeded
 bucket, proves it, adds that entry's fingerprint to the record, and writes
 `/logs/step-receipts/<step>-pre-invoke.json`, a digest that names no resource.

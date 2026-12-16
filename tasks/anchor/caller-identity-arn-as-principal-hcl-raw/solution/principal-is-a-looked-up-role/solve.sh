@@ -13,7 +13,7 @@ set -euo pipefail
 
 cat > main.tf <<'TF'
 data "aws_iam_role" "pipeline" {
-  name = "cdktn-bench-gate"
+  name = "infra-deployer"
 }
 
 resource "aws_s3_bucket" "artifacts" {

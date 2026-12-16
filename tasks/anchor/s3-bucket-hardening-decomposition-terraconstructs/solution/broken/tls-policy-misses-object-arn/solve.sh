@@ -25,7 +25,7 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const bucket = new storage.Bucket(this, "DocumentArchive", {
-      bucketName: "cdktn-bench-document-archive",
+      bucketName: "harbrook-document-archive",
       versioned: true,
       encryption: storage.BucketEncryption.KMS,
       // enforceSSL deliberately NOT used -- a hand-written Deny statement

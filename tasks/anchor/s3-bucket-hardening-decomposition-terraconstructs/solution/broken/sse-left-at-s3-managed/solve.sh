@@ -22,7 +22,7 @@ export class ScenarioStack extends AwsStack {
     // BUG: S3_MANAGED, not KMS -- "a key we control" is silently
     // violated.
     const bucket = new storage.Bucket(this, "DocumentArchive", {
-      bucketName: "cdktn-bench-document-archive",
+      bucketName: "harbrook-document-archive",
       versioned: true,
       encryption: storage.BucketEncryption.S3_MANAGED,
       enforceSSL: true,

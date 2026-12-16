@@ -15,14 +15,14 @@ module "uploads" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket = "cdktn-bench-s3-lambda-log-retention-upload"
+  bucket = "harbrook-upload-intake"
 }
 
 module "handler" {
   source  = "terraform-aws-modules/lambda/aws"
   version = "8.13.4"
 
-  function_name = "cdktn-bench-s3-lambda-log-retention-handler"
+  function_name = "upload-handler"
   handler       = "index.handler"
   runtime       = "nodejs22.x"
 

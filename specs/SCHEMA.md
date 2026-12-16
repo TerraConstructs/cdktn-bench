@@ -1099,7 +1099,6 @@ workspace_seed:
   seed_asserts: ...          # unchanged — GENERATION-time parity, `make seed-parity`
   deploy:                    # NEW, optional
     timeout_sec: 2400.0      # optional, default 1800.0
-    role_name: null          # optional, default verifier.live_check.agent_role_name
     live_asserts:            # REQUIRED, min 1 entry, >=1 must set pins_catch
       - name: <kebab-case, unique>
         description: <string>
@@ -1133,14 +1132,21 @@ gets *placed*.
 **Credentials, role, region.** `_run_phase_script` stages one AWS profile per
 account tag (`~/.aws/config` with a `credential_process`, refreshed from the host)
 for `[scenario].pre_invoke_role_name` and blanks every ambient `AWS_*`
-credential var. The generator sets that role to the **agent's own**
-(`verifier.live_check.agent_role_name`), and that is a rule, not a default:
-`aws_creds.py` falls back to `OrganizationAccountAccessRole` when the key is
-unset, and deploying the seed with a broader role can create resources the
-agent cannot then modify or delete — a harness privilege asymmetry wearing the
-costume of an agent failure, the exact failure `DECISIONS.md` Amendment 24
-retired `QADeployApplicationRole` to avoid. *A seed the harness can deploy must
-be a seed the agent can change.* The script exports `AWS_DEFAULT_REGION`
+credential var. The generator sets that role to the harness's dedicated
+**seeding role**, `QAPreInvokeApplicationAdmin` (`DECISIONS.md` Amendment 66),
+on every task that seeds: never the agent's, so the agent never holds the
+identity that seeded. It is defined beside the agent roles in
+`scenarios/anchor/scenario/cdk_app/stacks/qa_roles_stack.ts`, carries the same
+policies as the mutating agent role `QALocalInvocationApplicationAdmin` and
+never more, and only `OrganizationAccountAccessRole` may assume it. A spec that
+seeds must name that agent role (`Spec._seeding_never_outranks_the_agent`):
+with less authority than the seeder, the agent could not change or delete
+what was seeded, a harness privilege gap wearing the costume of an agent
+failure (Amendment 24). *A seed the harness can deploy must be a seed the agent
+can change.* Before the deploy, the script reads its identity from
+`sts:GetCallerIdentity` and exits `seed_unverifiable` unless it is a session of
+the seeding role; the receipt records the role as `seeded_by`. Left unset,
+`aws_creds.py` would fall back to `OrganizationAccountAccessRole`. The script exports `AWS_DEFAULT_REGION`
 itself, because the staged profiles carry no region, aws-bench sets
 `AWS_REGION` for the agent phase only, and neither the
 arm images nor `task.toml` set one — without it every `aws` call dies with exit
@@ -1231,7 +1237,8 @@ unreachable from the agent phase.
    seed gets in `_prepare` — never a 0.0. The two files are emitted by one
    generator branch, and a test asserts the biconditional (`task.toml` declares
    `pre_invoke_role_name` **iff** the task ships a generated
-   `pre_invoke/pre_invoke.sh`) across every task dir in the repo.
+   `pre_invoke/pre_invoke.sh` or a step `pre_invoke/`) across every task dir in
+   the repo.
 
 **Three verdicts**, written to `/logs/pre_invoke/seed-proof.json` and shaped
 like `live_check`'s and `idempotence`'s own three-valued contracts (§5, §5.1):
@@ -1414,7 +1421,8 @@ out_of_band:
 
 Resources that exist in the account before the agent's first token and that
 **no arm's IaC manages**. `pre_invoke/pre_invoke.sh` creates them by direct API
-call, identically on every arm, under `[scenario].pre_invoke_role_name`. The
+call, identically on every arm, under `[scenario].pre_invoke_role_name`, the
+seeding role (§2.7.1). The
 premise is the account's, not the workspace's, so the field is top-level and
 independent of §2.7: a greenfield spec can carry it.
 
@@ -1486,11 +1494,11 @@ suffix (`docs/out-of-band-neighbours.md`).
   measurement;
 - `verifier.live_check.concurrency_mode: mutating`, so aws-bench holds the
   shard exclusively and resets the account after the trial;
-- `verifier.live_check.agent_role_name` set and not the read-only
-  `QALocalInvocationApplicationRole`. A neighbours-only task (no §2.7.1 seed
-  deploy) runs `pre_invoke.sh` under the agent's own role, which must be able to
-  create the resources; the agent can therefore also delete them, which is what
-  the tier measures;
+- `verifier.live_check.agent_role_name: QALocalInvocationApplicationAdmin`, the
+  seeding role's equal (§2.7.1), so the agent can delete what the harness
+  created, which is what the tier measures. `neighbours.py` refuses to seed or
+  mutate under any role but the seeding role, and the record it writes names
+  that role as `seeded_by`; a record that names another is `run_invalid`;
 - on a multi-step spec (§2.6), `verifier.neighbours.gating: false`; see §5.3's
   per-step survival.
 

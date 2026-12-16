@@ -10,7 +10,7 @@ set -euo pipefail
 
 cat > main.tf <<'TF'
 locals {
-  bucket_name = "cdktn-bench-release-artifact-store"
+  bucket_name = "harbrook-release-artifact-store"
 }
 
 module "artifacts" {

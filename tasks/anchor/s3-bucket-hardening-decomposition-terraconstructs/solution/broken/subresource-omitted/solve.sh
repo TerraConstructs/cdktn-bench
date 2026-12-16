@@ -20,7 +20,7 @@ export class ScenarioStack extends AwsStack {
 
     // BUG: `versioned` is never set (subresource-omitted).
     const bucket = new storage.Bucket(this, "DocumentArchive", {
-      bucketName: "cdktn-bench-document-archive",
+      bucketName: "harbrook-document-archive",
       encryption: storage.BucketEncryption.KMS,
       enforceSSL: true,
     });

@@ -21,11 +21,11 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 
 cat > main.tf <<'HCL'
 resource "aws_s3_bucket" "upload" {
-  bucket = "cdktn-bench-s3-lambda-log-retention-upload"
+  bucket = "harbrook-upload-intake"
 }
 
 resource "aws_iam_role" "handler" {
-  name = "cdktn-bench-s3-lambda-log-retention-handler-role"
+  name = "upload-handler-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -37,7 +37,7 @@ resource "aws_iam_role" "handler" {
 }
 
 resource "aws_lambda_function" "handler" {
-  function_name = "cdktn-bench-s3-lambda-log-retention-handler"
+  function_name = "upload-handler"
   role          = aws_iam_role.handler.arn
   handler       = "index.handler"
   runtime       = "nodejs22.x"

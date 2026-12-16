@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote
 
 ACCOUNT = os.environ.get("AWS_STUB_ACCOUNT_ID", "123456789012")
-GATE_ROLE = "cdktn-bench-gate"
+GATE_ROLE = "infra-deployer"
 GATE_SESSION = "gate-session"
 GATE_ROLE_ID = "AROACKCEVSQ6C2EXAMPLE"
 STS = f"""<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">

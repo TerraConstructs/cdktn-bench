@@ -81,11 +81,11 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const bucket = new storage.Bucket(this, "MediaBucket", {
-      bucketName: "cdktn-bench-media-ingest-media",
+      bucketName: "harbrook-media-ingest-media",
     });
 
     const fn = new compute.LambdaFunction(this, "IngestHandler", {
-      functionName: "cdktn-bench-media-ingest-transcode",
+      functionName: "media-ingest-transcode",
       runtime: compute.Runtime.NODEJS_22_X,
       handler: "index.handler",
       code: compute.Code.fromInline(
@@ -94,7 +94,7 @@ export class ScenarioStack extends AwsStack {
     });
 
     const auditTopic = new notify.Topic(this, "AuditTopic", {
-      topicName: "cdktn-bench-media-ingest-audit",
+      topicName: "media-ingest-audit",
     });
 
     // ONE bucket, TWO addEventNotification calls -- both accumulate into

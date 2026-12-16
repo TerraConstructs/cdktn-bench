@@ -36,7 +36,7 @@ set -euo pipefail
 
 cat > main.tf <<'HCL'
 resource "aws_dynamodb_table" "orders" {
-  name         = "cdktn-bench-ddb-gsi-attribute-definitions-orders-broken-missing-gsi"
+  name         = "orders-broken-missing-gsi"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "orderId"
 

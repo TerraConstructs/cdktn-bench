@@ -16,14 +16,14 @@ module "media" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket = "cdktn-bench-media-ingest-media"
+  bucket = "harbrook-media-ingest-media"
 }
 
 module "ingest" {
   source  = "terraform-aws-modules/lambda/aws"
   version = "8.13.4"
 
-  function_name = "cdktn-bench-media-ingest-transcode"
+  function_name = "media-ingest-transcode"
   handler       = "index.handler"
   runtime       = "nodejs22.x"
 
@@ -65,7 +65,7 @@ module "audit" {
   source  = "terraform-aws-modules/sns/aws"
   version = "7.2.0"
 
-  name = "cdktn-bench-media-ingest-audit"
+  name = "media-ingest-audit"
 
   create_topic_policy = false
   topic_policy        = data.aws_iam_policy_document.audit.json

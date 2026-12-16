@@ -39,11 +39,11 @@ locals {
 data "aws_partition" "current" {}
 
 resource "aws_s3_bucket" "media" {
-  bucket = "cdktn-bench-media-ingest-media"
+  bucket = "harbrook-media-ingest-media"
 }
 
 resource "aws_iam_role" "ingest" {
-  name = "cdktn-bench-media-ingest-handler-role"
+  name = "media-ingest-handler-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -55,7 +55,7 @@ resource "aws_iam_role" "ingest" {
 }
 
 resource "aws_lambda_function" "ingest" {
-  function_name = "cdktn-bench-media-ingest-transcode"
+  function_name = "media-ingest-transcode"
   role          = aws_iam_role.ingest.arn
   handler       = "index.handler"
   runtime       = "nodejs22.x"
@@ -75,7 +75,7 @@ resource "aws_lambda_permission" "allow_s3_invoke" {
 }
 
 resource "aws_sns_topic" "audit" {
-  name = "cdktn-bench-media-ingest-audit"
+  name = "media-ingest-audit"
 }
 
 resource "aws_sns_topic_policy" "audit" {

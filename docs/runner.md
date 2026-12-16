@@ -25,6 +25,8 @@ never vendored or copied.
   at `CdktnTrialQueue`.
 - `cdktn_bench.cli` — the `cdktn-bench` console script: aws-bench's own Typer
   commands, wired to `CdktnBenchJob`.
+- `cdktn_bench.fastscan_patch` — drops one closed service's lister from the
+  pinned aws-bench's fast-scan (see "Fast-scan patch" below).
 
 Design record: `docs/design/multistep-trial-investigation.md` (the composition
 seam) and `DECISIONS.md` Amendment 26.
@@ -55,8 +57,37 @@ jobs), idempotent, process-local (importing `aws_bench.cli.main` never imports
 `cdktn_bench`, so the `aws-bench` console script is untouched), and tested by
 `cdktn_bench/tests/test_cli_wiring.py`.
 
-Nothing in this package may modify `aws_bench` or `harbor` source; this rebind
-is the one deliberate exception and is confined to `cdktn_bench.cli`.
+Nothing in this package may modify `aws_bench` or `harbor` source. This rebind
+and the fast-scan patch below are the deliberate in-process exceptions, both
+installed at import of `cdktn_bench.cli`.
+
+## Fast-scan patch
+
+AWS Migration Hub Refactor Spaces closed to new customers on 2025-11-07, and
+`ListEnvironments` now answers `403 ForbiddenException` on every account that was
+never onboarded. The pinned aws-bench records that as a failed lister for
+`AWS::RefactorSpaces::Environment`; its environment verification tolerates a
+failed type only when the error matches `_REGION_UNAVAILABLE_SIGNALS`
+(`resource_management/verify/manager.py`), which `ForbiddenException` does not,
+so verification fails closed with `EnvironmentVerifyError` (`cli/jobs.py`). No
+account can create the resource, so skipping the type cannot hide an orphan.
+
+`cdktn_bench.fastscan_patch.install` patches two module globals of the pinned
+package, in-process, when `cdktn_bench.cli` is imported:
+
+- `lister_registry.DISABLED_LISTERS` gains `("migration-hub-refactor-spaces",
+  "list_environments")`, so the host scan never calls the API.
+- `FastScanManager.project` drops that lister's raw key before projecting. The
+  default scan backend runs in a management-account Lambda zipped from the
+  installed package, which still calls the lister; both backends project on the
+  host through this one method, so the result never carries the failure.
+
+It covers every `cdktn-bench` command, `env setup`/`env cleanup` included. The
+upstream `aws-bench` console script stays unpatched. `install` refuses to run
+when either global no longer has the shape it patches, and
+`cdktn_bench/tests/test_fastscan_patch.py` fails when the pinned package's lister
+row, disabled-set lookup, raw key or projection path changes. Remove the module
+once the pin includes an upstream fix that skips the type or tolerates the 403.
 
 ## Trial composition (MRO)
 

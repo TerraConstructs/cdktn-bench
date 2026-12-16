@@ -299,8 +299,8 @@ account.
 
 Nothing exists before step 1. The agent creates both queues. The only harness
 action is the G1 mutation between steps 01 and 02, run under
-`[scenario].pre_invoke_role_name`. That is the agent's own admin role, as SCHEMA
-§2.7.1 requires.
+`[scenario].pre_invoke_role_name`. That is the dedicated seeding role, with the
+agent admin role's authority and no more, as SCHEMA §2.7.1 requires.
 
 ### 1.7 Cost and feasibility
 

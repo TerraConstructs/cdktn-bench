@@ -118,11 +118,11 @@ command -v python3 >/dev/null 2>&1 \
   || fail neighbours_unverifiable "/pre_invoke/neighbours.py did not answer its own --selftest with NEIGHBOURS_SELFTEST_OK. NOT a claim about the account" 3
 
 cd /app/project || fail seed_unverifiable "no /app/project in this container" 3
-# The live asserts below name resources by this account's id.
-SEED_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text 2>/logs/pre_invoke/account-id.err)" \
-  || fail seed_unverifiable "aws sts get-caller-identity failed, so the account id the live asserts name is unknown: $(head -c 400 /logs/pre_invoke/account-id.err). NOT a claim about the account" 3
-[[ "$SEED_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] \
-  || fail seed_unverifiable "aws sts get-caller-identity answered '$SEED_ACCOUNT_ID', not a 12-digit account id. NOT a claim about the account" 3
+SEED_CALLER_ARN="$(aws sts get-caller-identity --query Arn --output text 2>/logs/pre_invoke/caller.err)" \
+  || fail seed_unverifiable "aws sts get-caller-identity failed, so the identity this seed would be deployed under is unknown: $(head -c 400 /logs/pre_invoke/caller.err). NOT a claim about the account" 3
+[[ "$SEED_CALLER_ARN" =~ ^arn:aws:sts::([0-9]{12}):assumed-role/QAPreInvokeApplicationAdmin/ ]] \
+  || fail seed_unverifiable "this seed would be deployed as '$SEED_CALLER_ARN', not under the seeding role QAPreInvokeApplicationAdmin: task.toml's pre_invoke_role_name is wrong. NOT a claim about the account" 3
+SEED_ACCOUNT_ID="${BASH_REMATCH[1]}"
 
 # ---- 1. DEPLOY -------------------------------------------------------
 # The arm's OWN output_contract.deploy_command, verbatim -- the same
@@ -328,11 +328,12 @@ python3 /pre_invoke/neighbours.py seed /pre_invoke/neighbours.json /logs/pre_inv
 # against the state it finds after the agent phase. Unchanged means the
 # agent applied NOTHING and would otherwise have inherited the seed's
 # own convergence as a `converged` verdict. See SEED_STATE_IDENTITY_JQ.
-# No scenario id and no arm: /logs is readable by the agent, the id may
-# name the pitfall, and the verifier reads only these two fields
-# (generator/tests/test_seed_deploy.py pins the key set).
-jq -n --arg identity "$seed_state_identity" \
-  '{outcome:"seed_deployed", state_identity:$identity}' \
+# `seeded_by`: the role the seed was deployed under, proven before the
+# deploy. No scenario id and no arm: /logs is readable by the agent, the
+# id may name the pitfall (generator/tests/test_seed_deploy.py pins the
+# key set).
+jq -n --arg identity "$seed_state_identity" --arg role "QAPreInvokeApplicationAdmin" \
+  '{outcome:"seed_deployed", state_identity:$identity, seeded_by:$role}' \
   > /logs/seed-deploy-receipt.json \
   || fail seed_unverifiable "could not write the seed receipt to /logs/seed-deploy-receipt.json -- the verifier fails closed without it" 3
 

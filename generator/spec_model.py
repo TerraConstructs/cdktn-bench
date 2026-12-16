@@ -737,6 +737,11 @@ _VACUOUS_ON_AN_EMPTY_ACCOUNT = frozenset({"not_exists", "absent_or_eq", "not_reg
 # arms run in different shard accounts at once.
 ACCOUNT_ID_PLACEHOLDER = "{{account_id}}"
 
+# The agent role of a mutating spec, aws-bench's own (DECISIONS.md Amendment
+# 24). A spec that seeds the account must name it: the seeding role carries the
+# same AdministratorAccess.
+MUTATING_AGENT_ROLE = "QALocalInvocationApplicationAdmin"
+
 
 def _strings_in(value: object) -> list[str]:
     if isinstance(value, str):
@@ -954,13 +959,6 @@ class WorkspaceSeedDeploy(BaseModel):
     # (`_run_phase_script` passes it straight to ScriptRunner), so size it for
     # the slowest runner you will ever use: a seed timeout ABORTS the trial.
     timeout_sec: float = 1800.0
-    # Overrides `[scenario].pre_invoke_role_name`. Default (None) is the AGENT's
-    # own role, `verifier.live_check.agent_role_name`, and that is a rule: a
-    # seed the harness can deploy must be a seed the agent can change. Deploying
-    # under the broader OrganizationAccountAccessRole fallback can create
-    # resources the agent's role cannot modify or delete, turning a harness
-    # privilege asymmetry into a fake agent failure (DECISIONS.md Amendment 24).
-    role_name: str | None = None
     # THREE rules, none of which proves an assert can fail. min_length=1 is the
     # counting half: there is always at least one live assert. The two in
     # `SeedLiveAssert._wellformed` stop the count being satisfiable for free,
@@ -2569,12 +2567,28 @@ class Spec(BaseModel):
                 "without mutating authority cannot disturb a neighbour, which would "
                 "make every survival verdict a free pass (SCHEMA.md §5.3)"
             )
-        if oob is not None and live.agent_role_name in (None, "QALocalInvocationApplicationRole"):
+        return self
+
+    @model_validator(mode="after")
+    def _seeding_never_outranks_the_agent(self) -> "Spec":
+        """Harness seeding (a seed deploy, out-of-band resources, a step's
+        pre_invoke) runs under the dedicated seeding role, which carries
+        AdministratorAccess (DECISIONS.md Amendment 66). The agent must hold the
+        same authority, or it could not change or delete what was seeded and a
+        harness privilege gap would read as an agent failure (Amendment 24)."""
+        seeds = (
+            (self.workspace_seed is not None and self.workspace_seed.deploy is not None)
+            or self.out_of_band is not None
+            or any(s.pre_invoke is not None for s in self.steps or [])
+        )
+        role = self.verifier.live_check.agent_role_name
+        if seeds and role != MUTATING_AGENT_ROLE:
             raise ValueError(
-                "out_of_band requires verifier.live_check.agent_role_name to name a "
-                "role that can create and delete the declared resources: they are "
-                "created under the agent's own role (the pre-invoke role), so the "
-                "agent can disturb exactly what the harness created (SCHEMA.md §2.8)"
+                f"this spec seeds the account before the agent, so "
+                f"verifier.live_check.agent_role_name must be {MUTATING_AGENT_ROLE!r}, "
+                f"not {role!r}: the seeding role has its authority, and an agent "
+                "with less could not change or delete what the harness created "
+                "(SCHEMA.md §2.7.1, §2.8)"
             )
         return self
 

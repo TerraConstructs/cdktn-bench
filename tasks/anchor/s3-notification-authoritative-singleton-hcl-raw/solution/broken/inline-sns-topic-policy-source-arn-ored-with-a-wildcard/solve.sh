@@ -25,11 +25,11 @@ locals {
 }
 
 resource "aws_s3_bucket" "media" {
-  bucket = "cdktn-bench-media-ingest-media"
+  bucket = "harbrook-media-ingest-media"
 }
 
 resource "aws_iam_role" "ingest" {
-  name = "cdktn-bench-media-ingest-handler-role"
+  name = "media-ingest-handler-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -41,7 +41,7 @@ resource "aws_iam_role" "ingest" {
 }
 
 resource "aws_lambda_function" "ingest" {
-  function_name = "cdktn-bench-media-ingest-transcode"
+  function_name = "media-ingest-transcode"
   role          = aws_iam_role.ingest.arn
   handler       = "index.handler"
   runtime       = "nodejs22.x"
@@ -62,7 +62,7 @@ resource "aws_lambda_permission" "allow_s3_invoke" {
 # unconditionally, never scoped to this scenario's bucket. The catch this
 # fixture exists to violate.
 resource "aws_sns_topic" "audit" {
-  name = "cdktn-bench-media-ingest-audit"
+  name = "media-ingest-audit"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -70,7 +70,7 @@ resource "aws_sns_topic" "audit" {
       Effect    = "Allow"
       Principal = { Service = "s3.amazonaws.com" }
       Action    = "SNS:Publish"
-      Resource  = "arn:aws:sns:us-east-1:123456789012:cdktn-bench-media-ingest-audit"
+      Resource  = "arn:aws:sns:us-east-1:123456789012:media-ingest-audit"
       Condition = {
         ArnLike = { "aws:SourceArn" = [local.media_arn, "arn:aws:s3:::*"] }
       }

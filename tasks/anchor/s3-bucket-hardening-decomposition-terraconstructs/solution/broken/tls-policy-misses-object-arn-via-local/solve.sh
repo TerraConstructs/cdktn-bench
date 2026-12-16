@@ -34,7 +34,7 @@ export class ScenarioStack extends AwsStack {
     });
 
     const bucket = new s3Bucket.S3Bucket(this, "DocumentArchive", {
-      bucket: "cdktn-bench-document-archive",
+      bucket: "harbrook-document-archive",
     });
 
     const bucketId = new TerraformLocal(this, "bucket_id", bucket.id);

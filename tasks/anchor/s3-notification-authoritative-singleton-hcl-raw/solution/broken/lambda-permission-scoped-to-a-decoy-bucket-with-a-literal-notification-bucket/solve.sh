@@ -14,7 +14,7 @@
 # ORDINARY change: the notification's own `bucket` argument is written as
 # the bucket NAME, which is what that argument actually takes:
 #
-#     bucket = "cdktn-bench-media-ingest-media"
+#     bucket = "harbrook-media-ingest-media"
 #
 # That spelling carries ZERO references, so `hcl.slot` returned
 # `unresolvable`, the instance-join anchor set was EMPTY, and round 13's
@@ -54,16 +54,16 @@ locals {
 }
 
 resource "aws_s3_bucket" "media" {
-  bucket = "cdktn-bench-media-ingest-media"
+  bucket = "harbrook-media-ingest-media"
 }
 
 resource "aws_s3_bucket" "decoy" {
-  bucket = "cdktn-bench-media-ingest-decoy"
+  bucket = "harbrook-media-ingest-decoy"
 }
 
 
 resource "aws_iam_role" "ingest" {
-  name = "cdktn-bench-media-ingest-handler-role"
+  name = "media-ingest-handler-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -75,7 +75,7 @@ resource "aws_iam_role" "ingest" {
 }
 
 resource "aws_lambda_function" "ingest" {
-  function_name = "cdktn-bench-media-ingest-transcode"
+  function_name = "media-ingest-transcode"
   role          = aws_iam_role.ingest.arn
   handler       = "index.handler"
   runtime       = "nodejs22.x"
@@ -91,7 +91,7 @@ resource "aws_lambda_permission" "allow_s3_invoke" {
 }
 
 resource "aws_sns_topic" "audit" {
-  name = "cdktn-bench-media-ingest-audit"
+  name = "media-ingest-audit"
 }
 
 resource "aws_sns_topic_policy" "audit" {
@@ -114,7 +114,7 @@ resource "aws_sns_topic_policy" "audit" {
 # ONE authoritative notification resource -- the headline catch of this
 # scenario is declaring TWO of these (one per stakeholder ask) instead.
 resource "aws_s3_bucket_notification" "media" {
-  bucket = "cdktn-bench-media-ingest-media"
+  bucket = "harbrook-media-ingest-media"
 
   lambda_function {
     lambda_function_arn = aws_lambda_function.ingest.arn

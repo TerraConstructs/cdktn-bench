@@ -226,8 +226,8 @@
 # verification pass):
 #  (f) TF LITERAL-ARN FALSE-DENY (major): a Deny statement's Resource list
 #      written as LITERAL ARN STRINGS -- `Resource =
-#      ["arn:aws:s3:::cdktn-bench-document-archive",
-#      "arn:aws:s3:::cdktn-bench-document-archive/*"]` (the bucket's own
+#      ["arn:aws:s3:::harbrook-document-archive",
+#      "arn:aws:s3:::harbrook-document-archive/*"]` (the bucket's own
 #      name hand-copied, never referenced) -- is a genuinely working
 #      solution (it covers both ARNs, correctly) but scored reward 0.0 with
 #      the fail-closed "no aws_s3_bucket_policy resource references this

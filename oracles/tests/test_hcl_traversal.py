@@ -702,9 +702,9 @@ def _literal_bucket_plan(source_arn_refs: list[str]) -> dict:
     for r in doc["planned_values"]["root_module"]["resources"]:
         if r["type"] == "aws_s3_bucket":
             r["name"] = r["address"].split(".")[1]
-            r["values"]["bucket"] = "cdktn-bench-media-ingest-" + r["name"]
+            r["values"]["bucket"] = "harbrook-media-ingest-" + r["name"]
         if r["type"] == "aws_s3_bucket_notification":
-            r["values"]["bucket"] = "cdktn-bench-media-ingest-media"
+            r["values"]["bucket"] = "harbrook-media-ingest-media"
     return doc
 
 

@@ -19,11 +19,11 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 
 cat > main.tf <<'HCL'
 resource "aws_s3_bucket" "claims" {
-  bucket = "cdktn-bench-s3-notification-custom-resource-tax-claims"
+  bucket = "harbrook-tax-claims"
 }
 
 resource "aws_iam_role" "processor" {
-  name = "cdktn-bench-s3-notification-custom-resource-tax-processor-role"
+  name = "claims-processor-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -35,7 +35,7 @@ resource "aws_iam_role" "processor" {
 }
 
 resource "aws_lambda_function" "processor" {
-  function_name = "cdktn-bench-s3-notification-custom-resource-tax-processor"
+  function_name = "claims-processor"
   role          = aws_iam_role.processor.arn
   handler       = "index.handler"
   runtime       = "nodejs22.x"

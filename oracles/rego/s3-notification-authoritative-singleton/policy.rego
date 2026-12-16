@@ -1404,7 +1404,7 @@ deny contains msg if {
 # argument takes a bucket NAME:
 #
 #     resource "aws_s3_bucket_notification" "media" {
-#       bucket = "cdktn-bench-media-ingest-media"   # <- zero references
+#       bucket = "harbrook-media-ingest-media"   # <- zero references
 #       ...
 #     }
 #

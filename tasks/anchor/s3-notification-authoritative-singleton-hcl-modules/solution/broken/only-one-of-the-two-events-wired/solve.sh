@@ -15,14 +15,14 @@ module "media" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket = "cdktn-bench-media-ingest-media"
+  bucket = "harbrook-media-ingest-media"
 }
 
 module "ingest" {
   source  = "terraform-aws-modules/lambda/aws"
   version = "8.13.4"
 
-  function_name = "cdktn-bench-media-ingest-transcode"
+  function_name = "media-ingest-transcode"
   handler       = "index.handler"
   runtime       = "nodejs22.x"
 

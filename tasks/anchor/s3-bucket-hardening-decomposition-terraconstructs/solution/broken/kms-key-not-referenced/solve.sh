@@ -29,7 +29,7 @@ export class ScenarioStack extends AwsStack {
     );
 
     const bucket = new storage.Bucket(this, "DocumentArchive", {
-      bucketName: "cdktn-bench-document-archive",
+      bucketName: "harbrook-document-archive",
       versioned: true,
       encryption: storage.BucketEncryption.KMS,
       encryptionKey: key,

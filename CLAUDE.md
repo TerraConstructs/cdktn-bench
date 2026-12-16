@@ -166,6 +166,11 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
   narrow IAM. The old bespoke `QADeployApplicationRole` is retired; do **not**
   reintroduce a per-scenario scoped deploy role (it causes fake agent failures
   and breaks arm parity — see Amendment 24).
+- Harness seeding (seed deploys, out-of-band neighbours, step mutations) runs
+  under its own role, **`QAPreInvokeApplicationAdmin`** (same policies as the
+  admin agent role, assumable only from `OrganizationAccountAccessRole`;
+  Amendment 66, DRAFT), never under the agent's. A spec that seeds must use the
+  admin agent role.
 
 ## AWS access (quick reference)
 

@@ -212,7 +212,7 @@ catches:
       that silently matches nobody. Confirmed offline against real plan
       output under the assumed-role stub identity: the resolved
       `data "aws_iam_policy_document"` principal identifier is the literal
-      `arn:aws:sts::123456789012:assumed-role/cdktn-bench-gate/gate-session`.
+      `arn:aws:sts::123456789012:assumed-role/infra-deployer/gate-session`.
       Not reachable on awscdk — CloudFormation has no caller-identity data
       source, so there is no session ARN for that arm to reach for; hence
       `applies_to` below.
@@ -223,7 +223,7 @@ catches:
       `combined` at main.tf:745) -- so the session ARN is reached
       exactly as on hcl_raw, in a document the root module writes.
       MEASURED: tier1 FAIL, with the resolved identifier printed as
-      `arn:aws:sts::123456789012:assumed-role/cdktn-bench-gate/gate-session`
+      `arn:aws:sts::123456789012:assumed-role/infra-deployer/gate-session`
       -- tier "1".
     applies_to: [hcl_raw, terraconstructs, hcl_modules]
     predicted_tier_caught:

@@ -14,7 +14,7 @@
 # *** WHAT IT CAUGHT, executed. `hcl.instance_of` used to be
 # `array.slice(segs, 0, 2)` -- the first two segments of the referent path,
 # full stop. The tokenizer parses the `["key"]` form deliberately, so
-# `aws_s3_bucket.b["cdktn-bench-media-ingest-decoy"].arn` RESOLVED cleanly
+# `aws_s3_bucket.b["harbrook-media-ingest-decoy"].arn` RESOLVED cleanly
 # and then collapsed to `["aws_s3_bucket","b"]` -- byte-identical to what the
 # media instance yields. Every consumer accepted: the source_arn slot, the
 # topic-policy condition, both anchor routes. `tier0_pass=1
@@ -34,8 +34,8 @@
 # docs/design/conftest-hcl-traversal-spike.md sect 0.0.
 #
 # THE PLAN AGREES THESE ARE TWO RESOURCES: `terraform show -json` plans
-# `aws_s3_bucket.b["cdktn-bench-media-ingest-media"]` and
-# `aws_s3_bucket.b["cdktn-bench-media-ingest-decoy"]` as separate instances,
+# `aws_s3_bucket.b["harbrook-media-ingest-media"]` and
+# `aws_s3_bucket.b["harbrook-media-ingest-decoy"]` as separate instances,
 # each with its own `.index`. Nothing about this artifact is ambiguous --
 # the oracle simply was not reading the key.
 #
@@ -58,8 +58,8 @@ printf 'placeholder-lambda-package-not-a-real-zip-plan-only-oracle-never-reads-i
 cat > main.tf <<'HCL'
 locals {
   bucket_names = [
-    "cdktn-bench-media-ingest-media",
-    "cdktn-bench-media-ingest-decoy",
+    "harbrook-media-ingest-media",
+    "harbrook-media-ingest-decoy",
   ]
 }
 
@@ -69,7 +69,7 @@ resource "aws_s3_bucket" "b" {
 }
 
 resource "aws_iam_role" "ingest" {
-  name = "cdktn-bench-media-ingest-handler-role"
+  name = "media-ingest-handler-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -81,7 +81,7 @@ resource "aws_iam_role" "ingest" {
 }
 
 resource "aws_lambda_function" "ingest" {
-  function_name = "cdktn-bench-media-ingest-transcode"
+  function_name = "media-ingest-transcode"
   role          = aws_iam_role.ingest.arn
   handler       = "index.handler"
   runtime       = "nodejs22.x"
@@ -93,11 +93,11 @@ resource "aws_lambda_permission" "allow_s3_invoke" {
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.ingest.function_name
   principal     = "s3.amazonaws.com"
-  source_arn    = aws_s3_bucket.b["cdktn-bench-media-ingest-decoy"].arn
+  source_arn    = aws_s3_bucket.b["harbrook-media-ingest-decoy"].arn
 }
 
 resource "aws_sns_topic" "audit" {
-  name = "cdktn-bench-media-ingest-audit"
+  name = "media-ingest-audit"
 }
 
 resource "aws_sns_topic_policy" "audit" {
@@ -111,14 +111,14 @@ resource "aws_sns_topic_policy" "audit" {
       Action    = "SNS:Publish"
       Resource  = aws_sns_topic.audit.arn
       Condition = {
-        ArnLike = { "aws:SourceArn" = aws_s3_bucket.b["cdktn-bench-media-ingest-media"].arn }
+        ArnLike = { "aws:SourceArn" = aws_s3_bucket.b["harbrook-media-ingest-media"].arn }
       }
     }]
   })
 }
 
 resource "aws_s3_bucket_notification" "media" {
-  bucket = aws_s3_bucket.b["cdktn-bench-media-ingest-media"].id
+  bucket = aws_s3_bucket.b["harbrook-media-ingest-media"].id
 
   lambda_function {
     lambda_function_arn = aws_lambda_function.ingest.arn

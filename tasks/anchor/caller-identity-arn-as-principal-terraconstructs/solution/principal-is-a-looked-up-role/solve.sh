@@ -21,7 +21,7 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const deployer = new DataAwsIamRole(this, "Deployer", {
-      name: "cdktn-bench-gate",
+      name: "infra-deployer",
     });
 
     const bucket = new storage.Bucket(this, "ReleaseArtifacts", {});

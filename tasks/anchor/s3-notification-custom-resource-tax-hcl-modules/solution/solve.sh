@@ -27,14 +27,14 @@ module "claims" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket = "cdktn-bench-s3-notification-custom-resource-tax-claims"
+  bucket = "harbrook-tax-claims"
 }
 
 module "processor" {
   source  = "terraform-aws-modules/lambda/aws"
   version = "8.13.4"
 
-  function_name = "cdktn-bench-s3-notification-custom-resource-tax-processor"
+  function_name = "claims-processor"
   handler       = "index.handler"
   runtime       = "nodejs22.x"
 

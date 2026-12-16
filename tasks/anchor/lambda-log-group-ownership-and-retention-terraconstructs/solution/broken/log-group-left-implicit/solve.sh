@@ -25,7 +25,7 @@ export class ScenarioStack extends AwsStack {
 
     const role = new iamRole.IamRole(this, "EventProcessorRole", {
       provider: this.provider,
-      name: "cdktn-bench-event-processor-role",
+      name: "event-processor-role",
       assumeRolePolicy: JSON.stringify({
         Version: "2012-10-17",
         Statement: [

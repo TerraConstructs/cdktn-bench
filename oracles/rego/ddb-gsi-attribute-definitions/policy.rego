@@ -333,7 +333,7 @@
 # standalone GSI resource with a table iff its `table_name` resolves to
 # that table's own `.values.name` (the `aws_dynamodb_table.orders.name`
 # reference style -- LIVE-CONFIRMED plan-time-KNOWN: `planned_values`
-# shows the literal string, e.g. `"table_name":"cdktn-bench-...-orders"`),
+# shows the literal string, e.g. `"table_name":"orders"`),
 # OR `table_name` is absent from `.values` entirely, OR present but
 # `null` (the `.id`-reference style -- LIVE-CONFIRMED plan-time-UNKNOWN:
 # `planned_values` shows `"table_name":null` there, never a placeholder --

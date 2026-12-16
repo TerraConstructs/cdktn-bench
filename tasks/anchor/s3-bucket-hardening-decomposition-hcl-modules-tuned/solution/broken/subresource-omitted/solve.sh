@@ -24,7 +24,7 @@ module "archive" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket = "cdktn-bench-document-archive"
+  bucket = "harbrook-document-archive"
 
 
   server_side_encryption_configuration = {

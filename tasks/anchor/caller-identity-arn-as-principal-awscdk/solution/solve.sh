@@ -21,7 +21,7 @@ export class ScenarioStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
-    const deployer = iam.Role.fromRoleName(this, "Deployer", "cdktn-bench-gate");
+    const deployer = iam.Role.fromRoleName(this, "Deployer", "infra-deployer");
 
     const bucket = new s3.Bucket(this, "ReleaseArtifacts");
 

@@ -16,7 +16,7 @@ module "archive_key" {
 }
 
 locals {
-  bucket_name = "cdktn-bench-document-archive"
+  bucket_name = "harbrook-document-archive"
   key_arn     = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
 }
 

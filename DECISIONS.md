@@ -10254,9 +10254,14 @@ workspace and verifier assert as the agent sees them produced the changes below.
 No battery has run, so no row straddles them.
 
 **Agent-readable files.**
-- Workload and neighbour names carry no `cdktn-bench` marker. A seeded S3
-  bucket carries the fictional organisation prefix `harbrook-` and ends in the
-  account id, since one spec's arms deploy at once into different shard
+- Workload and neighbour names carry no `cdktn-bench` marker, and neither do
+  the names reference and broken solutions give the resources they declare or
+  look up; a fixed bucket name in a solution carries `harbrook-`. The offline
+  gate stub (`gates/aws_stub.py`) answers as role `infra-deployer`, the name the
+  `caller-identity-arn-as-principal` references that look the deploying role up
+  by name hardcode (`gates/tests/test_aws_stub.py` holds the two together). A
+  seeded S3 bucket carries the fictional organisation prefix `harbrook-` and
+  ends in the account id, since one spec's arms deploy at once into different shard
   accounts and S3 names are global (`specs/SCHEMA.md` §2.7.1, §2.8). The seed
   derives the suffix (`data.aws_caller_identity`, `this.account`), the live
   checks read it from sts:GetCallerIdentity, and a seed live assert names it
@@ -10599,3 +10604,57 @@ true` says so. The emulator pre-flight reads both (`specs/SCHEMA.md` §3 and
 **Promotion.** DRAFT until the emulator pre-flight is green where it can run,
 and one live trial per arm scores the reference 1.0 and the
 `stale-copy-of-media-feeds` fixture 0.0 on the Terraform-engine arms.
+
+## Amendment 66 — harness seeding runs under its own role, and the runner skips a closed service's fast-scan lister — DRAFT
+
+**Decision (owner ruling).** Every seeding action the harness takes before or
+between agent phases runs under a dedicated role, `QAPreInvokeApplicationAdmin`,
+which the agent never holds: the brownfield seed deploy (`specs/SCHEMA.md`
+§2.7.1), the out-of-band neighbours (§2.8) and a step's pre_invoke, including
+the between-step mutations (§2.6). Nothing else changes: the agent may still
+read the vendored manifests and `/logs`, no other secrecy hardening is added,
+and the agent's own deploy role stays aws-bench's `QALocalInvocationApplicationAdmin`
+(Amendment 24 forbids a per-scenario scoped deploy role).
+
+**The role.** Defined beside the two agent roles in
+`scenarios/anchor/scenario/cdk_app/stacks/qa_roles_stack.ts`: the admin agent
+role's policies (`AdministratorAccess`, `AmazonBedrockFullAccess`) and no more,
+so the agent can change or delete whatever is seeded. Its trust names only
+`OrganizationAccountAccessRole`, the session aws-bench chains every phase role
+through (`get_chained_session_for_account`), so the agent cannot assume it
+without first rewriting its trust policy. The region and role-protection SCPs
+do not cover it.
+
+**Where it is enforced.**
+- `generator/gen.py::build_task_toml` sets `pre_invoke_role_name` to it on every
+  task that seeds; `workspace_seed.deploy.role_name` is removed.
+- `Spec._seeding_never_outranks_the_agent`: a spec that seeds must name
+  `QALocalInvocationApplicationAdmin` as its agent role.
+- The seed-deploy `pre_invoke.sh` reads `sts:GetCallerIdentity` before deploying
+  and exits `seed_unverifiable` unless it runs as the seeding role; its receipt
+  records `seeded_by`. `neighbours.py` refuses to seed or mutate under any other
+  role, writes `seeded_by` into `/logs/neighbours-record.json`, and the survival
+  tier reads a record not seeded by that role as `run_invalid`.
+- `generator/tests/test_neighbours.py::test_the_seeding_role_has_one_name_everywhere`
+  holds the scenario's role, the emitted module and the generator constant to
+  one name.
+
+**Fast-scan patch.** AWS Migration Hub Refactor Spaces closed to new customers on
+2025-11-07, and `ListEnvironments` answers 403 `ForbiddenException` on every
+account never onboarded, which the pinned aws-bench reads as an un-enumerable
+type and fails environment verification closed. `cdktn_bench.fastscan_patch`
+drops that lister from the host scan and its raw key from every backend's
+projection, in-process, at import of the `cdktn-bench` CLI; no account can hold
+such a resource, so nothing an orphan check needs is lost
+(`docs/runner.md`, "Fast-scan patch"). Reported upstream; the patch goes when the
+pin carries a fix.
+
+**Operator steps.** `scenarios/anchor/**` changed (the stack and the scenario
+description), so `make shards` was run and every shard's scenario source hash
+moved: re-run `env setup` for all five shards before the next live run, which
+creates the role. Arm images are unaffected; regenerated task trees change
+`task.toml`, `pre_invoke/` and `tests/neighbours.py` only.
+
+**Promotion.** DRAFT until `env setup` has created the role on every shard and
+one live trial each of a seed-deploy spec, a neighbours spec and a step-mutation
+spec seeds under it, records `seeded_by`, and scores its reference 1.0.

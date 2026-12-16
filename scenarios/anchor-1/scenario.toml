@@ -2,7 +2,7 @@ schema_version = "1.0"
 
 [scenario]
 name = "anchor-1"
-description = "Near-empty anchor scenario: one zero-cost SSM parameter plus the three standard QA roles. It binds a member account for live trials; cdktn-bench tasks build and verify their own infrastructure in that account, so the scenario itself stays minimal and cheap to deploy and reset."
+description = "Near-empty anchor scenario: one zero-cost SSM parameter, the two standard QA agent roles and the seeding role. It binds a member account for live trials; cdktn-bench tasks build and verify their own infrastructure in that account, so the scenario itself stays minimal and cheap to deploy and reset."
 account_tags = ["PRIMARY"]
 regions = ["us-east-1"]
 

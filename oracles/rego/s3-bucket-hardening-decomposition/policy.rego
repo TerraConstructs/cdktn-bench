@@ -453,8 +453,8 @@ deny contains msg if {
 # verification pass, 2026-08-22): `bucket_ref_count` counts GRAPH EDGES in
 # `.configuration...expressions.policy.references` -- but a Deny statement
 # whose Resource list is written as LITERAL ARN STRINGS (e.g.
-# `Resource = ["arn:aws:s3:::cdktn-bench-document-archive",
-# "arn:aws:s3:::cdktn-bench-document-archive/*"]`, the bucket's own name
+# `Resource = ["arn:aws:s3:::harbrook-document-archive",
+# "arn:aws:s3:::harbrook-document-archive/*"]`, the bucket's own name
 # hand-copied rather than referenced) contains no reference to the bucket
 # resource AT ALL -- `bucket_ref_count` is correctly 0, but unlike the
 # locals-hoist case above, this is NOT an unresolvable-from-a-static-

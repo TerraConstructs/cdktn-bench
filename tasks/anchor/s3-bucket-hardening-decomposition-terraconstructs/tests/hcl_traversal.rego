@@ -893,9 +893,9 @@ _extended(p, prs) if {
 # *** ROUND 15 DEFECT THIS CLOSES, executed. The previous body was
 # `array.slice(segs, 0, 2)` -- first two segments, full stop. The tokenizer
 # deliberately parses the `["key"]` form, so
-# `aws_s3_bucket.b["cdktn-bench-media-ingest-decoy"].arn` resolved happily
+# `aws_s3_bucket.b["harbrook-media-ingest-decoy"].arn` resolved happily
 # and then collapsed to `["aws_s3_bucket","b"]` -- IDENTICAL to what
-# `aws_s3_bucket.b["cdktn-bench-media-ingest-media"].arn` yields. A Lambda
+# `aws_s3_bucket.b["harbrook-media-ingest-media"].arn` yields. A Lambda
 # permission scoped to the DECOY bucket of a two-key `for_each` scored
 # REWARD 1.0. The collapse was SILENT precisely because the parse SUCCEEDED:
 # the numeric `[0]` spelling has never parsed at all (loud), which is why

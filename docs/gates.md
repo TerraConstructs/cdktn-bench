@@ -15,7 +15,7 @@ only trial mode, so no offline/dummy-credential branch may be reintroduced in
 the generator or the workspace).
 
 The identity it answers is an **assumed role** —
-`arn:aws:sts::<account>:assumed-role/cdktn-bench-gate/gate-session` — because
+`arn:aws:sts::<account>:assumed-role/infra-deployer/gate-session` — because
 that is the credential shape every live trial runs under. An IAM-user ARN here
 would let a scenario whose planned artifact embeds the caller ARN pass offline
 on a shape no real trial can produce.
@@ -23,7 +23,7 @@ on a shape no real trial can produce.
 `iam:GetRole` follows from that: terraform-provider-aws
 `data "aws_iam_session_context"` parses the session ARN and then calls GetRole
 for the role name it extracted, failing the entire plan on any error. The stub
-answers a full `GetRoleResponse` for `cdktn-bench-gate` (the issuer of its own
+answers a full `GetRoleResponse` for `infra-deployer` (the issuer of its own
 identity) and the IAM `NoSuchEntity` 404 for every other name — never an
 invented role, which would let a plan resolve an issuer the account does not
 hold.

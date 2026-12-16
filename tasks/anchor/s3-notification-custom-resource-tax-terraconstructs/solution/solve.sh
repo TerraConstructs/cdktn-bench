@@ -50,11 +50,11 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const bucket = new storage.Bucket(this, "ClaimsBucket", {
-      bucketName: "cdktn-bench-s3-notification-custom-resource-tax-claims",
+      bucketName: "harbrook-tax-claims",
     });
 
     const fn = new compute.LambdaFunction(this, "Processor", {
-      functionName: "cdktn-bench-s3-notification-custom-resource-tax-processor",
+      functionName: "claims-processor",
       runtime: compute.Runtime.NODEJS_22_X,
       handler: "index.handler",
       code: compute.Code.fromInline(

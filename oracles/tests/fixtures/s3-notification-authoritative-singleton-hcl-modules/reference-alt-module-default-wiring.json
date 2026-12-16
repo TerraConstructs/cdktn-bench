@@ -8,7 +8,7 @@
        "constant_value": false
       },
       "name": {
-       "constant_value": "cdktn-bench-media-ingest-audit"
+       "constant_value": "media-ingest-audit"
       }
      },
      "module": {
@@ -56,7 +56,7 @@
        "constant_value": false
       },
       "function_name": {
-       "constant_value": "cdktn-bench-media-ingest-transcode"
+       "constant_value": "media-ingest-transcode"
       },
       "handler": {
        "constant_value": "index.handler"
@@ -151,7 +151,7 @@
     "media": {
      "expressions": {
       "bucket": {
-       "constant_value": "cdktn-bench-media-ingest-media"
+       "constant_value": "harbrook-media-ingest-media"
       }
      },
      "module": {
@@ -486,7 +486,7 @@
      "name": "this",
      "type": "aws_s3_bucket",
      "values": {
-      "bucket": "cdktn-bench-media-ingest-media"
+      "bucket": "harbrook-media-ingest-media"
      },
      "x_module_path": [
       "module.media"

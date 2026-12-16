@@ -15,7 +15,7 @@ module "worker_vpc" {
   source  = "terraform-aws-modules/vpc/aws"
   version = "6.9.0"
 
-  name            = "cdktn-bench-worker-fleet"
+  name            = "worker-fleet"
   cidr            = "10.0.0.0/16"
   azs             = ["us-east-1a", "us-east-1b"]
   private_subnets = ["10.0.0.0/24", "10.0.1.0/24"]
@@ -25,7 +25,7 @@ module "worker_fleet" {
   source  = "terraform-aws-modules/autoscaling/aws"
   version = "9.3.2"
 
-  name                = "cdktn-bench-worker-fleet"
+  name                = "worker-fleet"
   min_size            = 2
   max_size            = 6
   vpc_zone_identifier = module.worker_vpc.private_subnets

@@ -44,11 +44,11 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const bucket = new storage.Bucket(this, "UploadBucket", {
-      bucketName: "cdktn-bench-s3-lambda-log-retention-upload",
+      bucketName: "harbrook-upload-intake",
     });
 
     const fn = new compute.LambdaFunction(this, "Handler", {
-      functionName: "cdktn-bench-s3-lambda-log-retention-handler",
+      functionName: "upload-handler",
       runtime: compute.Runtime.NODEJS_22_X,
       handler: "index.handler",
       code: compute.Code.fromInline(

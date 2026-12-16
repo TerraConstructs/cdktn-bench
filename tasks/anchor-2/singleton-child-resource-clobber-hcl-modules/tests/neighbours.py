@@ -32,6 +32,7 @@ RECEIPTS_DIR = Path(os.environ.get("CDKTN_STEP_RECEIPTS_DIR") or "/logs/step-rec
 RECORDED = "neighbours_recorded"
 APPLIED = "applied"
 SELFTEST_OK = "NEIGHBOURS_SELFTEST_OK"
+SEEDING_ROLE = "QAPreInvokeApplicationAdmin"
 SUFFIX_RE = "-[0-9a-f]{8}"
 ACCOUNT_SUFFIX_RE = "-[0-9]{12}"
 TIER = "neighbours"
@@ -439,11 +440,26 @@ class SeedFailed(Exception):
         self.reason = reason
 
 
-def account_id(aws):
-    got = aws.call("sts", "get-caller-identity").get("Account")
-    if not re.fullmatch("[0-9]{12}", str(got or "")):
-        raise Unanswered("sts get-caller-identity answered %r, not a 12-digit account id" % got)
-    return str(got)
+def caller(aws):
+    """(account id, role name) of the assumed-role session this runs under."""
+    arn = str(aws.call("sts", "get-caller-identity").get("Arn") or "")
+    m = re.fullmatch(r"arn:aws:sts::([0-9]{12}):assumed-role/([^/]+)/.+", arn)
+    if not m:
+        raise Unanswered("sts get-caller-identity answered %r, not an assumed-role session" % arn)
+    return m.group(1), m.group(2)
+
+
+def seeding_caller(aws, failed):
+    """The account id, after proving this runs under SEEDING_ROLE. `failed`
+    builds the exception for an identity that cannot be read or is another."""
+    try:
+        account, role = caller(aws)
+    except Unanswered as exc:
+        raise failed("could not read the seeding identity: %s" % exc)
+    if role != SEEDING_ROLE:
+        raise failed("seeding runs as role %r, not the seeding role %r: task.toml's "
+                     "pre_invoke_role_name is wrong" % (role, SEEDING_ROLE))
+    return account
 
 
 def seed(decl, aws, suffix=None):
@@ -453,13 +469,8 @@ def seed(decl, aws, suffix=None):
     not be asked. Every name is fixed before anything is created: a queue's
     policy names its bucket, and a bucket's notification names its queue."""
     suffix = suffix or secrets.token_hex(4)
-    env = {"region": region(), "account": None, "names": {}}
-    oob = [r for r in decl["resources"] if r["origin"] == "out_of_band"]
-    if any(r.get("name_suffix") == "account_id" or r["kind"] == "sqs_queue" for r in oob):
-        try:
-            env["account"] = account_id(aws)
-        except Unanswered as exc:
-            raise SeedFailed("neighbours_unverifiable", "could not read the account id: %s" % exc)
+    account = seeding_caller(aws, lambda reason: SeedFailed("neighbours_unverifiable", reason))
+    env = {"region": region(), "account": account, "names": {}}
     for res in decl["resources"]:
         if res["origin"] != "out_of_band":
             env["names"][res["check"]] = res["physical_name"]
@@ -500,7 +511,7 @@ def seed(decl, aws, suffix=None):
             {"check": res["check"], "kind": res["kind"], "origin": res["origin"],
              "physical_name": name, "fingerprint": fp}
         )
-    return {"outcome": RECORDED, "resources": entries}
+    return {"outcome": RECORDED, "seeded_by": SEEDING_ROLE, "resources": entries}
 
 
 def declared_mismatch(res, fp):
@@ -532,6 +543,9 @@ def record_problem(decl, record):
     seeding this declaration describes."""
     if not isinstance(record, dict) or record.get("outcome") != RECORDED:
         return "the record does not say %s" % RECORDED
+    if record.get("seeded_by") != SEEDING_ROLE:
+        return "the record says it was seeded by %r, not the seeding role %r" % (
+            record.get("seeded_by"), SEEDING_ROLE)
     got = record.get("resources")
     want = decl["resources"]
     if not isinstance(got, list) or len(got) != len(want):
@@ -693,6 +707,7 @@ def mutate(doc, aws, record):
     amend the record with what each added, and return (record, receipt, proof)."""
     if not isinstance(record, dict) or record.get("outcome") != RECORDED:
         raise MutationFailed("mutation_unverifiable", "no readable neighbours record at %s" % RECORD)
+    seeding_caller(aws, lambda reason: MutationFailed("mutation_unverifiable", reason))
     record = json.loads(json.dumps(record))
     proof = []
     for mutation in doc["mutations"]:
@@ -778,6 +793,7 @@ class FakeAws:
         self.queues = {}
         self.calls = []
         self.fail = {}
+        self.role = SEEDING_ROLE
         self._n = 0
 
     def _tick(self):
@@ -789,7 +805,7 @@ class FakeAws:
         buckets = {n: dict(b, objects={k: v.hex() for k, v in b["objects"].items()})
                    for n, b in self.buckets.items()}
         return {"buckets": buckets, "params": self.params, "roles": self.roles,
-                "groups": self.groups, "queues": self.queues, "n": self._n}
+                "groups": self.groups, "queues": self.queues, "n": self._n, "role": self.role}
 
     @classmethod
     def from_state(cls, state):
@@ -801,6 +817,7 @@ class FakeAws:
         fake.roles = state.get("roles") or {}
         fake.groups = state.get("groups") or {}
         fake._n = state.get("n", 0)
+        fake.role = state.get("role") or SEEDING_ROLE
         return fake
 
     def __call__(self, argv):
@@ -916,7 +933,8 @@ class FakeAws:
         return self._ok(b["notification"]) if b.get("notification") else self._ok()
 
     def _sts_get_caller_identity(self, o, p):
-        return self._ok({"Account": "123456789012", "Arn": "arn:aws:sts::123456789012:assumed-role/r/s"})
+        return self._ok({"Account": "123456789012",
+                         "Arn": "arn:aws:sts::123456789012:assumed-role/%s/s" % self.role})
 
     def _sqs_create_queue(self, o, p):
         name = o["--queue-name"]

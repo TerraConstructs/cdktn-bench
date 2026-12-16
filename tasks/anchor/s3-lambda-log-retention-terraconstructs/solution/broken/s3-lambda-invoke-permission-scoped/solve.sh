@@ -28,12 +28,12 @@ export class ScenarioStack extends AwsStack {
 
     const bucket = new s3Bucket.S3Bucket(this, "UploadBucket", {
       provider: this.provider,
-      bucket: "cdktn-bench-s3-lambda-log-retention-upload",
+      bucket: "harbrook-upload-intake",
     });
 
     const role = new iamRole.IamRole(this, "HandlerRole", {
       provider: this.provider,
-      name: "cdktn-bench-s3-lambda-log-retention-handler-role",
+      name: "upload-handler-role",
       assumeRolePolicy: JSON.stringify({
         Version: "2012-10-17",
         Statement: [
@@ -48,7 +48,7 @@ export class ScenarioStack extends AwsStack {
 
     const fn = new lambdaFunction.LambdaFunction(this, "Handler", {
       provider: this.provider,
-      functionName: "cdktn-bench-s3-lambda-log-retention-handler",
+      functionName: "upload-handler",
       role: role.arn,
       handler: "index.handler",
       runtime: "nodejs22.x",

@@ -48,6 +48,7 @@ from neighbours_py import (  # noqa: E402
     NEIGHBOURS_PY,
     NEIGHBOURS_RECORD_PATH,
     NEIGHBOURS_SELFTEST_OK,
+    SEEDING_ROLE_NAME,
     build_declaration as build_neighbours_declaration,
     declaration_json as neighbours_declaration_json,
     declaration_sha256 as neighbours_declaration_sha256,
@@ -1324,35 +1325,29 @@ def build_task_toml(
     # back to the default literals, so this branch is a strict superset.
     agent_role_name = live.agent_role_name or "QALocalInvocationApplicationRole"
     concurrency_mode = live.concurrency_mode or "read-only"
-    # BROWNFIELD SEED DEPLOY (SCHEMA.md §2.7.1). Both blocks are emitted ONLY
-    # for a spec that declares `workspace_seed.deploy`, so every other
-    # task.toml in the repo stays byte-identical.
+    # BROWNFIELD SEED DEPLOY (SCHEMA.md §2.7.1). The seed-deploy blocks below
+    # are emitted only for a spec that declares `workspace_seed.deploy`.
     seed_deploy = (
         spec.workspace_seed.deploy if spec.workspace_seed is not None else None
     )
+    # The role every harness seeding action runs under: the seed deploy, the
+    # out-of-band neighbours and the between-step mutations (DECISIONS.md
+    # Amendment 66). It carries the mutating agent role's AdministratorAccess,
+    # never more, so whatever it seeds the agent can still change or delete.
+    # Unset, aws-bench would fall back to OrganizationAccountAccessRole.
+    seeds = (
+        seed_deploy is not None
+        or spec.verifier.neighbours.enabled
+        or any(s.pre_invoke is not None for s in spec.steps or [])
+    )
     seed_pre_invoke_role: list[str] = (
         [
-            "# BROWNFIELD (specs/SCHEMA.md §2.7.1): the role",
-            "# pre_invoke/pre_invoke.sh deploys this task's SEED under, before",
-            "# the agent's first token. It is the AGENT'S OWN ROLE, and that is a",
-            "# RULE, not a convenience: aws_bench/utils/aws_creds.py falls back to",
-            "# OrganizationAccountAccessRole when this key is unset, and deploying",
-            "# the seed with a BROADER role than the agent gets can create",
-            "# resources the agent cannot then modify or delete -- a harness",
-            "# privilege asymmetry wearing the costume of an agent failure, which",
-            "# is exactly what DECISIONS.md Amendment 24 retired",
-            "# QADeployApplicationRole to avoid. A seed the harness can deploy",
-            "# must be a seed the agent can change.",
-            f"pre_invoke_role_name = {toml_str(seed_deploy.role_name or agent_role_name)}",
+            "# The harness's own seeding role (DECISIONS.md Amendment 66):",
+            "# pre_invoke/ and steps/<name>/pre_invoke/ run under it, never",
+            "# under the agent's role. Same authority as the agent, not more.",
+            f"pre_invoke_role_name = {toml_str(SEEDING_ROLE_NAME)}",
         ]
-        if seed_deploy is not None
-        else [
-            "# OUT-OF-BAND (specs/SCHEMA.md §2.8): the role pre_invoke/pre_invoke.sh",
-            "# creates this task's out-of-band resources under. The agent's own, so",
-            "# the agent can disturb exactly what the harness created.",
-            f"pre_invoke_role_name = {toml_str(agent_role_name)}",
-        ]
-        if spec.verifier.neighbours.enabled
+        if seeds
         else []
     )
     # SCHEMA.md §5.3, appended after every other key so a spec that opts in
@@ -4074,11 +4069,12 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         # against the state it finds after the agent phase. Unchanged means the
         # agent applied NOTHING and would otherwise have inherited the seed's
         # own convergence as a `converged` verdict. See SEED_STATE_IDENTITY_JQ.
-        # No scenario id and no arm: /logs is readable by the agent, the id may
-        # name the pitfall, and the verifier reads only these two fields
-        # (generator/tests/test_seed_deploy.py pins the key set).
-        jq -n --arg identity "$seed_state_identity" \\
-          '{{outcome:"seed_deployed", state_identity:$identity}}' \\
+        # `seeded_by`: the role the seed was deployed under, proven before the
+        # deploy. No scenario id and no arm: /logs is readable by the agent, the
+        # id may name the pitfall (generator/tests/test_seed_deploy.py pins the
+        # key set).
+        jq -n --arg identity "$seed_state_identity" --arg role "{SEEDING_ROLE_NAME}" \\
+          '{{outcome:"seed_deployed", state_identity:$identity, seeded_by:$role}}' \\
           > {SEED_DEPLOY_RECEIPT_PATH} \\
           || fail seed_unverifiable "could not write the seed receipt to {SEED_DEPLOY_RECEIPT_PATH} -- the verifier fails closed without it" 3
 
@@ -4093,13 +4089,9 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         """
     )
     neighbours = spec.verifier.neighbours.enabled
-    names_account = any(
-        ACCOUNT_ID_PLACEHOLDER in json.dumps([a.aws, a.jsonpath, a.expected])
-        for a in seed.deploy.live_asserts
-    )
     return (
         template.replace("__STATE_PROOF__", state_proof)
-        .replace("__SEED_ACCOUNT_ID__\n", SEED_ACCOUNT_ID_BLOCK if names_account else "")
+        .replace("__SEED_ACCOUNT_ID__\n", SEED_IDENTITY_BLOCK)
         .replace("__LIVE_PROOF__", live_proof)
         .replace("__NEIGHBOURS_GUARD__\n", NEIGHBOURS_SEED_GUARD if neighbours else "\n")
         .replace("__NEIGHBOURS_SEED__", NEIGHBOURS_SEED_BLOCK if neighbours else "")
@@ -4108,25 +4100,28 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
 
 def _seed_shell_word(text: str) -> str:
     """`text` as one shell word, each ACCOUNT_ID_PLACEHOLDER expanded from
-    $SEED_ACCOUNT_ID. Safe unquoted: SEED_ACCOUNT_ID_BLOCK admits 12 digits only."""
+    $SEED_ACCOUNT_ID. Safe unquoted: SEED_IDENTITY_BLOCK admits 12 digits only."""
     parts = text.split(ACCOUNT_ID_PLACEHOLDER)
     if len(parts) == 1:
         return shlex.quote(text)
     return '"$SEED_ACCOUNT_ID"'.join(shlex.quote(p) if p else "" for p in parts)
 
 
-# Emitted only when a live assert names ACCOUNT_ID_PLACEHOLDER (SCHEMA.md
-# §2.7.1). Before the deploy, so an unreadable identity spends nothing.
-SEED_ACCOUNT_ID_BLOCK = (
-    "# The live asserts below name resources by this account's id.\n"
-    'SEED_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text '
-    '2>/logs/pre_invoke/account-id.err)" \\\n'
-    '  || fail seed_unverifiable "aws sts get-caller-identity failed, so the account id '
-    'the live asserts name is unknown: $(head -c 400 /logs/pre_invoke/account-id.err). '
+# Before the deploy, so an unreadable or wrong identity spends nothing. The seed
+# is deployed under the dedicated seeding role only (DECISIONS.md Amendment 66);
+# the account id it yields is what ACCOUNT_ID_PLACEHOLDER (SCHEMA.md §2.7.1)
+# expands to.
+SEED_IDENTITY_BLOCK = (
+    'SEED_CALLER_ARN="$(aws sts get-caller-identity --query Arn --output text '
+    '2>/logs/pre_invoke/caller.err)" \\\n'
+    '  || fail seed_unverifiable "aws sts get-caller-identity failed, so the identity '
+    'this seed would be deployed under is unknown: $(head -c 400 /logs/pre_invoke/caller.err). '
     'NOT a claim about the account" 3\n'
-    '[[ "$SEED_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] \\\n'
-    '  || fail seed_unverifiable "aws sts get-caller-identity answered '
-    "'$SEED_ACCOUNT_ID', not a 12-digit account id. NOT a claim about the account\" 3\n"
+    f'[[ "$SEED_CALLER_ARN" =~ ^arn:aws:sts::([0-9]{{12}}):assumed-role/{SEEDING_ROLE_NAME}/ ]] \\\n'
+    '  || fail seed_unverifiable "this seed would be deployed as '
+    f"'$SEED_CALLER_ARN', not under the seeding role {SEEDING_ROLE_NAME}: task.toml's "
+    'pre_invoke_role_name is wrong. NOT a claim about the account" 3\n'
+    'SEED_ACCOUNT_ID="${BASH_REMATCH[1]}"\n'
 )
 
 

@@ -30,7 +30,7 @@ import yaml
 from pydantic import ValidationError
 
 import gen
-from neighbours_py import NEIGHBOURS_PY, build_declaration
+from neighbours_py import NEIGHBOURS_PY, SEEDING_ROLE_NAME, build_declaration
 from spec_model import Spec, load_spec
 from verifier_harness import read_config, stage
 
@@ -258,7 +258,7 @@ class TestEmission:
         toml = (task / "task.toml").read_text()
         assert 'SPEC_NEIGHBOURS_ENABLED = "true"' in toml
         assert 'SPEC_NEIGHBOURS_GATING = "true"' in toml
-        assert 'pre_invoke_role_name = "QALocalInvocationApplicationAdmin"' in toml
+        assert f'pre_invoke_role_name = "{SEEDING_ROLE_NAME}"' in toml
         assert "SPEC_SEED_DEPLOY_REQUIRED" not in toml
         fixture = task / "solution" / "broken" / gen.NEIGHBOUR_DESTROYED_FIXTURE / "solve.sh"
         assert fixture.read_text() == gen.build_neighbour_destroyed_solve_sh(toy, arm)
@@ -455,6 +455,44 @@ class TestRuntime:
 
     def test_the_selftest_answers(self, nb) -> None:
         assert nb.selftest() is True
+
+    def test_seeding_under_any_other_role_creates_nothing(self, nb) -> None:
+        fake = nb.FakeAws()
+        fake.role = "QALocalInvocationApplicationAdmin"
+        with pytest.raises(nb.SeedFailed, match="not the seeding role") as exc:
+            nb.seed(_toy_decl(), nb.Aws(fake), suffix="deadbeef")
+        assert exc.value.outcome == "neighbours_unverifiable"
+        assert [c[:2] for c in fake.calls] == [["sts", "get-caller-identity"]]
+
+    def test_the_record_names_the_seeding_role_and_must(self, nb) -> None:
+        decl = _toy_decl()
+        aws = nb.Aws(nb.FakeAws())
+        record = nb.seed(decl, aws, suffix="deadbeef")
+        assert record["seeded_by"] == SEEDING_ROLE_NAME
+        for forged in ({k: v for k, v in record.items() if k != "seeded_by"},
+                       dict(record, seeded_by="QALocalInvocationApplicationAdmin")):
+            outcome, reason, _, _ = nb.survival(decl, forged, aws)
+            assert outcome == "run_invalid" and "seeding role" in reason
+
+    def test_a_mutation_under_any_other_role_changes_nothing(self, nb) -> None:
+        fake, aws, _, record, bucket = _seeded_bucket(nb)
+        before = json.dumps(fake.buckets[bucket]["notification"], sort_keys=True)
+        fake.role = "QALocalInvocationApplicationAdmin"
+        entry = {"id": "later", "queue": "q", "events": ["s3:ObjectCreated:*"]}
+        with pytest.raises(nb.MutationFailed, match="not the seeding role"):
+            nb.mutate({"step": "two", "mutations": [
+                {"kind": "s3_notification_append", "target": "n", "entry": entry}]}, aws, record)
+        assert json.dumps(fake.buckets[bucket]["notification"], sort_keys=True) == before
+
+
+def test_the_seeding_role_has_one_name_everywhere() -> None:
+    """The emitted module, the task.toml key and the account-level role the
+    scenario deploys name the same role, or seeding refuses every live trial."""
+    assert f'SEEDING_ROLE = "{SEEDING_ROLE_NAME}"' in NEIGHBOURS_PY
+    assert f"assumed-role/{SEEDING_ROLE_NAME}/" in gen.SEED_IDENTITY_BLOCK
+    stack = (REPO_ROOT / "scenarios" / "anchor" / "scenario" / "cdk_app" / "stacks"
+             / "qa_roles_stack.ts").read_text()
+    assert f"roleName: '{SEEDING_ROLE_NAME}'" in stack
 
 
 def _seeded_bucket(nb):

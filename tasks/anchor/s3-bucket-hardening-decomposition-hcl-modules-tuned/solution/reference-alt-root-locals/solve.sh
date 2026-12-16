@@ -16,7 +16,7 @@ module "archive_key" {
 }
 
 locals {
-  bucket_name = "cdktn-bench-document-archive"
+  bucket_name = "harbrook-document-archive"
   key_arn     = module.archive_key.key_arn
 }
 

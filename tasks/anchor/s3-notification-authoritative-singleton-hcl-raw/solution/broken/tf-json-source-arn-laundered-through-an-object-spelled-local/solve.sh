@@ -58,17 +58,17 @@ cat > main.tf.json <<'CDKTN_TF_JSON'
   },
   "resource": {
     "aws_s3_bucket": {
-      "media": { "bucket": "cdktn-bench-media-ingest-media" }
+      "media": { "bucket": "harbrook-media-ingest-media" }
     },
     "aws_iam_role": {
       "ingest": {
-        "name": "cdktn-bench-media-ingest-handler-role",
+        "name": "media-ingest-handler-role",
         "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}"
       }
     },
     "aws_lambda_function": {
       "ingest": {
-        "function_name": "cdktn-bench-media-ingest-transcode",
+        "function_name": "media-ingest-transcode",
         "role": "${aws_iam_role.ingest.arn}",
         "handler": "index.handler",
         "runtime": "nodejs22.x",
@@ -85,7 +85,7 @@ cat > main.tf.json <<'CDKTN_TF_JSON'
       }
     },
     "aws_sns_topic": {
-      "audit": { "name": "cdktn-bench-media-ingest-audit" }
+      "audit": { "name": "media-ingest-audit" }
     },
     "aws_sns_topic_policy": {
       "audit": {

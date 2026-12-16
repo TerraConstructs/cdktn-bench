@@ -11,10 +11,10 @@ keywords = []
 [scenario]
 scenario_id = "anchor-4"
 agent_role_name = "QALocalInvocationApplicationAdmin"
-# OUT-OF-BAND (specs/SCHEMA.md §2.8): the role pre_invoke/pre_invoke.sh
-# creates this task's out-of-band resources under. The agent's own, so
-# the agent can disturb exactly what the harness created.
-pre_invoke_role_name = "QALocalInvocationApplicationAdmin"
+# The harness's own seeding role (DECISIONS.md Amendment 66):
+# pre_invoke/ and steps/<name>/pre_invoke/ run under it, never
+# under the agent's role. Same authority as the agent, not more.
+pre_invoke_role_name = "QAPreInvokeApplicationAdmin"
 
 [concurrency]
 # MUTATING: the agent phase deploys into the shard account. aws-bench

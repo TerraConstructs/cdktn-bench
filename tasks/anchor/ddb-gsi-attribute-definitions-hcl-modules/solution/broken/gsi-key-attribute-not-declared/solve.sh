@@ -16,7 +16,7 @@ module "orders" {
   source  = "terraform-aws-modules/dynamodb-table/aws"
   version = "5.5.3"
 
-  name         = "cdktn-bench-ddb-gsi-attribute-definitions-orders"
+  name         = "orders"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "orderId"
 
