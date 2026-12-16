@@ -24,7 +24,7 @@ from aws_bench.cli.view import view
 from aws_bench.task.job import AwsBenchJob
 from typer import Typer
 
-from cdktn_bench import fastscan_patch
+from cdktn_bench import aws_managed_patch, fastscan_patch
 from cdktn_bench.job import CdktnBenchJob
 
 __all__ = ["app", "install_job_class", "main"]
@@ -70,6 +70,7 @@ def install_job_class(
 
 install_job_class()
 fastscan_patch.install()
+aws_managed_patch.install()
 
 
 app = Typer(

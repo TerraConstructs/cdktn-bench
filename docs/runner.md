@@ -89,6 +89,35 @@ when either global no longer has the shape it patches, and
 row, disabled-set lookup, raw key or projection path changes. Remove the module
 once the pin includes an upstream fix that skips the type or tolerates the 403.
 
+## AWS-managed filter patch
+
+`env cleanup` reports every resource absent from an account's pre-setup baseline
+as an orphan, and on any orphan it fails, keeps the baselines and keeps the
+account's contamination flag, so `env setup` and every trial on that shard are
+refused. The pinned aws-bench drops AWS-owned defaults through
+`comparators.AWS_MANAGED_FILTERS` first, but that registry has no rule for
+defaults AWS started creating in every account after the baselines were
+captured:
+
+| Scan type | AWS-owned identifier | Rule |
+| --- | --- | --- |
+| `AWS::gamelift::*` | hosting locations (`us-east-1`, `us-east-1-atl-2`) | Region or Local Zone name; a customer location must start `custom-` |
+| `AWS::ElastiCache::User` | `default`, `default.iam-user` | `default` or `default.*` |
+| `AWS::ElastiCache::UserGroup` | `default.iam-user-group` | `default.*` |
+| `AWS::SSM::PatchBaseline` | AWS-provided baselines | ARN owned by the AWS baseline account for us-east-1 |
+| `AWS::SecurityHub::Standard` | published standards | ARN with an empty account |
+
+The GameLift lister carries no CloudFormation type, so its locations land in
+the service's synthetic bucket, which upstream's `AWS::GameLift::Location` rule
+never sees. Each identifier was read live in a shard that never ran a scenario
+touching the service, so AWS created it.
+
+`cdktn_bench.aws_managed_patch.install` adds one predicate per type to that
+registry, in-process, at import of `cdktn_bench.cli`, keeping any upstream
+predicate for the same type. `cdktn_bench/tests/test_aws_managed_patch.py` holds
+the registry shape and shows a customer-created identifier of each type still
+surfaces. Remove a rule once the pin filters that identifier itself.
+
 ## Trial composition (MRO)
 
 Rather than build a multi-step engine (Harbor ships one at
