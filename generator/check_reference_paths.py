@@ -114,23 +114,28 @@ def _prepare_project(
 
     tests_dst = project / "tests"
     tests_dst.mkdir(exist_ok=True)
+    # A multi-step task keeps one tests/ per step; the seed is what step one
+    # starts from, so step one's verifier is the one that grades it.
+    tests_src = task / "tests"
+    if spec.is_multi_step():
+        tests_src = task / "steps" / spec.steps[0].name / "tests"
     # The verifier and its drivers: tiers.py is the mechanism, verify.py this
     # task's config, ops.py + tier0.py the tier-0 driver the config names.
     for driver in ("ops.py", "tier0.py", "tiers.py", "verify.py"):
-        shutil.copy2(task / "tests" / driver, tests_dst / driver)
+        shutil.copy2(tests_src / driver, tests_dst / driver)
     # A `verifier.neighbours` spec's verify.py imports neighbours.py at load,
     # which imports _live_lib.py.
-    for helper in ("neighbours.py", "_live_lib.py"):
-        if (task / "tests" / helper).exists():
-            shutil.copy2(task / "tests" / helper, tests_dst / helper)
+    for helper in ("neighbours.py", "_live_lib.py", "step_guard.py"):
+        if (tests_src / helper).exists():
+            shutil.copy2(tests_src / helper, tests_dst / helper)
     # The compiled tier-0 Rego, for a spec whose `oracle.tier0_engine` is
     # `rego`: static_tiers.sh loads it from its own directory, and without it
     # `opa eval` ABORTS -- no per-assert line is printed at all, and the script
     # reports the tier-0 engine error rather than anything about the fixture.
-    tier0_rego = task / "tests" / "tier0.rego"
+    tier0_rego = tests_src / "tier0.rego"
     if tier0_rego.exists():
         shutil.copy2(tier0_rego, tests_dst / "tier0.rego")
-    static_text = (task / "tests" / "static_tiers.sh").read_text()
+    static_text = (tests_src / "static_tiers.sh").read_text()
     # The shim EXPORTS the two in-container paths the verifier runs under, so
     # rewriting them here repoints the whole chain at this host-side scratch dir
     # (same technique gates/oracle_falsifiability.py uses).

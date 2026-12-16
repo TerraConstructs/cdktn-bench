@@ -24,10 +24,10 @@
 algorithm_version: 1
 seed: 'cdktn-bench-split-v1'
 train_fraction: 0.6
-generated_at: '2026-09-10'
+generated_at: '2026-12-12'
 counts:
-  total: 20
-  train: 12
+  total: 21
+  train: 13
   holdout: 8
 assignments:
   acm-dns-validation-record-wiring:
@@ -41,23 +41,23 @@ assignments:
   apigw-redeploy:
     group: holdout
     score: 'e1c40a27324d48a8'
-    rank: 17
+    rank: 18
   apigwv2-route-settings-zero-vs-unset:
     group: holdout
     score: 'c67fedad64d018ce'
-    rank: 16
+    rank: 17
   asg-launch-template-tag-propagation:
     group: holdout
     score: 'ff3d9ab763f6438b'
-    rank: 19
+    rank: 20
   caller-identity-arn-as-principal:
     group: holdout
     score: 'af4bb5d430c2936c'
-    rank: 13
+    rank: 14
   ddb-gsi-attribute-definitions:
     group: train
     score: '5ad4d2b56e44a07e'
-    rank: 8
+    rank: 9
   ecr-repo-destroy-force-delete:
     group: train
     score: '00d8623bb0c57c3e'
@@ -69,15 +69,15 @@ assignments:
   iam-managed-policy-exclusive-vs-attachment:
     group: train
     score: 'a0201dbb718f2e79'
-    rank: 11
+    rank: 12
   lambda-alias-tracks-unpublished-latest:
     group: train
     score: '5a02f6ef380e5f40'
-    rank: 7
+    rank: 8
   lambda-log-group-ownership-and-retention:
     group: holdout
     score: 'c203ffbb9c4d2168'
-    rank: 15
+    rank: 16
   named-resource-replacement:
     group: train
     score: '05ab499efa4bcfcc'
@@ -85,7 +85,7 @@ assignments:
   s3-acl-vs-object-ownership-log-delivery:
     group: holdout
     score: 'fbd578b7e3875fb9'
-    rank: 18
+    rank: 19
   s3-bucket-hardening-decomposition:
     group: train
     score: '0553983a5f8f7fc7'
@@ -93,19 +93,23 @@ assignments:
   s3-lambda-log-retention:
     group: train
     score: '667898ba190928a0'
-    rank: 9
+    rank: 10
   s3-notification-authoritative-singleton:
     group: holdout
     score: 'a27cf854dd4368f6'
-    rank: 12
+    rank: 13
   s3-notification-custom-resource-tax:
     group: train
     score: '97676d193aad422a'
-    rank: 10
+    rank: 11
   sfn-jsonata:
     group: holdout
     score: 'b5c518e8a2acdfdc'
-    rank: 14
+    rank: 15
+  sg-inline-vs-standalone-rules:
+    group: train
+    score: '3d9430cb45e41595'
+    rank: 7
   singleton-child-resource-clobber:
     group: train
     score: '0cc669b51d16df5c'

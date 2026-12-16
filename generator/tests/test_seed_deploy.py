@@ -2075,7 +2075,11 @@ def test_only_a_seeded_spec_grows_the_movement_guard(tmp_path: Path) -> None:
             cfg[tier] is not None and cfg[tier]["seed_guard"] is not None
             for tier in ("idempotence", "teardown")
         )
-        wants_guard = path.parent.parent.resolve() in expected_dirs
+        # A multi-step task keeps one tests/ per step, under steps/<name>/.
+        owner = path.parent.parent
+        if owner.parent.name == "steps":
+            owner = owner.parent.parent
+        wants_guard = owner.resolve() in expected_dirs
         assert has_guard == wants_guard, (
             f"{path}: movement guard present={has_guard} but this task's spec "
             f"declares workspace_seed.deploy AND (verifier.idempotence.enabled "

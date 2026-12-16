@@ -83,7 +83,8 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
   Amendment 28) is **brownfield**: its `entry_file` ships hand-authored,
   plan-green, already-deployed config instead of §2.4's empty skeleton, and the
   prompt is a change request against it. `named-resource-replacement` is the
-  only one.
+  single-step one; `sg-inline-vs-standalone-rules` is brownfield and
+  multi-step (its own stratum, DECISIONS.md Amendment 63, DRAFT).
 - **A brownfield spec must declare `workspace_title` too** (`SCHEMA.md` §0.1) —
   the *same* requirement as multi-step, for the same reason. A brownfield
   `title` names the change and usually the trapped property with it; stamped

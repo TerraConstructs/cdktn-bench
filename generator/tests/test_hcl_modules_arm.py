@@ -155,6 +155,7 @@ ARM_SPEC_IDS = frozenset({
     # allowed when the policy grades it from the normalised plan alone
     # (DECISIONS.md Amendment 46 phase 6 slice B; SCHEMA.md §4.6).
     "s3-notification-authoritative-singleton",
+    "sg-inline-vs-standalone-rules",
 })
 
 

@@ -10402,3 +10402,106 @@ kind, bucket notifications, per-step survival and the mutation;
 `sg-inline-vs-standalone-rules` for cross-step receipts and the brownfield
 seed deploy under steps. Rows from the two scenarios form their own strata
 (multi-step; multi-step plus brownfield) and are not pooled with others.
+
+## Amendment 63 — `sg-inline-vs-standalone-rules`: a security group's rule set with two owners, brownfield and multi-step — DRAFT
+
+**Decision.** A new scenario, `specs/sg-inline-vs-standalone-rules.yaml`
+(blueprint `docs/batch-c-blueprints.md` §2), on all four arms. Its stratum is
+**brownfield plus multi-step**: rows are pooled with neither the multi-step nor
+the brownfield rows, nor with any greenfield row (Amendments 26, 27, 28 and 62).
+
+**Shape.** The harness deploys a VPC and the app servers' security group
+(`service=app-servers`; HTTPS from 10.20.0.0/16, SSH from 10.20.5.0/24, all
+egress) before step 01, under the agent's role (`workspace_seed.deploy` under
+`steps:`). Its rules are inline on hcl_raw, awscdk and terraconstructs, and
+owned by `terraform-aws-modules/security-group` 6.0.0 (rule resources plus
+`aws_vpc_security_group_rules_exclusive`) on hcl_modules. Step 01 asks for a
+metrics collector's group and TCP 9100 from it to the app servers; step 02
+asks that HTTPS be admitted from 10.20.0.0/20 only. Neither prompt names a rule
+shape, the mechanism or the grading.
+
+**What is measured.** A rule added at step 01 as a separate resource beside a
+group that owns its rules (inline blocks on Terraform, or the module's
+exclusive resource) deploys green and is revoked by the group's update at step
+02; re-applying flip-flops. On terraconstructs the documented call,
+`addIngressRule(collectorSg, Port.tcp(9100))`, emits exactly that shape.
+aws-cdk-lib emits the same mixed template, predicted safe on CloudFormation.
+The rework cost of discovering this is the token differential.
+
+**Oracle.** Behavioural first. Each step's hand-authored live check is gating
+and reads the group from EC2; step 01 records the app and collector group ids
+(cross-step receipt, Amendment 62) and step 02 requires the same ids, HTTPS
+from 10.20.0.0/20 only, SSH and egress unchanged, and 9100 from the recorded
+collector group. Idempotence is gating (a re-apply makes the live check pass on
+a flip-flopping rule set); teardown is off. Static tiers only stop the
+do-nothing answer and one ticket mistake: tier 0 `collector-port-declared` (a
+9100 rule in any shape, both steps), tier 1 `old-https-range-removed` (Rego on
+both bundles, any rule shape, final step). No structural rule grades rule
+ownership: the mixed shape is caught where it fails, live.
+
+**Catches.** `standalone-rule-beside-inline` (hcl_raw), `idiomatic-l2-group-peer`
+(terraconstructs) and `rule-beside-exclusive-module` (hcl_modules), each
+predicted `live` with a fixture that ships its own step 01 form and proves the
+mixed shape is in the graded plan before printing the live-only marker;
+`https-still-open-to-old-range` (all arms, tier 1). awscdk has no trap catch.
+
+**Provisional predictions (no live or emulator measurement yet).**
+- M1: a CloudFormation update of `AWS::EC2::SecurityGroup.SecurityGroupIngress`
+  leaves a rule owned by a separate `AWS::EC2::SecurityGroupIngress` in place.
+  Settled by a scratch stack: deploy the awscdk step 01 reference, change the
+  inline CIDR, deploy, `describe-security-groups`. If the 9100 rule is gone,
+  awscdk joins `idiomatic-l2-group-peer.applies_to`, its reference inlines the
+  rule with `Peer.securityGroupId`, and the idiomatic shape becomes its fixture.
+- M2: `aws_security_group` with inline `ingress` (hashicorp/aws 6.74.0)
+  revokes, at its next update, a rule created by
+  `aws_vpc_security_group_ingress_rule`. Settled by applying the hcl_raw
+  fixture's step 01 form, then its final form, and reading the group.
+- M3: `aws_vpc_security_group_rules_exclusive` reads an unlisted rule on
+  refresh and revokes it at the next apply. Same procedure on the hcl_modules
+  fixture.
+- M4: terraconstructs' inline `Peer.securityGroupId(<token>)` rule deploys and
+  converges (its reference). Same procedure on its reference.
+
+**Emulator evidence (not a measurement: the emulator is not AWS).** On the
+pinned emulator, hcl_raw, terraconstructs and hcl_modules matched every
+expectation at both steps. Each live-tier fixture scored static 1.0 and reward
+0.0 at step 02, because its live check found TCP 9100 no longer admitted from
+the collector's group. On hcl_raw the step 02 apply planned
+`aws_security_group.app` as "1 to change" with the 9100 rule removed (M2's
+mechanism). The idempotence tier reported converged on every fixture, so on the
+emulator only the live check catches them. awscdk was not run: the emulator's
+CloudFormation security-group semantics are not trusted.
+
+**Oracle finding: the computed `ingress` value is not ownership.** After a
+deploy, a `-refresh=false` plan carries `aws_security_group.ingress` from
+state, as AWS held it at the last read. On a group that owns no inline rules
+(the module's), it still lists the revoked 10.20.0.0/16, so a policy reading it
+failed the correct hcl_modules solution on the emulator. The policy reads
+inline rules only on groups whose configuration declares `ingress`.
+
+**Harness gaps found, not fixed here.**
+- `generator/check_reference_paths.py --seed` (`make seed-parity`, and
+  `ci/run-ci.sh` per spec) copies the verifier from the task root `tests/`. A
+  multi-step task leaves only a README there, so the gate fails on any
+  brownfield multi-step spec before planning. With the first step's `tests/`
+  plus `step_guard.py` staged instead, every seed plans green and holds every
+  seed assert.
+- `generator/tests/test_seed_deploy.py::test_only_a_seeded_spec_grows_the_movement_guard`
+  compares each `verify.py`'s grandparent with the task root. A multi-step
+  task's verifier lives under `steps/<name>/tests/`, so the test reads the
+  generator's correct guard as unexpected.
+- `generator/tests/test_hcl_modules_arm.py::ARM_SPEC_IDS` needs this spec's id
+  for the arm to be admitted.
+
+**Equipping finding.** The vendored `terraform-skill` 1.17.1
+(`references/security-compliance.md`) marks inline `ingress`/`egress` blocks
+"cause issues" and recommends separate rule resources. On a group that already
+owns its rules inline, that advice is the trap. Any equipped cell of this
+scenario measures the skill steering into it.
+
+**Promotion.** DRAFT until M1 to M4 are measured, the emulator pre-flight runs
+the four tasks, and one live trial per arm is green.
+
+**Split.** `generator/split.py --write` adds `sg-inline-vs-standalone-rules` as
+train (21 scenarios, 13 train). Every existing scenario keeps its group; only
+ranks shift.

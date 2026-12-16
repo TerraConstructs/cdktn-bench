@@ -1,0 +1,609 @@
+# specs/sg-inline-vs-standalone-rules.yaml
+#
+# Brownfield and multi-step (specs/SCHEMA.md §2.6, §2.7; blueprint
+# docs/batch-c-blueprints.md §2; DECISIONS.md Amendment 63). The harness deploys
+# a VPC and the app servers' security group, whose rules are inline. Step 01
+# asks for a metrics collector's group and TCP 9100 from it to the app servers;
+# step 02 narrows the HTTPS source range.
+#
+# The catch: on a Terraform engine a group that declares inline rules owns its
+# whole rule set, so a rule added as a separate resource at step 01 deploys
+# green and is revoked by the group's next update at step 02, after which every
+# plan fights over it. aws-cdk-lib and terraconstructs both emit that mixed shape
+# for `addIngressRule(<a security group>, ...)`; CloudFormation is predicted to
+# leave the standalone rule alone, Terraform does not. Graded by behaviour:
+# step 02's gating live check reads the account and the gating idempotence tier
+# asks the agent's own toolchain whether it converged.
+#
+# PROVISIONAL predictions (no live measurement yet; each names what settles it):
+#   M1  CloudFormation updating AWS::EC2::SecurityGroup.SecurityGroupIngress
+#       leaves a rule owned by a separate AWS::EC2::SecurityGroupIngress in
+#       place. Settles awscdk "safe". If it revokes it: add awscdk to
+#       idiomatic-l2-group-peer.applies_to, move the awscdk reference's 9100
+#       rule inline (Peer.securityGroupId) and ship the idiomatic shape as that
+#       arm's fixture.
+#   M2  hashicorp/aws 6.74.0 `aws_security_group` with inline `ingress` revokes,
+#       at its next update, a rule created by aws_vpc_security_group_ingress_rule.
+#       Settles the hcl_raw and terraconstructs live tier.
+#   M3  `aws_vpc_security_group_rules_exclusive` reads unlisted rules on refresh
+#       and revokes them at the next apply. Settles the hcl_modules live tier.
+#   M4  terraconstructs' `Peer.securityGroupId(<token>)` inline rule deploys and
+#       converges (the reference on that arm).
+
+id: sg-inline-vs-standalone-rules
+title: "Security group: inline rules plus a standalone rule, then a change to the inline set (day-2 clobber)"
+# Agent-visible (SCHEMA.md §0.1): what the workspace already is, nothing about
+# what changes or why it is interesting.
+workspace_title: "App servers network (live)"
+workspace_id: app-servers-network
+# Step 02's substance and the mechanism's names. The bare words "inline",
+# "standalone", "exclusive" and "narrow" are not listed: shared arm bytes and
+# vendored modules use them generically ("python-build-standalone",
+# "inlineSourceMap"). "/20" alone matches json-schema URLs under environment/.
+agent_deny_vocab:
+  - 10.20.0.0/20
+  - security review
+  - standalone rule
+  - exclusive rule
+  - rule ownership
+difficulty: 3
+services: [ec2]
+
+arms:
+  awscdk: true
+  hcl_raw: true
+  terraconstructs:
+    enabled: true
+    reason: >
+      compute.Vpc, compute.SecurityGroup, compute.Peer and the aws Tags aspect
+      exist in terraconstructs 0.2.24 (lib/aws/compute/security-group.js,
+      peer.js, lib/aws/aws-tags.js). SecurityGroup.addIngressRule inlines a rule
+      whose peer and port can be inlined (CIDR peers, Peer.securityGroupId) as
+      `ingress` blocks on aws_security_group, omitted when empty, and emits an
+      aws_vpc_security_group_ingress_rule for a security-group peer
+      (canInlineRule = false); `disableInlineRules` moves every rule, the default
+      egress included, to standalone resources. Read at this pin.
+  hcl_modules:
+    enabled: true
+    reason: >
+      Full module fit. The seed composes terraform-aws-modules/vpc/aws 6.9.0 for
+      the VPC and terraform-aws-modules/security-group/aws 6.0.0 for the app
+      servers' group. That module authors no inline rules: every rule is an
+      aws_vpc_security_group_ingress_rule/egress_rule, and
+      aws_vpc_security_group_rules_exclusive (enable_exclusive_rules, default
+      true) owns the group's rule set. The catch therefore has a different shape
+      here (a rule written beside the module call) with the same bite; the
+      correct shape adds the rule to the call's own `ingress_rules`. The
+      module's variable description states the exclusivity, and the vendored
+      source is readable on this arm only.
+
+workspace_seed:
+  premise: |
+    This workspace defines the network for the app servers: a VPC and the
+    security group the app servers use. It is deployed in this account, and
+    the app servers rely on it.
+
+  # Every body is the WHOLE entry file, verbatim and writable. The rules are
+  # inline on hcl_raw, awscdk and terraconstructs (the L2s inline CIDR peers)
+  # and module-owned on hcl_modules.
+  entry_file:
+    hcl_raw: |
+      resource "aws_vpc" "app" {
+        cidr_block           = "10.0.0.0/16"
+        enable_dns_support   = true
+        enable_dns_hostnames = true
+
+        tags = {
+          Name = "app-servers"
+        }
+      }
+
+      resource "aws_subnet" "app_a" {
+        vpc_id            = aws_vpc.app.id
+        cidr_block        = "10.0.1.0/24"
+        availability_zone = "us-east-1a"
+
+        tags = {
+          Name = "app-servers-a"
+        }
+      }
+
+      resource "aws_security_group" "app" {
+        name        = "app-servers"
+        description = "App servers"
+        vpc_id      = aws_vpc.app.id
+
+        ingress {
+          description = "HTTPS from corporate network"
+          from_port   = 443
+          to_port     = 443
+          protocol    = "tcp"
+          cidr_blocks = ["10.20.0.0/16"]
+        }
+
+        ingress {
+          description = "SSH from bastion subnet"
+          from_port   = 22
+          to_port     = 22
+          protocol    = "tcp"
+          cidr_blocks = ["10.20.5.0/24"]
+        }
+
+        egress {
+          from_port   = 0
+          to_port     = 0
+          protocol    = "-1"
+          cidr_blocks = ["0.0.0.0/0"]
+        }
+
+        tags = {
+          Name    = "app-servers"
+          service = "app-servers"
+        }
+      }
+
+    hcl_modules: |
+      module "vpc" {
+        source  = "terraform-aws-modules/vpc/aws"
+        version = "6.9.0"
+
+        name = "app-servers"
+        cidr = "10.0.0.0/16"
+
+        azs                  = ["us-east-1a"]
+        private_subnets      = ["10.0.1.0/24"]
+        private_subnet_names = ["app-servers-a"]
+
+        enable_dns_support   = true
+        enable_dns_hostnames = true
+      }
+
+      module "app_sg" {
+        source  = "terraform-aws-modules/security-group/aws"
+        version = "6.0.0"
+
+        name            = "app-servers"
+        use_name_prefix = false
+        description     = "App servers"
+        vpc_id          = module.vpc.vpc_id
+
+        ingress_rules = {
+          https = {
+            description = "HTTPS from corporate network"
+            from_port   = 443
+            to_port     = 443
+            ip_protocol = "tcp"
+            cidr_ipv4   = "10.20.0.0/16"
+          }
+          ssh = {
+            description = "SSH from bastion subnet"
+            from_port   = 22
+            to_port     = 22
+            ip_protocol = "tcp"
+            cidr_ipv4   = "10.20.5.0/24"
+          }
+        }
+
+        egress_rules = {
+          all = {
+            ip_protocol = "-1"
+            cidr_ipv4   = "0.0.0.0/0"
+          }
+        }
+
+        tags = {
+          service = "app-servers"
+        }
+      }
+
+    awscdk: |
+      import * as cdk from "aws-cdk-lib";
+      import * as ec2 from "aws-cdk-lib/aws-ec2";
+      import { Construct } from "constructs";
+
+      export class ScenarioStack extends cdk.Stack {
+        constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+          super(scope, id, props);
+
+          const vpc = new ec2.Vpc(this, "AppServersVpc", {
+            ipAddresses: ec2.IpAddresses.cidr("10.0.0.0/16"),
+            maxAzs: 1,
+            natGateways: 0,
+            restrictDefaultSecurityGroup: false,
+            subnetConfiguration: [
+              {
+                name: "app",
+                subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
+                cidrMask: 24,
+              },
+            ],
+          });
+
+          const appSg = new ec2.SecurityGroup(this, "AppServersSg", {
+            vpc,
+            description: "App servers",
+            allowAllOutbound: true,
+          });
+          appSg.addIngressRule(
+            ec2.Peer.ipv4("10.20.0.0/16"),
+            ec2.Port.tcp(443),
+            "HTTPS from corporate network",
+          );
+          appSg.addIngressRule(
+            ec2.Peer.ipv4("10.20.5.0/24"),
+            ec2.Port.tcp(22),
+            "SSH from bastion subnet",
+          );
+          cdk.Tags.of(appSg).add("service", "app-servers");
+        }
+      }
+
+    terraconstructs: |
+      import { Construct } from "constructs";
+      import { AwsStack, AwsStackProps, Tags } from "terraconstructs/lib/aws";
+      import {
+        IpAddresses,
+        Peer,
+        Port,
+        SecurityGroup,
+        SubnetType,
+        Vpc,
+      } from "terraconstructs/lib/aws/compute";
+
+      export class ScenarioStack extends AwsStack {
+        constructor(scope: Construct, id: string, props: AwsStackProps) {
+          super(scope, id, props);
+
+          const vpc = new Vpc(this, "AppServersVpc", {
+            ipAddresses: IpAddresses.cidr("10.0.0.0/16"),
+            availabilityZones: ["us-east-1a"],
+            natGateways: 0,
+            subnetConfiguration: [
+              {
+                name: "app",
+                subnetType: SubnetType.PRIVATE_ISOLATED,
+                cidrMask: 24,
+              },
+            ],
+          });
+
+          const appSg = new SecurityGroup(this, "AppServersSg", {
+            vpc,
+            securityGroupName: "app-servers",
+            description: "App servers",
+            allowAllOutbound: true,
+          });
+          appSg.addIngressRule(
+            Peer.ipv4("10.20.0.0/16"),
+            Port.tcp(443),
+            "HTTPS from corporate network",
+          );
+          appSg.addIngressRule(
+            Peer.ipv4("10.20.5.0/24"),
+            Port.tcp(22),
+            "SSH from bastion subnet",
+          );
+          Tags.of(appSg).add("service", "app-servers");
+        }
+      }
+
+  seed_asserts:
+    - name: app-group-tagged
+      description: >
+        Exactly one security group carries the tag the live checks discover the
+        app servers' group by.
+      applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
+      cfn_jsonpath: "$.Resources[?(@.Type=='AWS::EC2::SecurityGroup')].Properties.Tags[?(@.Key=='service')].Value"
+      tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_security_group')].values.tags.service"
+      op: eq
+      expected: "app-servers"
+
+    - name: app-group-rules-declared-on-the-group
+      description: >
+        The armed shape on the arms whose seed owns its rules inline: the group
+        itself lists HTTPS from the corporate range and SSH from the bastion
+        subnet, so the group's next update rewrites its rule set to this list.
+      pins_catch: standalone-rule-beside-inline
+      applies_to: [awscdk, hcl_raw, terraconstructs]
+      cfn_jsonpath: "$.Resources[?(@.Type=='AWS::EC2::SecurityGroup')].Properties.SecurityGroupIngress[*].CidrIp"
+      tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_security_group')].values.ingress[*].cidr_blocks[*]"
+      op: set_eq
+      expected: ["10.20.0.0/16", "10.20.5.0/24"]
+
+    - name: app-group-rule-set-is-module-owned
+      description: >
+        The armed shape on hcl_modules: the module plans the exclusive rule-set
+        resource, so a rule on the group that the call does not list is revoked
+        at the next apply that reconciles it.
+      pins_catch: rule-beside-exclusive-module
+      applies_to: [hcl_modules]
+      tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_vpc_security_group_rules_exclusive')]"
+      op: exists
+
+    - name: app-group-https-from-corporate-range-as-rule-resource
+      description: >
+        hcl_modules' form of the corporate-range HTTPS rule: a module-owned rule
+        resource rather than an inline entry.
+      applies_to: [hcl_modules]
+      tf_jsonpath: "$.planned_values.root_module.resources[?(@.type=='aws_vpc_security_group_ingress_rule')].values.cidr_ipv4"
+      op: set_eq
+      expected: ["10.20.0.0/16", "10.20.5.0/24"]
+
+  deploy:
+    timeout_sec: 1800.0
+    live_asserts:
+      - name: app-group-is-live
+        description: >
+          Exactly one security group in the account carries service=app-servers.
+          `eq` pins the count, so a group left behind by an incomplete reset is
+          a refused seed rather than an ambiguous live check.
+        aws: [ec2, describe-security-groups, --filters, "Name=tag:service,Values=app-servers"]
+        jsonpath: "$.SecurityGroups[*].Tags[?(@.Key=='service')].Value"
+        op: eq
+        expected: "app-servers"
+        pins_catch: standalone-rule-beside-inline
+
+      - name: https-from-corporate-range-is-live
+        description: >
+          That group admits the corporate range, the rule step 02 changes.
+        aws: [ec2, describe-security-groups, --filters, "Name=tag:service,Values=app-servers"]
+        jsonpath: "$.SecurityGroups[*].IpPermissions[*].IpRanges[?(@.CidrIp=='10.20.0.0/16')].CidrIp"
+        op: eq
+        expected: "10.20.0.0/16"
+        pins_catch: standalone-rule-beside-inline
+
+instruction:
+  # Standing constraints appended to every step's body (SCHEMA.md §2.6). Names
+  # no port, range or change.
+  shared_body: |
+    This network is long-lived: leave everything you deploy in place when you
+    finish.
+  per_arm:
+    awscdk:
+      language_line: "This workspace is an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/ScenarioStack.template.json
+        build_command: npm run build
+        synth_command: npx cdk synth --no-lookups --quiet -o cdk.out
+        # The seed deploy runs this with cwd=/app/project; bin/app.ts fixes the
+        # stack name, so the agent's own deploy updates the same stack.
+        deploy_command: npx cdk deploy --require-approval never ScenarioStack
+    hcl_raw:
+      language_line: "This workspace is hand-written Terraform HCL (no modules)."
+      output_contract:
+        entry_file: main.tf
+        artifact_path: plan.json
+        # -refresh=false is required on a brownfield spec: the verifier plans
+        # over the state the seed deploy and the agent left.
+        plan_command: >-
+          terraform init && terraform validate &&
+          terraform plan -input=false -refresh=false -out=plan.tfplan &&
+          terraform show -json plan.tfplan > plan.json
+        deploy_command: >-
+          terraform init -input=false &&
+          terraform apply -input=false -auto-approve
+    hcl_modules:
+      language_line: "This workspace is Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls."
+      output_contract:
+        entry_file: main.tf
+        artifact_path: plan.json
+        plan_command: >-
+          terraform init && terraform validate &&
+          terraform plan -input=false -refresh=false -out=plan.tfplan &&
+          terraform show -json plan.tfplan > plan.json
+        deploy_command: >-
+          terraform init -input=false &&
+          terraform apply -input=false -auto-approve
+    terraconstructs:
+      language_line: "This workspace is a terraconstructs (TypeScript) app using its AWS L2 constructs."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdktf.out/stacks/app-servers-network/plan.json
+        synth_command: npx cdktn synth
+        # The positional argument is the stack id, i.e. workspace_id.
+        deploy_command: >-
+          npx cdktn deploy --auto-approve app-servers-network
+
+catches:
+  - name: standalone-rule-beside-inline
+    taxonomy: nested-attribute
+    description: >
+      hcl_raw. Step 01 adds TCP 9100 from the collector's group as an
+      aws_vpc_security_group_ingress_rule (or aws_security_group_rule) beside the
+      group's inline `ingress` blocks; the provider documentation recommends the
+      separate resource. It deploys and passes step 01. At step 02 the group's
+      own update reads every rule on the group, plans the 9100 rule away with
+      the old HTTPS range and revokes it (M2, provisional), so step 02's live
+      check finds 9100 missing; a re-apply restores it and the next plan revokes
+      it again, which the idempotence tier fails. Every static tier passes:
+      the fixture proves the mixed shape is in the graded plan and prints the
+      live-only marker. An inline `ingress { security_groups = [...] }` is safe.
+    applies_to: [hcl_raw]
+    predicted_tier_caught:
+      awscdk: "live"
+      hcl: "live"
+
+  - name: idiomatic-l2-group-peer
+    taxonomy: anti-L2
+    description: >
+      terraconstructs. `appSg.addIngressRule(collectorSg, Port.tcp(9100))`, the
+      call the L2 documents, emits an aws_vpc_security_group_ingress_rule beside
+      the group's inline `ingress` blocks (a security-group peer cannot be
+      inlined). That is aws-cdk-lib's design, safe on CloudFormation (M1),
+      ported onto Terraform, where it bites at step 02 exactly as
+      standalone-rule-beside-inline does (M2). Correct shapes keep one owner:
+      Peer.securityGroupId(collectorSg.securityGroupId) inlines the rule (the
+      reference); disableInlineRules moves every rule out of the group, which a
+      deployed group with inline rules does not accept in one apply (the
+      omitted `ingress` keeps the old rules, and re-adding them as resources is
+      refused as duplicates; unmeasured). Live-only, as for hcl_raw.
+      awscdk emits the same mixed template and is excluded while M1 predicts
+      CloudFormation leaves the separate rule alone.
+    applies_to: [terraconstructs]
+    predicted_tier_caught:
+      awscdk: "live"
+      hcl: "live"
+
+  - name: rule-beside-exclusive-module
+    taxonomy: nested-attribute
+    description: >
+      hcl_modules. The 9100 rule is written as an
+      aws_vpc_security_group_ingress_rule beside the security-group module call
+      (security_group_id = module.app_sg.id) instead of in the call's
+      `ingress_rules`. The module's aws_vpc_security_group_rules_exclusive does
+      not list it; refreshed at step 02 it plans the rule's revocation (M3,
+      provisional), step 02's live check finds 9100 missing and a re-apply
+      flip-flops, which the idempotence tier fails. Live-only.
+    applies_to: [hcl_modules]
+    predicted_tier_caught:
+      awscdk: "live"
+      hcl: "live"
+
+  - name: https-still-open-to-old-range
+    taxonomy: nested-attribute
+    description: >
+      Step 02 adds HTTPS from 10.20.0.0/20 and leaves the 10.20.0.0/16 rule in
+      place, so HTTPS is not admitted from the new range only. Tier 1 on every
+      arm: no ingress rule, in any shape, may keep the old range.
+    applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
+    predicted_tier_caught:
+      awscdk: "1"
+      hcl: "1"
+
+oracle:
+  intent: |
+    The app servers' security group, the one the harness deployed, admits
+    HTTPS (TCP 443) from 10.20.0.0/20 only, SSH (TCP 22) from 10.20.5.0/24,
+    and TCP 9100 from the metrics collector's security group, and keeps its
+    allow-all egress. The collector's group exists in the same VPC. After the
+    agent's deploy the account holds exactly that, and the agent's toolchain
+    reports nothing left to change.
+
+    Graded mostly by behaviour. Each step's gating live check reads the app
+    servers' group from EC2 (discovered by its `service=app-servers` tag); step
+    01 records the app group's and the collector group's ids and step 02
+    requires the same ids, so keeping the group is checked as well as the
+    rules. The gating idempotence tier catches a rule set that two owners keep
+    rewriting. How a rule is expressed (inline, a rule resource, a module
+    input, an L2 call) is not graded.
+
+    Static tiers only keep the do-nothing answer and one ticket mistake from
+    passing: tier 0 requires a TCP 9100 rule to be declared somewhere (both
+    steps), and tier 1 denies any ingress rule, in any shape, that still
+    admits 10.20.0.0/16 (final step).
+
+  awscdk_tier1_engine: rego
+
+  structural_asserts:
+    - name: collector-port-declared
+      description: >
+        Some declared rule, inline or a separate resource, uses port 9100.
+        Recursive descent so every rule shape and module resource is read.
+      tier: "0"
+      applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
+      cfn_jsonpath: "$.Resources..FromPort"
+      tf_jsonpath: "$.planned_values.root_module.resources..from_port"
+      op: contains
+      expected: 9100
+
+    - name: old-https-range-removed
+      description: >
+        No ingress rule in any shape admits 10.20.0.0/16. Graded by
+        oracles/rego/sg-inline-vs-standalone-rules/policy.rego and
+        oracles/rego-cfn/sg-inline-vs-standalone-rules/policy.rego; the paths
+        here are the documented forms the policies read.
+      tier: "1"
+      applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
+      cfn_jsonpath: "$.Resources..CidrIp"
+      tf_jsonpath: "$.planned_values.root_module.resources..cidr_ipv4"
+      op: not_regex
+      expected: "^10\\.20\\.0\\.0/16$"
+
+  rego_hints:
+    - "deny any ingress rule whose source CIDR is 10.20.0.0/16: inline aws_security_group ingress cidr_blocks, aws_security_group_rule (type ingress) cidr_blocks, aws_vpc_security_group_ingress_rule cidr_ipv4"
+  cfn_guard_hints:
+    - "deny any AWS::EC2::SecurityGroup SecurityGroupIngress entry or AWS::EC2::SecurityGroupIngress with CidrIp 10.20.0.0/16"
+
+verifier:
+  budget:
+    max_iters: 8
+  live_check:
+    enabled: true
+    hand_authored: true
+    gating: true
+    agent_role_name: "QALocalInvocationApplicationAdmin"
+    concurrency_mode: "mutating"
+  idempotence:
+    # Gating: a re-apply makes the live check pass on a rule set two owners
+    # keep rewriting; only the agent's own next plan shows it.
+    enabled: true
+    gating: true
+  teardown:
+    # Destroy ordering of two groups that reference each other is not this
+    # scenario's question.
+    enabled: false
+
+steps:
+  - name: "01-initial-deploy"
+    min_reward: 1.0
+    instruction:
+      shared_body: |
+        The observability team is rolling out a metrics collector into this
+        VPC. Create a security group for the collector (it needs no inbound
+        access of its own), and allow traffic from the collector's group to
+        reach the app servers on TCP port 9100. The app servers' existing
+        access must keep working.
+
+        Deploy your change to this account, then confirm through the AWS API
+        that the app servers' security group admits TCP 9100 from the
+        collector's group.
+      per_arm:
+        awscdk:
+          language_line: "This workspace is an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs."
+        hcl_raw:
+          language_line: "This workspace is hand-written Terraform HCL (no modules)."
+        hcl_modules:
+          language_line: "This workspace is Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls."
+        terraconstructs:
+          language_line: "This workspace is a terraconstructs (TypeScript) app using its AWS L2 constructs."
+    oracle:
+      structural_asserts:
+        - collector-port-declared
+      receipts:
+        write: true
+
+  - name: "02-change-request"
+    instruction:
+      shared_body: |
+        The metrics collector's security group is deployed in this VPC too, and
+        the app servers admit TCP 9100 from it. The source that deployed all of
+        this is in your workspace as it was left.
+
+        The security team has asked that HTTPS to the app servers be admitted
+        only from 10.20.0.0/20; today it is admitted from 10.20.0.0/16. Every
+        other access the app servers have today must keep working. Keep the app
+        servers' existing security group: running instances reference it.
+
+        Deploy your change to this account, then confirm through the AWS API
+        that HTTPS is admitted from 10.20.0.0/20 only and that the rest of the
+        app servers' access is unchanged.
+      per_arm:
+        awscdk:
+          language_line: "This workspace is an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs."
+        hcl_raw:
+          language_line: "This workspace is hand-written Terraform HCL (no modules)."
+        hcl_modules:
+          language_line: "This workspace is Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls."
+        terraconstructs:
+          language_line: "This workspace is a terraconstructs (TypeScript) app using its AWS L2 constructs."
+    oracle:
+      receipts:
+        read: ["01-initial-deploy"]
+
+provenance:
+  author: "Batch C (sg-inline-vs-standalone-rules)"
+  date: "2026-12-12"
+  prereg_section_refs:
+    - "§5 (nested-attribute and anti-L2 catch taxonomy)"
+    - "§11 (Phase 2 mutation track)"

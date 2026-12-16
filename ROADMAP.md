@@ -759,6 +759,12 @@ be published until the two metric-biasing findings are resolved.
 `sg-inline-vs-standalone-rules` and `s3-notification-on-unowned-bucket`, built
 before the n=4 battery. Blueprints: `docs/batch-c-blueprints.md`.
 
+`sg-inline-vs-standalone-rules` is authored on all four arms (DECISIONS.md
+Amendment 63, DRAFT): brownfield plus multi-step, gating per-step live checks
+with a cross-step receipt, three predicted live-tier catches and one tier-1
+catch. Open: measurements M1-M4 (spec header), the emulator pre-flight, and
+the `seed-parity` gate, which cannot yet stage a multi-step task's verifier.
+
 **Dropped from Batch C:** `drift-blindness` and
 `cross-stack-export-deadly-embrace`, whose outcome the deployment engine
 decides rather than how a library expresses intent, so they say nothing about

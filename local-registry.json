@@ -351,6 +351,22 @@
         "path": "tasks/anchor/sfn-jsonata-hcl-raw"
       },
       {
+        "name": "sg-inline-vs-standalone-rules-awscdk",
+        "path": "tasks/anchor-1/sg-inline-vs-standalone-rules-awscdk"
+      },
+      {
+        "name": "sg-inline-vs-standalone-rules-hcl-modules",
+        "path": "tasks/anchor-4/sg-inline-vs-standalone-rules-hcl-modules"
+      },
+      {
+        "name": "sg-inline-vs-standalone-rules-hcl-raw",
+        "path": "tasks/anchor-2/sg-inline-vs-standalone-rules-hcl-raw"
+      },
+      {
+        "name": "sg-inline-vs-standalone-rules-terraconstructs",
+        "path": "tasks/anchor-3/sg-inline-vs-standalone-rules-terraconstructs"
+      },
+      {
         "name": "singleton-child-resource-clobber-awscdk",
         "path": "tasks/anchor-3/singleton-child-resource-clobber-awscdk"
       },
