@@ -1084,7 +1084,19 @@ def _opa_argv(cfg, policy, query):
     argv = ["opa", "eval", "-f", "raw", "-I", "-d", str(policy)]
     if cfg["hcl"] is not None:
         argv += ["-d", str(DIR / "hcl_traversal.rego")]
+    if "asserts" in cfg:
+        argv += ["-d", str(_tier1_scope(cfg))]
     return argv + [query]
+
+
+def _tier1_scope(cfg):
+    """`data.cdktn_bench_tier1.asserts`: the tier-1 asserts this task (or step)
+    grades. A policy rule may gate itself on its assert's name so an earlier
+    step, which grades a subset, leaves it silent (specs/SCHEMA.md §2.6).
+    Absent, every rule is active."""
+    path = LOGS / "tier1-scope.json"
+    path.write_text(json.dumps({"cdktn_bench_tier1": {"asserts": cfg["asserts"]}}))
+    return path
 
 
 def tier_1(cfg, artifact, norm_status="OK"):

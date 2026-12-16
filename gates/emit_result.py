@@ -40,7 +40,9 @@ from gates.audit import (
 )
 from gates.blast_radius import BlastRadiusUnavailable, from_artifacts_dir
 from gates.equipping import LEVEL_TO_HARNESS, compute_equipping_hash, harness_for_task
+from gates.imperative_archive import read_imperative_archive
 from metrics.extract_signals import trial_signals
+from metrics.validate_result import VOID_LIVE_CHECK_KINDS
 
 sys.path.insert(0, str(_REPO_ROOT / "generator"))
 from split import spec_group  # noqa: E402
@@ -226,6 +228,64 @@ def classify_infra_failure(trial_dir: str | Path) -> dict[str, Any] | None:
     return None
 
 
+def read_verifier_void(trial_dir: str | Path) -> dict[str, Any] | None:
+    """``{"kind", "file", "match"}`` when the scoring verifier ran and refused
+    to grade, else None.
+
+    A void writes no ``reward.txt``, so Harbor reports no reward and the row
+    would otherwise be filled with 0.0: a wrong answer the agent never gave.
+    Positive evidence only -- the verifier's own transcript or marker beside a
+    missing reward -- so an agent phase that died before any verifier ran keeps
+    its existing treatment. Kinds, in precedence order: ``aws-unavailable``
+    (static-tier preflight), ``live-check-unanswered:<kind>``,
+    ``seed-deploy-unproven``, and ``no-reward`` for any other refusal Harbor
+    recorded as a missing reward file.
+    """
+    for verifier_dir in _verifier_evidence_dirs(trial_dir):
+        if not verifier_dir.is_dir() or not any(verifier_dir.iterdir()):
+            continue
+        reward = verifier_dir / "reward.txt"
+        if reward.is_file() and reward.read_text(errors="replace").strip():
+            return None
+        rel = verifier_dir.relative_to(Path(trial_dir)).as_posix()
+        if (verifier_dir / "aws-unavailable").is_file():
+            return {"kind": "aws-unavailable", "file": f"{rel}/aws-unavailable", "match": None}
+        live = _json_or_none(verifier_dir / "live_check-result.json")
+        if isinstance(live, dict) and live.get("outcome") == "not_verifiable":
+            kind = live.get("not_verifiable_kind")
+            if kind in VOID_LIVE_CHECK_KINDS:
+                return {
+                    "kind": f"live-check-unanswered:{kind}",
+                    "file": f"{rel}/live_check-result.json",
+                    "match": str(live.get("note") or "")[:200] or None,
+                }
+        if (verifier_dir / "seed-deploy-missing.json").is_file():
+            return {"kind": "seed-deploy-unproven", "file": f"{rel}/seed-deploy-missing.json", "match": None}
+        if (verifier_dir / "test-stdout.txt").is_file() and _reward_file_missing(trial_dir):
+            return {"kind": "no-reward", "file": f"{rel}/test-stdout.txt", "match": None}
+        return None
+    return None
+
+
+REWARD_FILE_MISSING = "RewardFileNotFoundError"
+
+
+def _reward_file_missing(trial_dir: str | Path) -> bool:
+    """Did Harbor record that the verifier ran and left no reward file, on the
+    trial or on its last step?"""
+    data = _json_or_none(Path(trial_dir) / "result.json")
+    if not isinstance(data, dict):
+        return False
+    infos = [data.get("exception_info")]
+    steps = data.get("step_results")
+    if isinstance(steps, list) and steps and isinstance(steps[-1], dict):
+        infos.append(steps[-1].get("exception_info"))
+    return any(
+        isinstance(info, dict) and info.get("exception_type") == REWARD_FILE_MISSING
+        for info in infos
+    )
+
+
 def read_tier1_not_verifiable(trial_dir: str | Path) -> tuple[bool, str | None]:
     """Read the non-gating `/logs/verifier/tier1-not-verifiable` marker the
     generated verifier tees whenever a scenario's tier-1 `policy.rego`
@@ -359,7 +419,7 @@ def read_tier_evidence(trial_dir: str | Path) -> dict[str, Any] | None:
 # The keys and statuses metrics/result_schema.json admits for one check; an
 # entry outside them is dropped rather than failing the whole row's validation.
 CHECK_STATUSES = ("pass", "fail", "not_verifiable", "error", "skipped")
-_CHECK_KEYS = ("tier", "name", "status", "detail", "outcome", "gating")
+_CHECK_KEYS = ("tier", "name", "status", "detail", "outcome", "gating", "not_verifiable_kind")
 
 
 def read_checks(verifier_dir: Path) -> list[dict[str, Any]] | None:
@@ -384,7 +444,21 @@ def read_checks(verifier_dir: Path) -> list[dict[str, Any]] | None:
         if "gating" in entry:
             entry["gating"] = bool(entry["gating"])
         checks.append(entry)
+    _attach_live_check_kind(verifier_dir, checks)
     return checks
+
+
+def _attach_live_check_kind(verifier_dir: Path, checks: list[dict[str, Any]]) -> None:
+    """Copy the live check's `not_verifiable_kind` onto its outcome entry, so a
+    row carries which kind of not_verifiable it was graded on and
+    metrics/validate_result.py can refuse a scored row built from a void."""
+    live = _json_or_none(verifier_dir / "live_check-result.json")
+    kind = live.get("not_verifiable_kind") if isinstance(live, dict) else None
+    if not isinstance(kind, str) or not kind:
+        return
+    for entry in checks:
+        if entry["tier"] == "live_check" and entry["name"] == "outcome":
+            entry["not_verifiable_kind"] = kind
 
 
 def extract_n_llm_calls(trial_dir: str | Path) -> int | None:
@@ -1281,6 +1355,15 @@ def read_rbw_and_escape_hatch(trial_dir: str | Path, arm: str) -> dict[str, Any]
     return signals
 
 
+def _imperative_archive_or_none(trial_dir: Path) -> dict[str, Any] | None:
+    """`read_imperative_archive`, or None when the trial's own files defeat it:
+    a non-gating flag must never be the reason a row cannot be emitted."""
+    try:
+        return read_imperative_archive(trial_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def _extract_score_fields(trial_dir: Path) -> dict[str, Any]:
     """Best-effort reward/token/cost extraction from the harbor-level result.json.
 
@@ -1350,6 +1433,11 @@ def build_result_record(
         raise FileNotFoundError(f"trial_dir does not exist or is not a directory: {trial_dir}")
 
     infra = classify_infra_failure(trial_dir)
+    void = (
+        read_verifier_void(trial_dir)
+        if infra is None and _extract_score_fields(trial_dir)["reward"] is None
+        else None
+    )
 
     audit: dict[str, Any] | None
     audit_error: str | None
@@ -1363,6 +1451,12 @@ def build_result_record(
     if infra is not None:
         validity_class = INVALID_INFRA
         reason = f"infra failure detected: {infra['kind']} (in {infra['file']}: {infra['match']!r})"
+    elif void is not None:
+        # The verifier refused to grade: no measurement exists, so the trial
+        # is never a scored row, whatever the audit would say (Amendment 35).
+        validity_class = INVALID_INFRA
+        infra = {**void, "kind": f"verifier-void:{void['kind']}"}
+        reason = f"verifier voided the trial: {void['kind']} (in {void['file']})"
     elif audit is None:
         # Can't even audit the trial (no trajectory, bad arm, corrupt JSON) —
         # treat as infra-invalid: this is a harness/plumbing problem, not
@@ -1478,6 +1572,8 @@ def build_result_record(
         "blast_radius": blast_radius,
         "rbw": signals["rbw"],
         "escape_hatch": signals["escape_hatch"],
+        # Recorded, never graded: how the agent built its deployment archive.
+        "imperative_archive": _imperative_archive_or_none(trial_dir),
     }
     if blast_radius_unavailable is not None:
         record["blast_radius_unavailable"] = blast_radius_unavailable
@@ -1712,6 +1808,8 @@ def to_result_row(
         row["rbw"] = record["rbw"]
     if record.get("escape_hatch") is not None:
         row["escape_hatch"] = record["escape_hatch"]
+    if record.get("imperative_archive") is not None:
+        row["imperative_archive"] = record["imperative_archive"]
     # Provenance for a row harbor could not price or convert itself: both keys
     # are absent on a row built from the ATIF trajectory and harbor's own
     # token totals, so their presence is the whole signal.

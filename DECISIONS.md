@@ -7526,74 +7526,89 @@ Evidence to capture: both `reward.txt` values and both
 * **`make falsifiability`/`make grading-proof` stay credential-free** — the
   live tier is not runnable host-side and the gate does not pretend otherwise.
 
-## Amendment 35 (2026-09-09) — bounded retry on transient AWS errors — DRAFT
+## Amendment 35 (2026-09-09) — a transient AWS failure is retried, and one never answered voids the row — DRAFT
 
 **Status: DRAFT.** In code and docs; promotion needs an observed retry (below).
 
-### The finding
-
-**A single unanswered AWS call was scored as an agent result.** A brownfield
-trial of `named-resource-replacement` deployed the requested rename correctly —
-seed `seed_deployed`, idempotence `converged`, the renamed security group
-present in the account on a direct scan afterwards — and scored **0.0**, because
-one `aws ec2 describe-security-groups` inside the live check timed out. Every
-hand-authored live check mapped any unrecognised non-zero `aws` exit to
-`not_verifiable`, and fail-closed gating turns `not_verifiable` into 0.0. The
-same class hit the harness the same day: `Read timeout on endpoint URL: "None"`
-failed three resets, each of which succeeded on an unchanged retry against an
-unchanged account, and a failed reset flags the shard account contaminated.
-
-The three-valued outcome contract already separates "I could not tell" from "it
-is wrong". What was missing is that one timed-out call jumped straight to a
-verdict without ever asking again.
-
-### The decision
+### The rule
 
 **A failure that never reached a decision is retried; a failure AWS answered is
-not.** One classification, two implementations, held identical by a drift test:
+not; and a check AWS never answered is no measurement, so the trial is VOID:
+no reward, trial INVALID, and no scored row.** One classification, two
+implementations, held identical by a drift test:
 
 | class | signatures | treatment |
 | --- | --- | --- |
 | TRANSIENT | client read/connect timeout, connection reset/aborted, `Throttling`, `ThrottlingException`, `RequestLimitExceeded`, `TooManyRequests`, `SlowDown`, `ServiceUnavailable`, `InternalError`, 5xx | retried, bounded exponential backoff with upward-only jitter |
-| RESOLVED | `AccessDenied`, `ValidationException`, `NoSuchBucket`, `ResourceNotFoundException`, no credentials, no region, no `aws` binary | never retried; mapped exactly as before |
+| RESOLVED | `AccessDenied`, `ValidationException`, `NoSuchBucket`, `ResourceNotFoundException`, no credentials, no region, no `aws` binary | never retried; mapped as the oracle maps it |
 
 * **Live checks** call `tests/_live_lib.py::run_aws`, generated into every
-  task's `tests/` beside `_assert_lib.sh` and byte-identical across arms.
-  Budget: at most 4 attempts AND at most 90s of wall clock per call, and at
-  most 240s of retrying summed across every call one check process makes,
-  whichever binds first, against a 900s `[verifier]` timeout. Exhaustion raises `TransientExhausted`,
-  which every live check maps to `outcome: "not_verifiable"` with
-  `not_verifiable_kind: "transient-exhausted"`; `test.sh` then voids the row
-  (no `reward.txt`, exit 1) instead of scoring it 0.0.
+  task's `tests/` and byte-identical across arms. Budget: at most 4 attempts
+  AND at most 90s of wall clock per call, and at most 240s of retrying summed
+  across every call one check process makes, whichever binds first, against a
+  900s `[verifier]` timeout. Exhaustion raises `TransientExhausted`, which
+  every live check reports as `outcome: "not_verifiable"` with
+  `not_verifiable_kind: "transient-exhausted"`. `sfn-jsonata` follows the same
+  policy; no oracle keeps a retry of its own.
 * **The post-trial reset** goes through `TransientResetRetryMixin` in
-  `cdktn_bench/trial.py`, carried by both concrete trials — so a stepless task
-  now runs upstream's single-step path plus this one override. Budget: at most
-  3 attempts and a real wall-clock bound that counts each attempt's own
-  duration, not only the sleeps between them. Each attempt logs its
-  classification; the last one, and a reset that raised, log at ERROR.
-* **`sfn-jsonata`'s one-retry throttle branch is deleted**, and its
-  `not_verifiable_kind` of `"throttled"` becomes `"transient-exhausted"`: one
-  retry policy for the corpus, not one per oracle.
+  `cdktn_bench/trial.py`, carried by both concrete trials. Budget: at most 3
+  attempts and a wall-clock bound that counts each attempt's own duration.
+  Each attempt logs its classification; the last one, and a reset that
+  raised, log at ERROR. Attempt 1 keeps upstream's `scenario-reset` trial name
+  and output directory.
 
-### Why fail-closed is preserved
+### The void, end to end
 
-* **Exhaustion never earns reward.** `transient-exhausted` and `api-error`
-  VOID the row (no reward file, trial INVALID); every other non-`pass` outcome
-  still scores 0.0. The change makes an oracle stricter about its own
-  uncertainty, never looser about correctness: nothing that would have scored
-  0.0 for being *wrong* can now score 1.0.
+* **Verifier.** A gating live check reporting `not_verifiable` with kind
+  `transient-exhausted` or `api-error` makes the generated `tests/tiers.py`
+  remove `reward.txt` and exit 1, the same path as the `aws-unavailable`
+  preflight marker (Amendment 32). Harbor records `RewardFileNotFoundError` and
+  no reward. Every other `not_verifiable` kind is a statement about the account
+  and gates to 0.0.
+* **Row emission.** `gates/emit_result.py::read_verifier_void` reads the
+  refusal off the scoring verifier's own dir whenever Harbor recorded no
+  reward, and the record becomes `invalid-infra` with infra kind
+  `verifier-void:<kind>` (`aws-unavailable`,
+  `live-check-unanswered:<kind>`, `seed-deploy-unproven`, `no-reward`), so
+  `score_emitted` is false and the missing reward is never filled in as 0.0.
+  The live check's kind is copied onto its `checks` outcome entry as
+  `not_verifiable_kind`.
+* **Validation.** `metrics/validate_result.py` refuses a `valid` row whose
+  live-check outcome carries a void kind.
+* **Aggregation.** `metrics/tokens_to_green.py` excludes every non-`valid` row
+  from every headline number and counts it as `n_excluded_invalid`, so a void
+  is neither a success nor a censored failure.
+
+### Why this is fail-closed
+
+* **Exhaustion never earns reward**, and nothing that would score 0.0 for being
+  wrong can score 1.0: a retry only converts a non-answer into an answer.
+* **A void never becomes a 0.0.** A row scored 0.0 because AWS throttled the
+  verifier would enter tokens-to-green as an agent failure (a censored trial at
+  the budget cap) and depress the arm that happened to run during an outage.
 * **RESOLVED is never retried.** A refusal, a validation error or a missing
-  resource is an answer; re-asking would only spend the verifier's clock, and
-  for the reset would hold the shard's exclusive gate to reach the same result.
-* **Contamination semantics are untouched for a real failure.** aws-bench flags
-  the account inside each reset pass and clears it on success, so a retry that
+  resource is an answer; asking again only spends the verifier's clock or
+  holds the shard's exclusive gate.
+* **Contamination semantics hold for a real failure.** aws-bench flags the
+  account inside each reset pass and clears it on success, so a retry that
   succeeds clears the flag its predecessor set, and a reset that genuinely
-  fails ends at the identical operator-facing error. Attempt 1 keeps upstream's
-  `scenario-reset` trial name and output directory.
-* **Both budgets are bounded by attempts AND by real wall clock** — the live
-  check's across the whole process, the reset's across whole attempts — so no
-  retry can turn a fast failure into a verifier timeout or hold a scenario
-  shard past its job: a new way to lose a trial.
+  fails ends at the identical operator-facing error.
+* **Every budget is bounded by attempts AND by real wall clock**, so no retry
+  can turn a fast failure into a verifier timeout or hold a shard past its job.
+
+### Scope
+
+* **No outcome value is added.** `pass` / `fail_stale` / `not_verifiable` /
+  `run_invalid` are unchanged; `not_verifiable_kind` carries the distinction.
+* **No spec field and no arm branch.** The helper is generated, so every arm's
+  copy is identical by construction. The row gains only the optional
+  `not_verifiable_kind` on a live-check `checks` entry; no `schema_version`
+  bump.
+* **`make falsifiability` / `make grading-proof` stay credential-free**: they
+  run the static tiers, which never reach a live check.
+* **Tests:** `generator/tests/test_live_lib.py` (classification and budgets),
+  `gates/tests/test_emit_result_void.py` (the void on single- and multi-step
+  trial dirs, the scored kinds that stay scored, the validation refusal).
 
 ### What promotes this
 
@@ -7608,20 +7623,9 @@ A live trial in which at least one TRANSIENT retry is logged **and succeeds**:
 
 Absent a natural occurrence in one full corpus run, a fault-injected run — an
 `aws` shim failing the first call with `Read timeout on endpoint URL`, and a
-reset stubbed to raise the same once — is acceptable evidence, recorded as such.
-
-### What this does NOT change
-
-* **No published row is invalidated.** Every previously published result was
-  produced without retries; a retry can only convert a 0.0 that was never a
-  verdict, never alter one that was.
-* **No outcome value is added.** `pass` / `fail_stale` / `not_verifiable` /
-  `run_invalid` are unchanged; only `not_verifiable_kind` gains a value, and
-  two of its values now route to the pre-existing void-the-row path.
-* **No spec field, no schema change, no arm branch.** The helper is generated,
-  so every arm's copy is identical by construction.
-* **`make falsifiability` / `make grading-proof` stay credential-free** — they
-  run `tests/static_tiers.sh`, which never reaches a live check.
+reset stubbed to raise the same once — is acceptable evidence, recorded as
+such. The void path is promoted by the first live trial that exhausts a budget
+and is emitted `invalid-infra` with kind `verifier-void:live-check-unanswered:transient-exhausted`.
 
 ## Amendment 36 (2026-09-09) — `scenario_form` is a REQUIRED row field and the first dimension of `cell_key` — ACCEPTED
 
@@ -10184,6 +10188,21 @@ therefore costs each arm only what its own toolchain makes it cost; prompts stil
 nothing about packaging. Reference solutions that point at a pre-seeded S3 object or a
 placeholder file stay valid: a plan-only oracle never reads the package bytes.
 
+**How an arm packaged its Lambda is recorded, never graded.** Each result row carries
+an optional `imperative_archive` object (`gates/imperative_archive.py`,
+docs/gates.md#imperative-archive). `imperative` is `true` when the archive was built
+by a command that ran: `zip`, `python -m zipfile -c`, an inline Python `ZipFile`
+program, `7z`, a `node -e` archive library, or a zipping `local-exec`/`external`
+command, whether the agent ran it or Terraform's apply output shows a provisioner
+running it. It is `false` when the trajectory was read and no such command ran, and
+`null` when that cannot be told: no trajectory, or a `local-exec` whose command
+`terraform show -json` reports only as references. A missing source never reads as
+`false`. A command that failed (`zip: command not found`) is listed as `attempted`,
+not as evidence. `declared` lists what the final plan or template declares instead:
+`archive_file`, a module `source_path`, a CDK asset. The flag never moves reward or
+validity. A Python or shell script written to a file and then run is not seen; that
+residual makes `false` a lower bound.
+
 **Behaviour changes the bump brings into the agent container.**
 
 - cdktn-cli 0.25 sends usage telemetry unless `CHECKPOINT_DISABLE` is set (the image
@@ -10284,7 +10303,8 @@ No battery has run, so no row straddles them.
 
 | Spec | Before | After |
 |---|---|---|
-| `apigw-redeploy` | tier 0 required `.values.triggers.redeployment` in both steps; catch `stale-deployment-no-triggers` predicted at tier 0 on hcl-raw and hcl-modules | assert removed; the catch is predicted at `live` and graded by step 02's gating live check (`/status` serves after the agent's own deploy). `lifecycle.replace_triggered_by` leaves no trace in `terraform show -json`, so no static assert accepts every working mechanism. The fixture now ships its own step-01 form (no `triggers` from day 1, as a trial making the mistake has), which the step-replaying gates run instead of the step-01 reference: replayed after that reference, dropping `triggers` at step 02 is itself a forced replacement and `/status` serves (`specs/SCHEMA.md` §8.3, "A fixture's own earlier steps") |
+| `apigw-redeploy` | tier 0 required `.values.triggers.redeployment` in both steps; catch `stale-deployment-no-triggers` predicted at tier 0 on hcl-raw and hcl-modules | the `triggers` assert is removed. Step 02 adds tier-1 `deployment-has-redeploy-mechanism` on all four arms (owner ruling: the redeploy must come from the configuration; a manual `-replace` or `create-deployment` does not count). It reads the deployment's source, since `lifecycle.replace_triggered_by` leaves no trace in `terraform show -json`: on the Terraform arms `oracle.hcl_merge_arms` merges hcl-raw's and hcl-modules' root `*.tf` and terraconstructs' `cdk.tf.json`, and a deployment passes with non-empty `triggers`, `variables`, `replace_triggered_by`, or a description carrying an interpolation or a hex hash; on awscdk with a hash in the logical id (the L2 `LatestDeployment` suffix) or in `Description`. The rule is silent at step 01 through the step's tier-1 scope (`specs/SCHEMA.md` §2.6). `stale-deployment-no-triggers` is predicted at tier 1 on every arm, with a fixture on all four; alternative reference `solution/replace-triggered-by/` on hcl-raw (a `terraform_data` hashing the routes). `triggers-incomplete-hash` stays a live catch. The fixture ships its own step-01 form (no mechanism from day 1), which the step-replaying gates run instead of the step-01 reference (`specs/SCHEMA.md` §8.3, "A fixture's own earlier steps") |
+| `apigw-openapi` (owner ruling: grade the deployed routes, not the authoring shape) | tier 0 `proxy-integration-wired` and tier 1 `route-count-correct` (exactly three `Method` resources) denied an API imported from an OpenAPI body; catch `route-count-wrong` predicted at tier 1 | both asserts removed; a gating hand-authored live check (`tests/live_check.py`) requires the stage of the API named `widgets-api` to serve exactly GET /widgets, POST /widgets and GET /widgets/{id} in its own deployment snapshot (`get-deployment --embed apisummary`; path parameter names and OPTIONS ignored) and every route to reach its integration (no 5xx, no missing-route 403). `route-count-wrong` is predicted at `live` on every arm. The ticket names the API; the spec turns mutating and its agent runs as `QALocalInvocationApplicationAdmin`. Alternative reference `solution/openapi-body/` on all four arms; the tier-1 dependency rule holds of a body import vacuously |
 | `acm-dns-validation-record-wiring` | `aws_acm_certificate_validation` required; catch `missing-certificate-validation-resource` | accepted, not required; the catch is removed. The resource creates nothing in AWS and only makes the apply wait |
 | `s3-bucket-hardening-decomposition` | hcl-raw: a policy `Resource`, a sub-resource `bucket` or a KMS key id supplied through a `local` was denied | `oracle.hcl_traversal` resolves each `local` to the resources its definition mentions; an unreadable local is still denied. hcl-modules and terraconstructs still deny a root-level `local` |
 | `asg-launch-template-tag-propagation` | hcl-raw fixture `provider-default-tags-instead` failed at `terraform init`; fixture `tags-only-on-the-asg-resource` failed at build (awscdk, terraconstructs) or plan (hcl-raw) on a `tags` argument the group does not take | both fixtures build and plan green and fail tier 0 on `volume-tag-costcenter-present`; `tags-only-on-the-asg-resource` is the shape reached after that refusal: group `tag` blocks on hcl-raw, `Tags.of(fleet)` with the launch template a sibling construct on the TypeScript arms. On awscdk and hcl-raw its artifact equals `instance-tags-but-no-volume-tags` |
@@ -10308,11 +10328,14 @@ hcl-modules language line on the brownfield specs matches Amendment 52's one
 sanctioned sentence.
 
 **Open residuals.**
-- `apigw-redeploy`: a manual `terraform apply -replace` at step 2 passes the
-  live check with nothing in the configuration. A solution that orders the
-  deployment with `replace_triggered_by` alone fails the tier-1 dependency rule.
-- `apigw-openapi`: an API built from an agent-written OpenAPI body fails
-  `route-count-correct`.
+- `apigw-redeploy`: a solution that orders the deployment with
+  `replace_triggered_by` alone fails the tier-1 dependency rule. A
+  description hash passes the mechanism rule but updates the deployment in
+  place and likely fails the live check. A hand-bumped version in an awscdk
+  `CfnDeployment` construct id, and a deployment declared inside a local
+  module, fail the mechanism rule although they can redeploy.
+- `apigw-openapi`: a stage serving the routes through a greedy `{proxy+}` or
+  an `ANY` method does not serve the exact route set and fails.
 - `/logs/neighbours-record.json` still lists the out-of-band resources; the
   agent runs as root in the verifier's container.
 - `lambda-alias-tracks-unpublished-latest` carries its 234-byte zip as
@@ -10604,6 +10627,45 @@ true` says so. The emulator pre-flight reads both (`specs/SCHEMA.md` §3 and
 **Promotion.** DRAFT until the emulator pre-flight is green where it can run,
 and one live trial per arm scores the reference 1.0 and the
 `stale-copy-of-media-feeds` fixture 0.0 on the Terraform-engine arms.
+
+## Amendment 65 — the battery runs the empty-equipping cells, its headline median is over every valid trial, and the anchor parameter keeps its name — DRAFT
+
+**Status: DRAFT.** In code and docs; promotion needs the first battery run (below).
+
+**The tuned forms are out of this battery, by rule.** The `*-tuned` and
+`*-tuned-stale` tasks stay generated, listed in `local-registry.json` and gated
+like every task, but no battery run enumerates them. `scripts/run-bench.sh`
+appends `-x '*-tuned' -x '*-tuned-stale'` to every `-d` or `--path` run and
+refuses a `--path` naming a tuned task; `--include-tuned` (or
+`CDKTN_INCLUDE_TUNED=1`) lifts both for a deliberate tuned run. The rule is a
+pattern over the level suffix, not a task list, so a new tuned spec is excluded
+without an edit. `test/test_run_bench_wrapper.py::TestTunedFormsAreOutOfTheBattery`
+checks the patterns match every tuned task in the registry and no bare one. A
+tuned row that is produced anyway still carries `harness` `tuned` or
+`tuned-stale` and never pools with the `empty` cells.
+
+**The headline median is over every valid trial in the cell.** A trial that never
+reached green is kept as a right-censored observation at the administrative budget
+bound (`--max-tokens`, else the cell's max observed total), never dropped and never
+censored at its own stopping point. Only invalid rows leave the denominator:
+`invalid-bypass`, `invalid-infra`, and every trial the verifier voided because AWS
+never answered (Amendment 35); they are counted as `n_excluded_invalid`.
+`metrics/tokens_to_green.py` writes this as `headline_convention` into
+`benchmark.json` and states it in `benchmark.md`'s table header and footnote,
+and README.md and metrics/README.md say the same. This changes no number; it removes
+a reading in which the median was taken over green trials only.
+
+**Known residual: the SSM anchor parameter keeps its name.**
+`/cdktn-bench/<stack>/anchor` (`scenarios/anchor/scenario/cdk_app/stacks/anchor_stack.ts`)
+is harness-owned: the scenario deploys it, the reset and the anchor scenario read it,
+and no prompt or workspace file names it. An agent listing SSM parameters in the
+account can still see the study name there. Renaming it moves the scenario source
+hash, so every shard needs `make shards` and `env setup` again; that is left for the
+next change that rebuilds the shards anyway.
+
+**What promotes this.** The first battery run whose job dir holds no tuned trial,
+and whose `benchmark.json` carries `headline_convention` with a cell where
+`n_excluded_invalid` and the censored count are both visible.
 
 ## Amendment 66 — harness seeding runs under its own role, and the runner skips a closed service's fast-scan lister — DRAFT
 

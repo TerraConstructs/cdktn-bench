@@ -6,6 +6,14 @@ The headline-metric aggregation (build plan Phase 2 items 2-3 / prereg §4,
 Wilson 95% intervals, iterations-to-green, and the per-catch tier-attribution
 table (which oracle tier caught each planted catch, per arm).
 
+**The headline median is over every valid trial in the cell.** A trial that
+never reached green is not dropped: it stays in as a right-censored observation
+at the cell's administrative budget bound (`--max-tokens`, else the cell's max
+observed `tokens_total`). Only invalid rows leave the denominator
+(`invalid-bypass`, `invalid-infra`, including every trial the verifier voided
+because AWS never answered, DECISIONS.md Amendment 35); they are counted as
+`n_excluded_invalid`. `benchmark.json` states this under `headline_convention`.
+
 ## Verified upstream contract: `--metric uv-script:` cannot do this
 
 Before writing `tokens_to_green.py` the runner's native custom-metric hook
@@ -440,9 +448,16 @@ header; summary:
   `VALID`/`INVALID_BYPASS`/`INVALID_INFRA` constants exactly, so a
   gate-emitted verdict always carries over into a published row unchanged.
   `equipping_hash` is `gates/equipping.py`'s `compute_equipping_hash()`
-  output.
+  output. The optional `imperative_archive` object records whether the agent
+  built a deployment archive by a command (`zip`, `python -m zipfile`, a
+  zipping `local-exec`) rather than declaring it; it is non-gating, is not
+  aggregated into any cell, and `imperative: null` means not determinable,
+  never "no" (docs/gates.md#imperative-archive).
 - `validate_result.py` — validates a result row (or a JSON array / NDJSON
-  file of rows) against `result_schema.json`; wired into `make check` via
+  file of rows) against `result_schema.json`, and refuses a `valid` row whose
+  live check reports `not_verifiable_kind` `transient-exhausted` or
+  `api-error`: AWS never answered, so the verifier voided that trial and it is
+  never a scored row (DECISIONS.md Amendment 35). Wired into `make check` via
   `mk/rails.mk` (`check-result-schema`, checked against
   `examples/valid-result.json`).
 - `examples/valid-result.json` — a hand-authored example row, real

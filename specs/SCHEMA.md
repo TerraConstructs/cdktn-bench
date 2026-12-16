@@ -740,6 +740,15 @@ spec-level `oracle.structural_asserts`. The generator emits one
 - An assert whose own `description` describes the later change (e.g.
   *"backing the day-2 /status route"*) is **step-N-only oracle text** and must
   live only in that step's projection.
+- Tier 1 evaluates one Rego bundle per spec, so a policy rule belonging to a
+  later step's assert must gate itself on that assert's name. The generated
+  verifier passes the step's tier-1 assert names as
+  `data.cdktn_bench_tier1.asserts`; a rule written
+  `assert_active(name) if { not data.cdktn_bench_tier1.asserts }` /
+  `... name in data.cdktn_bench_tier1.asserts` is silent at a step whose
+  projection omits it, and active when the data is absent (a bare `opa eval`).
+  `apigw-redeploy`'s `deployment-has-redeploy-mechanism` is the example;
+  `oracles/tests/test_apigw_redeploy_mechanism.py` pins both behaviours.
 
 **The `min_reward` hard gate.** Omitted, it defaults to `1.0` on every
 non-final step: the next step's prompt never fires unless this one verified

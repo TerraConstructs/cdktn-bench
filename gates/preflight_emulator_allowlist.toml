@@ -45,12 +45,12 @@ reason = "reference 1.0, two broken 0.0; the teardown catch is real: the emulato
 [[trusted]]
 spec = "apigw-redeploy"
 arm = "awscdk"
-reason = "multi-step: reference 1.0 at both steps (each step's live check invokes the prod stage through the execute-api route: two Lambda proxy routes, then the MOCK /status), one broken 0.0 at the final step after a green step 1; that catch is static (tier 1), so no live-only catch is exercised"
+reason = "multi-step: reference 1.0 at both steps (each step's live check invokes the prod stage through the execute-api route: two Lambda proxy routes, then the MOCK /status), two broken 0.0 at the final step after a green step 1, both static (tier 1)"
 
 [[trusted]]
 spec = "apigw-redeploy"
 arm = "terraconstructs"
-reason = "multi-step: reference 1.0 at both steps with both live checks green, one broken 0.0 at the final step after a green step 1; static (tier 1) catch only"
+reason = "multi-step: reference 1.0 at both steps with both live checks green, two broken 0.0 at the final step after a green step 1, both static (tier 1)"
 
 [[trusted]]
 spec = "ecr-repo-destroy-force-delete"
@@ -70,7 +70,7 @@ reason = "reference 1.0 through the module registry sidecar, two broken 0.0; sam
 [[trusted]]
 spec = "apigw-redeploy"
 arm = "hcl_raw"
-reason = "multi-step: reference 1.0 at both steps, three broken 0.0 at the final step after a green step 1; triggers-incomplete-hash passes the static tiers and is caught by the live check (the stage keeps the step-1 deployment, GET /status stays 403 for the poll window)"
+reason = "multi-step: reference and alt replace-triggered-by 1.0 at both steps, three broken 0.0 at the final step after a green step 1; triggers-incomplete-hash passes the static tiers and is caught by the live check (the stage keeps the step-1 deployment, GET /status stays 403 for the poll window)"
 
 [[trusted]]
 spec = "apigw-redeploy"
@@ -116,3 +116,23 @@ reason = "seed through the module registry sidecar, reference and the caller-wri
 spec = "s3-acl-vs-object-ownership-log-delivery"
 arm = "terraconstructs"
 reason = "seed (cdktn deploy), reference 1.0 through its LIVE rollout, five broken 0.0, neighbour-destroyed read as neighbours fail; every catch also fails the static tiers"
+
+[[trusted]]
+spec = "apigw-openapi"
+arm = "hcl_raw"
+reason = "reference and alt openapi-body 1.0, two broken 0.0; route-count-wrong passes the static tiers and the live check fails it on the stage's deployment snapshot (extra DELETE /widgets/{}), and both shapes' routes answer through the emulator's execute-api"
+
+[[trusted]]
+spec = "apigw-openapi"
+arm = "hcl_modules"
+reason = "reference and alt openapi-body 1.0, two broken 0.0; route-count-wrong passes the static tiers and the live check fails it on the stage's deployment snapshot (extra DELETE /widgets/{}), and both shapes' routes answer through the emulator's execute-api"
+
+[[trusted]]
+spec = "apigw-openapi"
+arm = "terraconstructs"
+reason = "reference and alt openapi-body 1.0, two broken 0.0; route-count-wrong passes the static tiers and the live check fails it on the stage's deployment snapshot (extra DELETE /widgets/{}), and both shapes' routes answer through the emulator's execute-api"
+
+[[trusted]]
+spec = "apigw-openapi"
+arm = "awscdk"
+reason = "reference and alt openapi-body 1.0, two broken 0.0; route-count-wrong passes the static tiers and the live check fails it on the stage's deployment snapshot (extra DELETE /widgets/{}), and both shapes' routes answer through the emulator's execute-api"

@@ -74,7 +74,30 @@ def validate_result(
                 f"if it also folds in cached tokens)"
             )
 
+    if not errors:
+        errors.extend(_void_errors(row))
     return errors
+
+
+# The live-check kinds that mean AWS never answered. The generated verifier
+# voids on them and gates/emit_result.py emits such a trial invalid-infra; a
+# valid row graded on one is refused here (DECISIONS.md Amendment 35).
+VOID_LIVE_CHECK_KINDS = ("transient-exhausted", "api-error")
+
+
+def _void_errors(row: dict[str, Any]) -> list[str]:
+    if row.get("validity_class") != "valid":
+        return []
+    checks = (row.get("tier_evidence") or {}).get("checks") or []
+    return [
+        f"$['tier_evidence']['checks'][{i}]: a valid row was graded on a live check "
+        f"AWS never answered (not_verifiable_kind {c['not_verifiable_kind']!r}); "
+        "such a trial is void and must be emitted invalid-infra, never scored"
+        for i, c in enumerate(checks)
+        if c.get("tier") == "live_check"
+        and c.get("name") == "outcome"
+        and c.get("not_verifiable_kind") in VOID_LIVE_CHECK_KINDS
+    ]
 
 
 def _iter_rows(path: Path) -> Iterator[tuple[str, dict[str, Any]]]:

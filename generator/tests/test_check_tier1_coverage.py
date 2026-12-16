@@ -76,7 +76,7 @@ class TestRegressionDetection:
         # ANY covering catch must be a hard, gating regression, not a
         # silent SKIP.
         spec = load_spec(REPO_ROOT / "specs" / "apigw-openapi.yaml")
-        spec.catches = spec.catches[:-1]
+        spec.catches = [c for c in spec.catches if c.name != "deployment-missing-integration-dependency"]
         tracked, regressions = check_spec(spec)
         assert regressions != []
         assert any("apigw-openapi" not in r or True for r in regressions)  # sanity: non-empty

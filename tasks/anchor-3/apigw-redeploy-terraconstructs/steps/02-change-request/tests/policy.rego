@@ -1,18 +1,12 @@
 # oracles/rego/apigw-redeploy/policy.rego -- HAND-AUTHORED (SCHEMA.md §8.2
-# rule 7). Encodes specs/apigw-redeploy.yaml's oracle.structural_asserts
-# tier-"1" entry (deployment-depends-on-all-methods) + oracle.rego_hints.
-# Graded against `terraform show -json` plan JSON for both TF-shaped arms
-# (hcl_raw and, if enabled, terraconstructs) -- specs/SCHEMA.md §4.2/§8.
-# `input` at policy-evaluation time is that plan JSON document.
+# rule 7). Tier 1 of specs/apigw-redeploy.yaml on every Terraform-shaped arm.
+# `input` is the normalised `terraform show -json` plan plus `_hcl`, the
+# parsed configuration source (oracle.hcl_traversal, SCHEMA.md §4.6).
 #
-# Adapted directly from oracles/rego/apigw-openapi/policy.rego's own
-# deployment-depends-on-all-methods rule (same catch family, same identity-
-# precise depends_on/triggers-reference coverage check, same CORRECTION
-# for "covered via the method the integration is attached to" -- see that
-# file's own header comment for the full history/rationale, unchanged
-# here). route-count-correct is NOT reused here: apigw-redeploy does not
-# declare that catch (its own tier-1 coverage floor is met by this one
-# rule alone -- generator/check_tier1_coverage.py).
+# deployment-depends-on-all-methods: every integration is covered by the
+# deployment's depends_on or triggers references, directly or through its
+# method (the same identity join as oracles/rego/apigw-openapi/policy.rego).
+# deployment-has-redeploy-mechanism: below, step 02 only.
 #
 # Intent doc: oracles/apigw-redeploy/intent.md
 
@@ -69,6 +63,91 @@ integration_covered(i, covered) if {
 integration_covered(i, covered) if {
 	some addr in covered
 	integration_method_addr(i) == addr
+}
+
+# --- deployment-has-redeploy-mechanism (step 02 only) -----------------------
+#
+# The configuration itself must make a route change produce a new deployment:
+# a `triggers` map, `lifecycle.replace_triggered_by`, `variables`, or a
+# `description` built from an expression or carrying a hash. Whether that
+# mechanism covers the new route is graded live. Read from the configuration
+# source (`input._hcl`: the agent's root *.tf, or terraconstructs' cdk.tf.json),
+# because `terraform show -json` omits `lifecycle`. Silent where the step's
+# tier-1 scope (`data.cdktn_bench_tier1.asserts`) leaves it out: step 01 asks
+# for no redeploy.
+
+mechanism_assert := "deployment-has-redeploy-mechanism"
+
+assert_active(name) if not data.cdktn_bench_tier1.asserts
+
+assert_active(name) if name in data.cdktn_bench_tier1.asserts
+
+# hcl2json writes every block as a list; terraform JSON syntax (cdk.tf.json) as
+# one object or a list.
+as_list(x) := x if is_array(x)
+
+as_list(x) := [x] if not is_array(x)
+
+source_deployments contains [sprintf("%s.%s", ["aws_api_gateway_deployment", name]), body] if {
+	some _, doc in object.get(input, "_hcl", {})
+	some name, decl in object.get(object.get(doc, "resource", {}), "aws_api_gateway_deployment", {})
+	some body in as_list(decl)
+}
+
+non_empty(v) if {
+	is_object(v)
+	count(v) > 0
+}
+
+non_empty(v) if {
+	is_array(v)
+	count(v) > 0
+}
+
+non_empty(v) if {
+	is_string(v)
+	v != ""
+}
+
+# A value that changes with the configuration: an interpolated expression, or a
+# literal carrying a hash (a TypeScript arm computes it at synth time).
+derived(v) if {
+	is_string(v)
+	contains(v, "${")
+}
+
+derived(v) if {
+	is_string(v)
+	some run in regex.find_n(`[0-9a-f]{8,}`, v, -1)
+	regex.match(`[0-9]`, run)
+}
+
+has_mechanism(body) if non_empty(object.get(body, "triggers", null))
+
+has_mechanism(body) if non_empty(object.get(body, "variables", null))
+
+has_mechanism(body) if derived(object.get(body, "description", null))
+
+has_mechanism(body) if {
+	some lc in as_list(object.get(body, "lifecycle", []))
+	non_empty(object.get(lc, "replace_triggered_by", null))
+}
+
+deny contains msg if {
+	assert_active(mechanism_assert)
+	count(deployments) > 0
+	count(source_deployments) == 0
+	msg := "an aws_api_gateway_deployment is planned but no root *.tf / cdk.tf.json source declaring it was supplied, so its redeploy mechanism cannot be read"
+}
+
+deny contains msg if {
+	assert_active(mechanism_assert)
+	some [addr, body] in source_deployments
+	not has_mechanism(body)
+	msg := sprintf(
+		"%s declares nothing that replaces it when the API changes (no triggers, lifecycle.replace_triggered_by, variables, or derived description): a new route reaches the stage only through a step outside the configuration",
+		[addr],
+	)
 }
 
 deny contains msg if {

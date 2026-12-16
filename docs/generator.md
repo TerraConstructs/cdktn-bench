@@ -238,6 +238,16 @@ dimension and `tuned` can never pool with `tuned-stale`. The value is derived by
 `gates/equipping.py::harness_for_task`, never passed as a flag — see
 docs/gates.md "tuned-equipping".
 
+**Not in the battery.** The tuned levels are generated, listed in
+`local-registry.json` and gated like every task, but the battery runs the
+`bare` (empty-equipping) cells only (DECISIONS.md Amendment 65).
+`scripts/run-bench.sh` enforces it by rule, not by a task list: every `-d` or
+`--path` run passes `-x '*-tuned' -x '*-tuned-stale'`, and a `--path` naming a
+tuned task is refused. `--include-tuned` (or `CDKTN_INCLUDE_TUNED=1`) lifts both
+for a deliberate tuned run. `test/test_run_bench_wrapper.py::
+TestTunedFormsAreOutOfTheBattery` checks the patterns match every tuned task in
+the registry and no other.
+
 ## Scenario shards
 
 A shard IS an AWS member account. aws-bench binds one scenario to exactly one

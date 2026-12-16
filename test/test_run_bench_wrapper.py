@@ -699,3 +699,61 @@ class TestClaudeCodeVersionPin:
         source = inspect.getsource(ClaudeCode.install)
         assert "@anthropic-ai/claude-code{'@' + self._version" in source
         assert "install.sh | bash -s --{version_flag}" in source
+
+
+class TestTunedFormsAreOutOfTheBattery:
+    """The battery enumerates the empty-equipping cells only: a dataset or
+    directory run excludes every `*-tuned`/`*-tuned-stale` task by rule, and a
+    `--path` naming one is refused, unless --include-tuned asks for them
+    (DECISIONS.md Amendment 65). The tasks stay generated and gated."""
+
+    EXCLUDES = "-x *-tuned -x *-tuned-stale"
+
+    def test_dataset_run_excludes_tuned_tasks(self, tmp_path: Path) -> None:
+        proc = run_dry(
+            ["--registry-path", "./local-registry.json", "-d", "cdktn-bench-anchor@0.1.0"],
+            env={},
+            tmp_path=tmp_path,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert self.EXCLUDES in proc.stdout.splitlines()[0]
+
+    def test_directory_run_excludes_tuned_tasks(self, tmp_path: Path) -> None:
+        proc = run_dry(["--path", "./tasks/anchor"], env={}, tmp_path=tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        assert self.EXCLUDES in proc.stdout.splitlines()[0]
+
+    def test_path_naming_a_tuned_task_is_refused(self, tmp_path: Path) -> None:
+        for suffix in ("tuned", "tuned-stale"):
+            proc = run_dry(
+                ["--path", f"./tasks/anchor/s3-bucket-hardening-decomposition-awscdk-{suffix}/"],
+                env={},
+                tmp_path=tmp_path,
+            )
+            assert proc.returncode == 2, proc.stdout
+            assert "tuned form" in proc.stderr
+
+    def test_include_tuned_lifts_both(self, tmp_path: Path) -> None:
+        for args, env in (
+            (["--include-tuned"], {}),
+            ([], {"CDKTN_INCLUDE_TUNED": "1"}),
+        ):
+            proc = run_dry(
+                [*args, "--path", "./tasks/anchor/s3-bucket-hardening-decomposition-awscdk-tuned"],
+                env=env,
+                tmp_path=tmp_path,
+            )
+            assert proc.returncode == 0, proc.stderr
+            assert "-x " not in proc.stdout.splitlines()[0]
+
+    def test_every_tuned_task_in_the_registry_matches_an_exclude(self) -> None:
+        import fnmatch
+        import json
+
+        datasets = json.loads((REPO_ROOT / "local-registry.json").read_text())
+        names = [t["name"] for d in datasets for t in d["tasks"]]
+        tuned = [n for n in names if "-tuned" in n]
+        assert tuned, "the registry is expected to carry the tuned forms"
+        patterns = self.EXCLUDES.replace("-x ", "").split()
+        assert all(any(fnmatch.fnmatch(n, p) for p in patterns) for n in tuned)
+        assert not [n for n in names if "-tuned" not in n and any(fnmatch.fnmatch(n, p) for p in patterns)]

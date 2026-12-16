@@ -3,26 +3,17 @@
 # template, cdk.out/ScenarioStack.template.json. Intent:
 # oracles/apigw-openapi/intent.md.
 #
-# Encodes both awscdk tier-"1" asserts: route-count-correct (exactly 3
-# AWS::ApiGateway::Method resources, one per route in the seeded OpenAPI
-# spec, unconditional so it fails closed at 0) and
-# deployment-depends-on-all-methods (every Method's LOGICAL ID appears in
+# deployment-depends-on-all-methods: every Method's logical id appears in
 # every AWS::ApiGateway::Deployment's DependsOn -- an identity join, the CFN
-# twin of the TF policy's per-address coverage check).
+# twin of the TF policy's per-address coverage check. A SpecRestApi imported
+# from an OpenAPI body declares no Method resources, and the rule holds
+# vacuously. The route set itself is graded by the live check.
 #
-# not_verifiable: empty. DependsOn holds literal logical ids; nothing here
-# resolves only at deploy time.
-#
-# Strictness vs the retired oracles/cfn-guard/<id>/policy.guard: that policy
-# could only proxy the second fact as `count(DependsOn.*) >= count(Methods)`
-# and recorded the gap -- an escape-hatch CfnDeployment naming 3 NON-method
-# resources passed it. The join closes it. No fixture verdict changes.
+# not_verifiable: empty. DependsOn holds literal logical ids.
 
 package cdktn_bench.apigw_openapi
 
 import rego.v1
-
-expected_route_count := 3
 
 methods[lid] := r if {
 	some lid, r in input.Resources
@@ -45,14 +36,6 @@ depends_on(r) := s if {
 	d := object.get(r, "DependsOn", [])
 	is_string(d)
 	s := {d}
-}
-
-deny contains msg if {
-	count(methods) != expected_route_count
-	msg := sprintf(
-		"expected exactly %d AWS::ApiGateway::Method resources (one per route in the seeded OpenAPI spec: GET /widgets, POST /widgets, GET /widgets/{id}); found %d",
-		[expected_route_count, count(methods)],
-	)
 }
 
 # Fails closed if methods exist but no Deployment resource is present at all.

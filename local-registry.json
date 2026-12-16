@@ -48,19 +48,19 @@
       },
       {
         "name": "apigw-openapi-awscdk",
-        "path": "tasks/anchor/apigw-openapi-awscdk"
+        "path": "tasks/anchor-4/apigw-openapi-awscdk"
       },
       {
         "name": "apigw-openapi-hcl-modules",
-        "path": "tasks/anchor/apigw-openapi-hcl-modules"
+        "path": "tasks/anchor-3/apigw-openapi-hcl-modules"
       },
       {
         "name": "apigw-openapi-hcl-raw",
-        "path": "tasks/anchor/apigw-openapi-hcl-raw"
+        "path": "tasks/anchor-1/apigw-openapi-hcl-raw"
       },
       {
         "name": "apigw-openapi-terraconstructs",
-        "path": "tasks/anchor/apigw-openapi-terraconstructs"
+        "path": "tasks/anchor-2/apigw-openapi-terraconstructs"
       },
       {
         "name": "apigw-redeploy-awscdk",

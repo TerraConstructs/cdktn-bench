@@ -734,6 +734,26 @@ class TestBuildReportAndMarkdown:
         assert "awscdk" in md
         assert "claude-sonnet-5" in md
 
+    def test_the_headline_states_its_population_and_censoring(self):
+        """The median is over every valid trial, failures censored at the cap
+        and kept, and the output says so in both files."""
+        rows = [
+            make_row(reward=1.0, tokens_total=100),
+            make_row(reward=0.0, tokens_total=50),
+            make_row(reward=0.0, tokens_total=60, validity_class="invalid-infra"),
+        ]
+        report = build_report(rows, [], max_tokens=1000)
+        convention = report["headline_convention"]
+        assert convention["population"].startswith("every valid trial")
+        assert "never dropped" in convention["failed_trials"]
+        assert "voided" in convention["excluded"]
+        cell = report["cells"][0]
+        assert (cell["n_valid"], cell["n_excluded_invalid"]) == (2, 1)
+        assert cell["tokens_to_green_km"]["n_censored"] == 1
+        md = render_markdown(report)
+        assert "KM over all valid trials, failures censored at the cap" in md
+        assert "A failed trial is never dropped" in md
+
     def test_not_estimable_median_renders_as_NE(self):
         rows = [make_row(reward=0.0, censored=True, tokens_total=t) for t in (10, 20, 30, 40)]
         report = build_report(rows, [])

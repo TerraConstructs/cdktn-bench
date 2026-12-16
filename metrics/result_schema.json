@@ -316,6 +316,10 @@
               "gating": {
                 "type": "boolean",
                 "description": "Live tiers' outcome entries only: whether this tier's verdict was folded into the reward for this trial."
+              },
+              "not_verifiable_kind": {
+                "type": "string",
+                "description": "The live check's outcome entry only, copied from live_check-result.json: which kind of not_verifiable it reported. transient-exhausted and api-error mean AWS never answered; the verifier voids such a trial and it is never a valid row (DECISIONS.md Amendment 35, enforced by metrics/validate_result.py)."
               }
             }
           }
@@ -508,6 +512,38 @@
         "n/a"
       ],
       "description": "OPTIONAL profile column: did the solution ever leave the arm's L2 abstraction? An EVER-USED flag scanned across every write to the entry file, not a final-state check. awscdk: `Cfn*`, addPropertyOverride, addOverride, defaultChild, escapeHatch. terraconstructs: a provider/aws import or a raw `new Aws*`/`new DataAws*`. hcl-modules: a `resource \"aws_*\"` block beside the module calls. \"n/a\" for hcl-raw, which is provider resources by construction and has no abstraction to leave -- distinct from \"no\", and never pooled with it. Multi-step: \"yes\" if any step escaped. ABSENT when the trial left no session transcript to scan (patterns in metrics/extract_signals.py::ESCAPE)."
+    },
+    "imperative_archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["imperative", "evidence", "attempted", "declared", "unreadable_local_exec", "sources"],
+      "description": "OPTIONAL, NON-GATING: was a deployment archive (in practice a Lambda package) built by a command rather than declared in the configuration? Never moves reward or validity. Read by gates/imperative_archive.py from the agent's Bash commands (and the local-exec commands Terraform reports running) and from the graded plan or template under artifacts/. Contract: docs/gates.md#imperative-archive.",
+      "properties": {
+        "imperative": {
+          "type": ["boolean", "null"],
+          "description": "true: the plan runs an archive command, or the agent ran one that did not fail. false: the trajectory was read, neither holds, and no plan local-exec hides its command. null: not determinable (no trajectory, or a local-exec whose command the plan does not spell out). Never false for lack of evidence."
+        },
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/archive_command"}, "description": "What made `imperative` true."},
+        "attempted": {"type": "array", "items": {"$ref": "#/$defs/archive_command"}, "description": "Archive commands that failed or were not found (no arm image ships `zip`); they built nothing and do not set `imperative`."},
+        "declared": {"type": "array", "items": {"type": "string"}, "description": "Declarative packaging the graded artifact shows: archive_file, module source_path, cdk asset."},
+        "unreadable_local_exec": {"type": "array", "items": {"type": "string"}, "description": "Addresses of local-exec provisioners whose command the plan reports only as references."},
+        "sources": {"type": "array", "items": {"type": "string", "enum": ["trajectory", "artifact"]}, "description": "Which sources were readable."}
+      }
+    }
+  },
+  "$defs": {
+    "archive_command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "kind", "command"],
+      "properties": {
+        "source": {"type": "string", "enum": ["trajectory", "local-exec", "plan"]},
+        "kind": {"type": "string", "description": "zip, python -m zipfile, python zipfile, 7z, node archive library."},
+        "command": {"type": "string", "description": "The command, whitespace folded, at most 200 characters."},
+        "status": {"type": "string", "description": "Trajectory and local-exec entries: ok, failed, missing, sigkill or unknown (gates/audit.py's classification)."},
+        "step_name": {"type": "string"},
+        "address": {"type": "string", "description": "Plan entries: the resource carrying the command."}
+      }
     }
   }
 }

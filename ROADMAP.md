@@ -29,10 +29,10 @@ mostly cleared:
   valid brownfield row (Amdts 28 and 31 both ACCEPTED on it). The 2026-08-25
   attempt was VOID: the seed was never deployed
   (`docs/brownfield-seed-not-deployed.md`, now closed).
-* `apigw-openapi` ×3 — **still outstanding, deliberately.** Its prompt is
-  known-bad (over-specified; the cautionary example in
-  `docs/adding-scenarios.md`). Needs a lean prompt + shape-tolerant oracle
-  before it is worth spending a battery on.
+* `apigw-openapi` ×3 — **outstanding.** Lean prompt; graded by a gating live
+  check on the deployed stage's route set, so per-route and OpenAPI-body
+  authoring score alike (DECISIONS.md Amendment 61). Needs its first live
+  trial per arm.
 * Account hygiene — clean. `env verify` matches baseline; the account was reset
   to baseline 2026-08-26 after the last trial.
 

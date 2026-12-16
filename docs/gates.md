@@ -436,7 +436,26 @@ trial with a validity class and refuse to emit a score row for an invalid one
   exit 137 SIGKILL). Takes priority over a bypass verdict — a trial OOM-killed
   before it could run did not "choose" to bypass the toolchain. Per
   DECISIONS.md "Memory floor for tsc-heavy arms", a tsc/cdk-synth OOM is
-  infrastructure-invalid, never a scored CDK failure.
+  infrastructure-invalid, never a scored CDK failure. A trial the verifier
+  VOIDED is `invalid-infra` too, with infra kind `verifier-void:<kind>`
+  (below).
+
+**A voided trial is never a scored row** (DECISIONS.md Amendment 35). The
+generated verifier writes no reward file when AWS never answered, so Harbor
+records `RewardFileNotFoundError` and no reward; filled in as 0.0, that would be
+a wrong answer the agent never gave. `read_verifier_void` reads the refusal off
+the scoring verifier's own dir (the same search order as the evidence readers
+below), only when Harbor recorded no reward, and in this precedence:
+`aws-unavailable` (the static-tier preflight's marker),
+`live-check-unanswered:<kind>` (`live_check-result.json` reporting
+`not_verifiable` with kind `transient-exhausted` or `api-error`),
+`seed-deploy-unproven` (`seed-deploy-missing.json`), and `no-reward` (the
+verifier ran, wrote no reward, and Harbor recorded `RewardFileNotFoundError`).
+A verifier dir holding a non-empty `reward.txt` is never read as a void. Every
+other `not_verifiable` kind is a statement about the account and stays a
+scored 0.0. The live check's kind is also copied onto its `checks` outcome
+entry (`not_verifiable_kind`), and `metrics/validate_result.py` refuses a
+`valid` row whose live check reports a void kind.
 
 `_LOG_CANDIDATES` is deliberately narrowed to harness-owned artifacts:
 `trial.log` (Harbor/docker's lifecycle log), `exception.txt` (Harbor's
@@ -550,6 +569,40 @@ dir that may be gone:
   never mutated. rbw is a share and is never summed across steps (the top-level
   numbers are the final step's, `rbw.steps` carries each step's own);
   `escape_hatch` is an ever-used flag over every step.
+* **`imperative_archive`** — see below.
+
+### imperative-archive
+
+`gates/imperative_archive.py::read_imperative_archive`: was a deployment
+archive (in practice the Lambda package) built by a command rather than
+declared in the configuration? NON-GATING: it never moves reward or validity,
+because a hand-zipped package and a declared one can both be correct. No arm
+image ships the `zip` CLI (DECISIONS.md Amendment 60), so that discovery is part
+of what an arm costs; the flag records which way the agent went.
+
+Two sources, both deterministic over what the trial keeps:
+
+* **The agent's Bash commands** (gates/audit.py's trajectory reader, stream
+  transcript fallback included). A command building an archive is `zip`,
+  `python -m zipfile -c`, a `python -c`/`python - <<EOF` program calling
+  `ZipFile(`/`make_archive(`, `7z a`, or a `node -e` loading an archive library,
+  also inside `bash -c`. A heredoc writing a file is data, not a command. The
+  `(local-exec): Executing: [...]` lines Terraform prints during an apply are
+  read the same way. Each match carries gates/audit.py's status: `ok`/`unknown`
+  count as built (`evidence`); `failed`/`missing`/`sigkill` only as `attempted`.
+* **The graded plan or template** under `artifacts/` (the final step's on a
+  multi-step trial): a `local-exec` provisioner or `external` data source whose
+  constant command builds an archive is `evidence`; one whose command
+  `terraform show -json` reports only as references is listed in
+  `unreadable_local_exec`. `declared` lists `archive_file`, a module call
+  passing `source_path`, and a CloudFormation resource carrying
+  `aws:asset:path` metadata.
+
+`imperative` is `true` on any `evidence`; `false` only when the trajectory was
+read, nothing qualifies and no `local-exec` hides its command; `null`
+otherwise. A missing source never reads as `false`. A program written to a file
+first and then run (`python3 build.py`) is not seen; the residual is recorded
+in DECISIONS.md Amendment 60.
 
 ## check-reference-paths
 

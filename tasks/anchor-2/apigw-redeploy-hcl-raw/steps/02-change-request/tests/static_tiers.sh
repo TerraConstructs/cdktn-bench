@@ -14,6 +14,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export CDKTN_VERIFIER_LOGS_DIR="/logs/verifier"
 export CDKTN_VERIFIER_PROJECT_DIR="/app/project"
 export CDKTN_VERIFIER_SEED_RECEIPT="/logs/seed-deploy-receipt.json"
+HCL_MERGED="/logs/verifier/oracle-input.json"
+export CDKTN_VERIFIER_HCL_MERGED="$HCL_MERGED"
 if ! command -v python3 >/dev/null 2>&1; then
   mkdir -p "$CDKTN_VERIFIER_LOGS_DIR"
   {

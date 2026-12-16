@@ -175,6 +175,11 @@ Options (env var alternatives in parentheses; all optional):
                               the claude-code agent (DECISIONS.md Amendment
                               57). (CDKTN_CLAUDE_CODE_VERSION)
       --no-prebuild          Skip the task-image prebuild below. (CDKTN_PREBUILD=0)
+      --include-tuned        Let a run reach the tuned forms (`*-tuned`,
+                              `*-tuned-stale` tasks). Without it a `-d`/`--path`
+                              run excludes them (`-x`) and a `--path` naming
+                              one is refused: they are not in this battery
+                              (DECISIONS.md Amendment 65). (CDKTN_INCLUDE_TUNED=1)
       --dry-run              Print the assembled `uv run cdktn-bench` argv and
                               exit, instead of running it. (AWS_BENCH_DRY_RUN=1)
   -h, --help                 Show this help.
@@ -216,6 +221,7 @@ N_TASKS=""
 YES=0
 DRY_RUN="${AWS_BENCH_DRY_RUN:-0}"
 PREBUILD="${CDKTN_PREBUILD:-1}"
+INCLUDE_TUNED="${CDKTN_INCLUDE_TUNED:-0}"
 # Budget cap (prereg §4): MAX_ITERS defaults to 100 (the pre-registration's own
 # 8, raised by DECISIONS.md Amendment 22 — see the note below);
 # MAX_TOKENS has deliberately no numeric default (pilot-set, see this
@@ -252,6 +258,7 @@ while [ $# -gt 0 ]; do
     --effort) EFFORT="$2"; shift 2 ;;
     --claude-code-version) CLAUDE_CODE_VERSION="$2"; shift 2 ;;
     --no-prebuild) PREBUILD=0; shift ;;
+    --include-tuned) INCLUDE_TUNED=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     --) shift; EXTRA+=("$@"); break ;;
@@ -340,6 +347,24 @@ ARGS=(run -a "$AGENT" -m "$MODEL" -o "$JOBS_DIR")
 [ -n "$ENV_NAME" ] && ARGS+=(--env-name "$ENV_NAME")
 [ -n "$N_TASKS" ] && ARGS+=(-l "$N_TASKS")
 [ "$YES" -eq 1 ] && ARGS+=(--yes)
+# The battery is the empty-equipping cells: the tuned forms stay generated and
+# gated but are never enumerated into a run unless --include-tuned asks for them.
+# Patterns mirror generator/gen.py::task_basename's level suffixes.
+TUNED_TASK_PATTERNS=("*-tuned" "*-tuned-stale")
+if [ "$INCLUDE_TUNED" != "1" ]; then
+  case "$(basename "${TASK_PATH%/}")" in
+    *-tuned|*-tuned-stale)
+      echo "REFUSED: --path $TASK_PATH is a tuned form, which this battery excludes" >&2
+      echo "(DECISIONS.md Amendment 65). Pass --include-tuned to run it on purpose." >&2
+      exit 2
+      ;;
+  esac
+  if [ -n "$DATASET" ] || [ -n "$TASK_PATH" ]; then
+    for _pattern in "${TUNED_TASK_PATTERNS[@]}"; do
+      ARGS+=(-x "$_pattern")
+    done
+  fi
+fi
 # MAX_ITERS -> Claude Code's real --max-turns flag, injected BEFORE EXTRA so
 # an explicit `--ak max_turns=...` the caller passes via `--`/pass-through
 # still wins (see this script's header for the parse_kwargs override-order

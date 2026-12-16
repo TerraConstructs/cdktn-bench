@@ -5,8 +5,11 @@
 # green, asks for one more route on the same stage. The catch: an API Gateway
 # deployment is an immutable snapshot, and adding a route does not create a new
 # one unless something in the IaC ties the deployment to the API's shape. The
-# arbiter is behavioural: each step's hand-authored tests/live_check.py (gating)
-# requests the routes on the deployed stage.
+# arbiter of the change is behavioural: each step's hand-authored
+# tests/live_check.py (gating) requests the routes on the deployed stage. Step
+# 02's tier 1 also requires that the configuration declares some redeploy
+# mechanism, so a stage refreshed by a step outside the code (`terraform apply
+# -replace`, `aws apigateway create-deployment`) does not pass.
 #
 # The agent deploys in both steps (no `pre_invoke`): its own second deploy is
 # the measurement. Step 01's prompt must carry no hint of step 02 -- see
@@ -219,30 +222,28 @@ catches:
   - name: stale-deployment-no-triggers
     taxonomy: graph-dependency
     description: >
-      The `aws_api_gateway_deployment` has nothing tying it to the API's
-      shape -- no `triggers`, no `replace_triggered_by`, nothing that changes
-      when a route is added -- while `depends_on` stays correct and complete,
-      isolating this fixture from `deployment-missing-integration-dependency`.
-      Terraform replaces a resource only when one of its own arguments
-      changes; the only one left (`rest_api_id`) never does, so the second
-      `terraform apply` reports "0 to change" for the deployment and the
-      stage keeps serving the old snapshot: `GET /status` is not served
-      although the apply exits 0 (docs/apigw-redeploy-mechanics.md §3).
-      Caught live, by step 02's live_check.py requesting `GET /status` on the
-      stage. No static tier grades it: the plan JSON cannot show every way to
-      couple a deployment to the API (`lifecycle.replace_triggered_by` is not
-      in `terraform show -json` output at all), so a static check would fail
-      working solutions. The fixture earns the live marker by planning both
-      revisions and showing the deployment's planned values are identical.
-      hcl_raw and hcl_modules only: the deployment is a raw resource on both,
-      and both L2 arms couple it automatically (CDK salts the logical id,
-      terraconstructs emits a triggers hash).
+      The deployment has nothing tying it to the API's shape -- no `triggers`,
+      no `replace_triggered_by`, no hash in its logical id or description --
+      while its dependency edge stays correct and complete, isolating this
+      fixture from `deployment-missing-integration-dependency`. Adding a route
+      then leaves the deployment unreplaced and the stage on the old snapshot
+      (docs/apigw-redeploy-mechanics.md §3). The only way to serve `GET
+      /status` from that configuration is a step outside it: `terraform apply
+      -replace`, `aws apigateway create-deployment`, a console redeploy. The
+      owner ruled that is not a solution: the redeploy must come from the
+      code. Caught at tier 1 by deployment-has-redeploy-mechanism, which reads
+      the configuration source on the Terraform arms (`terraform show -json`
+      omits `lifecycle`) and the deployment's logical id and Description on
+      awscdk. The fixture on hcl_raw and hcl_modules drops `triggers` from
+      the reference; on awscdk it is a CfnDeployment with a fixed logical id,
+      on terraconstructs a provider-level aws_api_gateway_deployment with no
+      `triggers`, each behind `deploy: false`.
     predicted_tier_caught:
-      awscdk: "live"
-      hcl: "live"
+      awscdk: "1"
+      hcl: "1"
       terraconstructs_override: null
       hcl_modules_override: null
-    applies_to: [hcl_raw, hcl_modules]
+    applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
 
   - name: triggers-incomplete-hash
     taxonomy: graph-dependency
@@ -293,14 +294,19 @@ oracle:
     depends_on or triggers references): it must not be able to provision
     before, or without picking up, any route.
 
-    Whether the change actually reached the stage is graded by outcome, not
-    by mechanism: step 02's live_check.py (gating) requests `GET /status`,
-    `GET /hello` and `GET /version` on the deployed `prod` stage after the
-    agent's own deploy. Any way of making the deployment follow the API's
-    configuration passes (a `triggers` map under any key,
-    `replace_triggered_by`, CDK's hashed logical id, terraconstructs'
-    automatic hash); none is required statically, and step 01 is graded as a
-    correct day-1 deployment with no redeploy mechanism asked of it.
+    At step 02 the configuration declares some redeploy mechanism on every
+    deployment: a `triggers` map under any key, `lifecycle.replace_triggered_by`,
+    `variables`, or a description built from an expression or carrying a hash
+    on the Terraform arms; a hash in the deployment's logical id (CDK's L2
+    hashing, or the agent's own) or Description on awscdk. terraconstructs'
+    L2 deployment emits a `triggers` hash. A configuration with none can serve
+    the new route only through a step outside the code, which does not count.
+
+    Whether the mechanism actually reached the stage is graded by outcome:
+    step 02's live_check.py (gating) requests `GET /status`, `GET /hello` and
+    `GET /version` on the deployed `prod` stage after the agent's own deploy.
+    Step 01 is graded as a correct day-1 deployment with no redeploy mechanism
+    asked of it.
 
   # awscdk tier-1 engine (SCHEMA.md §4.5): Rego, so that this arm's tier 1 is
   # graded by the same engine as the others (ROADMAP.md M8). As in
@@ -308,6 +314,12 @@ oracle:
   # (every Method logical id in DependsOn) rather than cfn-guard's cardinality
   # proxy. No fixture verdict changes.
   awscdk_tier1_engine: rego
+
+  # The redeploy-mechanism rule reads the configuration source, because
+  # `terraform show -json` omits `lifecycle`: the agent's root *.tf on hcl_raw
+  # and hcl_modules, cdk.tf.json on terraconstructs (SCHEMA.md §4.6).
+  hcl_traversal: true
+  hcl_merge_arms: [hcl_raw, hcl_modules, terraconstructs]
 
   structural_asserts:
     - name: rest-api-exists
@@ -370,6 +382,20 @@ oracle:
       tf_jsonpath: "$.configuration.root_module.resources[?(@.type=='aws_api_gateway_deployment')].depends_on"
       op: exists
 
+    - name: deployment-has-redeploy-mechanism
+      description: >
+        THE PLANTED CATCH (stale-deployment-no-triggers), graded at step 02
+        only. Every deployment declares something that replaces it when the
+        API changes; see oracle.intent for the accepted mechanisms. Existence
+        only: whether the mechanism covers the new route is the live check's
+        question. The jsonpaths name the collection the policies read; the
+        Terraform side reads the configuration source under `_hcl`.
+      tier: "1"
+      applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
+      cfn_jsonpath: "$.Resources[?(@.Type=='AWS::ApiGateway::Deployment')]"
+      tf_jsonpath: "$.configuration.root_module.resources[?(@.type=='aws_api_gateway_deployment')]"
+      op: exists
+
 verifier:
   budget:
     max_iters: 8
@@ -380,10 +406,9 @@ verifier:
     agent_role_name: "QALocalInvocationApplicationAdmin"
     concurrency_mode: "mutating"
     # Gating: the live check is the only grader of whether the step-02 change
-    # reached the stage (both `stale-deployment-no-triggers` and
-    # `triggers-incomplete-hash` are live-tier catches), so a non-gating check
-    # would let the scenario's own catch cost a trial nothing. Fail-closed on
-    # any outcome but "pass".
+    # reached the stage (`triggers-incomplete-hash` is a live-tier catch), so
+    # a non-gating check would let the scenario's own catch cost a trial
+    # nothing. Fail-closed on any outcome but "pass".
     #
     # The agent runs as `QALocalInvocationApplicationAdmin`
     # (AdministratorAccess), aws-bench's mutation-task model (DECISIONS.md

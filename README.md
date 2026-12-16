@@ -5,8 +5,11 @@
 cdktn-bench is a benchmark that measures whether an LLM coding agent (Claude Code, held
 constant) authors AWS infrastructure more reliably and more token-efficiently when the
 substrate is a strongly-typed L2 construct library versus hand-written Terraform HCL.
-The headline metric is **tokens-to-green** (agent *output* tokens, censored, paired with
-success-rate-within-budget — `DECISIONS.md` Amendment 23); the oracle is a tiered,
+The headline metric is **tokens-to-green** (agent *output* tokens, paired with
+success-rate-within-budget — `DECISIONS.md` Amendment 23): a Kaplan-Meier median over
+**every valid trial**, in which a trial that never reached green is kept as right-censored
+at the budget cap rather than dropped, and only invalid or voided trials leave the
+denominator (`metrics/README.md`); the oracle is a tiered,
 deployment-free stack (compile/synth → structural asserts → plan + policy intent), so
 most scenarios cost API tokens and ≈ $0 of AWS spend. On a multi-step scenario the metric
 is the **cumulative** sum of per-step output tokens up to the step at which the final

@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Negative fixture for the live-tier catch `stale-deployment-no-triggers`
+# Negative fixture for the tier-1 catch `stale-deployment-no-triggers`
 # (specs/apigw-redeploy.yaml). Identical to solution/solve.sh in both revisions
 # except that aws_api_gateway_deployment has no `triggers`; `depends_on` stays
 # complete, isolating this catch from deployment-missing-integration-dependency.
 # Terraform replaces a resource only when one of its own arguments changes and
 # `rest_api_id` never does, so the second apply leaves the stage on the
 # revision-1 snapshot and GET /status is not served
-# (docs/apigw-redeploy-mechanics.md). Every static tier passes this file.
+# (docs/apigw-redeploy-mechanics.md). Tier 1 (deployment-has-redeploy-mechanism)
+# denies it: nothing in the configuration replaces the deployment.
 #
 # A trial making this mistake has no `triggers` at step 01 either, so
 # steps/01-initial-deploy/solve.sh beside this file is its step-01 form, run by
 # the step-replaying gates instead of the step reference. Replayed after the
 # reference, dropping `triggers` would itself force a replacement and hide the catch.
 #
-# Default: plan both revisions, print the live-only marker, run the staged
+# Default: plan both revisions, confirm the deployment is unchanged, run the staged
 # tests/static_tiers.sh; STEP=01 stops after revision 1. LIVE=1 applies for
 # real and exits non-zero unless the trap fires.
 set -euo pipefail
@@ -391,13 +392,8 @@ if [ "$LIVE" != "1" ]; then
     echo "UNEXPECTED: the deployment's planned values were supposed to be identical across revisions" >&2
     exit 1
   fi
-  # The catch is live-tier (specs/apigw-redeploy.yaml): Terraform replaces the
-  # deployment only if one of its own arguments changes, and none does, so the
-  # second apply leaves the stage on the old snapshot. The two-plan comparison
-  # above is what earns the marker gates/oracle_falsifiability.py greps for.
-  echo "CDKTN_BENCH_LIVE_ONLY_CONFIRMED: the deployment's planned values are identical across revisions although the route set changed -- a second apply would not replace it."
 
-  # The gate judges reward.txt; every static tier is expected to pass.
+  # The gate judges reward.txt; tier 1 is expected to deny.
   bash tests/static_tiers.sh
   exit 0
 fi

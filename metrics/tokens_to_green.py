@@ -18,13 +18,15 @@ stratum (Amendment 54, effort as a run dimension). The Claude Code CLI version
 is reported per cell, not keyed on, and a cell mixing versions is warned about
 (Amendment 57, the pinned Claude Code CLI).
 
-THE CENSORING CONVENTION: every non-green trial is right-censored at the
+THE HEADLINE MEDIAN IS OVER EVERY VALID TRIAL. A failed trial is never
+dropped: it stays in the cell as a right-censored observation at the
 ADMINISTRATIVE budget bound (--max-tokens, else the max observed tokens_total
 in that cell), never at its own stopping point -- prereg §4's "right-censored
-WITHIN THE BUDGET CAP". Own-stopping-point censoring is a per-cell diagnostic
+WITHIN THE BUDGET CAP". Only invalid rows (bypass, infra, a voided verifier)
+leave the denominator. Own-stopping-point censoring is a per-cell diagnostic
 only (`tokens_to_green_km_own_stopping_point`); as the headline it would let an
 arm whose failures quit cheaply report a low tokens-to-green regardless of its
-actual success rate.
+actual success rate. `HEADLINE_CONVENTION` states this in benchmark.json.
 """
 
 from __future__ import annotations
@@ -54,6 +56,22 @@ from metrics.validate_result import _iter_rows, load_schema, validate_result  # 
 # number, since a partial-credit verifier could motivate a different
 # threshold later without touching every call site.
 GREEN_THRESHOLD = 1.0
+
+# Written into benchmark.json so a reader of the numbers alone knows which
+# trials a median is over and what happened to the ones that failed.
+HEADLINE_CONVENTION = {
+    "population": "every valid trial in the cell, green or not",
+    "event": "reward >= 1.0 (green); its time is the trial's tokens_total",
+    "failed_trials": (
+        "kept, right-censored at the administrative budget bound "
+        "(--max-tokens, else the cell's max observed tokens_total); never dropped"
+    ),
+    "excluded": (
+        "invalid-bypass and invalid-infra rows, including trials the verifier "
+        "voided because AWS never answered; counted as n_excluded_invalid"
+    ),
+    "estimator": "Kaplan-Meier median and IQR; NE when the curve never reaches it",
+}
 
 # Every scenario form, in report order: each step-shape base followed by its
 # seeded (`-brownfield`) variant. Sections render in this order so a report's
@@ -1178,6 +1196,7 @@ def build_report(
         "n_rows_rejected": len(load_errors),
         "load_errors": load_errors,
         "budget": {"max_iters": max_iters, "max_tokens": max_tokens},
+        "headline_convention": HEADLINE_CONVENTION,
         "scenario_forms": forms,
         "by_scenario_form": by_form,
         "cli_version_warnings": cli_version_warnings,
@@ -1274,7 +1293,7 @@ def _blast_cell(profile: dict[str, Any]) -> str:
 def _render_cell_table(lines: list[str], cells: list[dict[str, Any]]) -> None:
     lines.append(
         "| Arm | Model | Harness | Effort | N valid | Excl. invalid | Success rate "
-        "(Wilson 95% CI) | Tokens-to-green median [IQR] (KM, admin-censored) | "
+        "(Wilson 95% CI) | Tokens-to-green median [IQR] (KM over all valid trials, failures censored at the cap) | "
         "Iterations-to-green median [IQR] | Tokens mean±stddev (uncensored) | "
         "n tier1_not_verifiable | rbw% mean (n) | Escape hatch y/n/na (unk) | "
         "Blast radius mean per source | Claude Code CLI | Runner |"
@@ -1515,9 +1534,11 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     lines.append(
         "Tokens-to-green is the Kaplan-Meier censored median/IQR over "
-        "`tokens_total` (event = reward >= 1.0), censored at the "
+        "`tokens_total` across EVERY valid trial in the cell (event = reward "
+        ">= 1.0). A failed trial is never dropped: it is right-censored at the "
         "ADMINISTRATIVE budget bound (explicit MAX_TOKENS, else the max "
-        "observed tokens_total in that cell) for every non-green trial -- "
+        "observed tokens_total in that cell). Invalid rows, including trials "
+        "the verifier voided, are excluded and counted as `Excl. invalid` -- "
         "the pre-registered convention (prereg §4: runs that never reach "
         "green WITHIN THE BUDGET CAP are right-censored AT THAT CAP, not "
         "wherever they happened to stop; see metrics/README.md and each "
