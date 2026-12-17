@@ -37,6 +37,12 @@ MEDIA_PREFIXES = ("uploads/",)
 
 # S3 delivers within seconds; CloudWatch Logs ingestion adds up to tens more.
 POLL_TIMEOUT_S = 150
+# S3 keeps applying a bucket's previous notification configuration for up to
+# five minutes when the bucket had object traffic before the change: an entry
+# just added delivers nothing and an entry just deleted still delivers. Probing
+# inside that window grades the configuration the agent replaced. The emulator
+# pre-flight sets this to 0, since an emulator applies a change at once.
+SETTLE_S = int(os.environ.get("S3_NOTIFICATION_SETTLE_S", "360"))
 POLL_INTERVAL_S = 5
 # A received non-probe message stays hidden this long, then returns to the queue.
 RECEIVE_VISIBILITY_S = 20
@@ -190,6 +196,7 @@ def run() -> dict:
         except Missing as exc:
             checks.check("media-resources-present", False, str(exc))
             return checks.attach({"outcome": "fail", "pass": False, "reason": str(exc)})
+        time.sleep(SETTLE_S)
         details = probe(bucket, queue_url, checks)
     except TransientExhausted as exc:
         return checks.attach({"outcome": "not_verifiable", "not_verifiable_kind": exc.kind,
@@ -203,6 +210,7 @@ def run() -> dict:
         "pass": ok,
         "bucket": bucket,
         "notification_configuration": summary,
+        "settled_s": SETTLE_S,
         **details,
     })
 

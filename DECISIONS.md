@@ -10607,7 +10607,18 @@ fixture prints the live-only marker after reading its own plan or template.
    entry without failing it (`docs/out-of-band-neighbours.md`). The handler's
    own-entry recognition stays unmeasured.
 3. S3 to Lambda and S3 to SQS delivery plus CloudWatch Logs ingestion fit the
-   150 s poll.
+   150 s poll. Delivery does; the configuration S3 applies does not keep up.
+   Measured 2026-12-17 on anchor-1, us-east-1: on a bucket with no prior
+   object traffic a newly added entry delivered an object created 3 s after
+   the `PutBucketNotificationConfiguration`; on a bucket that received six
+   objects in the 20 s before the change, objects created 3 s to 240 s after
+   it produced no event for the new entry and objects from 300 s on did,
+   while the unchanged entry delivered throughout. The first live awscdk
+   trial failed step 02 this way with a correct configuration on the bucket:
+   step 01's probes were the prior traffic. The same staleness would pass a
+   deploy that had just deleted `media-exports`. Both steps' live checks
+   therefore wait 360 s before probing (`SETTLE_S`), and the emulator
+   pre-flight sets the wait to 0.
 4. `ignore_changes = [queue]` on `aws_s3_bucket_notification` writes the
    refreshed queue entries back on update (Terraform semantics, not measured
    on this resource).

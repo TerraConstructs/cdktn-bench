@@ -508,6 +508,9 @@ class Sandbox:
             "AWS_DEFAULT_REGION": REGION,
             "AWS_EC2_METADATA_DISABLED": "true",
             "CDK_DISABLE_VERSION_CHECK": "true",
+            # Real S3 applies a notification change up to five minutes late and
+            # the live check waits that out; the emulator applies it at once.
+            "S3_NOTIFICATION_SETTLE_S": "0",
         }
         if self.arm == "hcl_modules":
             self._wait_registry()
