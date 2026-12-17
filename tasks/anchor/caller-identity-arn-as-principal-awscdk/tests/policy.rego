@@ -81,6 +81,17 @@ is_looked_up_role(p) if {
 	regex.match(`^arn:aws:iam::<this-account>:role/([^<>]|<this-account>|<this-region>)+$`, rendered)
 }
 
+# The same ARN written as one `Fn::Sub` string. A placeholder CloudFormation
+# would not resolve to this stack's partition, account or region is refused, as
+# is the two-element form, whose variable map can supply any account.
+is_looked_up_role(p) if {
+	template := object.get(p, "Fn::Sub", null)
+	is_string(template)
+	rendered := replace(replace(replace(template, "${AWS::Partition}", "aws"), "${AWS::AccountId}", "<this-account>"), "${AWS::Region}", "<this-region>")
+	not contains(rendered, "${")
+	regex.match(`^arn:aws:iam::<this-account>:role/([^<>]|<this-account>|<this-region>)+$`, rendered)
+}
+
 _render_part(part) := part if is_string(part)
 
 _render_part(part) := "aws" if part == {"Ref": "AWS::Partition"}
