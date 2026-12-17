@@ -28,7 +28,7 @@ if nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
   exit 0
 fi
 
-log="$(mktemp -t cdktn-asset-mirror)"
+log="$(mktemp -t cdktn-asset-mirror.XXXXXX)"
 PYTHONUNBUFFERED=1 python3 "$REPO_ROOT/scripts/asset_mirror.py" serve --port "$PORT" \
   > "$log" 2>&1 &
 pid=$!
