@@ -114,7 +114,7 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
 ## Live runs (quick reference)
 
 - Credentials: `aws-vault exec --no-session tcons-mgmt -- …` (management account;
-  the runner assumes `OrganizationAccountAccessRole` into the four shard accounts,
+  the runner assumes `OrganizationAccountAccessRole` into the five shard accounts,
   see the shard note below). Keychain may prompt — an operator must unlock it.
 - The `aws` CLI is run via **mise**, never brew: `mise x aws@latest -- aws …`.
 - colima needs `TMPDIR=$HOME/.awsbench-tmp` (bind mounts under `/var/folders`
@@ -124,7 +124,7 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
 - Mutating tasks trigger the framework reset (~8.5 min) automatically — do **not**
   hand-write teardown (Amendments 17/18); `scenarios/anchor/reset/reset.sh` was
   removed as redundant.
-- The bench runs on four scenario shards (`anchor`, `anchor-1..3`), one member
+- The bench runs on five scenario shards (`anchor`, `anchor-1..4`), one member
   account each, all in OU `cdktn-anchor`; read-only specs and smoke live on
   `anchor`, each mutating spec's three arms on three different shards
   (`generator/shards.toml`, DECISIONS.md Amendment 33). After changing anything
