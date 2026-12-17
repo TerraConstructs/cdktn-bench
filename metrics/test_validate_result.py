@@ -159,9 +159,33 @@ def test_tokens_total_below_input_plus_output_is_rejected():
     assert any("tokens_total" in e for e in errors)
 
 
-def test_tokens_total_may_exceed_input_plus_output_for_cached_tokens():
+def test_tokens_total_counting_cache_reads_twice_is_rejected():
+    """tokens_input already holds the cache reads, so input + output + cached
+    is the double count Amendment 65 removes (a real row read 2,682,017 where
+    1,362,607 was right)."""
     row = copy.deepcopy(VALID_ROW)
-    row["tokens_total"] = 5000  # e.g. folds in a large cached-token count
+    row["tokens_cached"] = 800
+    row["tokens_total"] = 1000 + 200 + 800
+    errors = validate_result(row)
+    assert any("tokens_total" in e and "re-emit" in e for e in errors)
+
+
+def test_tokens_total_equal_to_input_plus_output_with_cache_is_accepted():
+    row = copy.deepcopy(VALID_ROW)
+    row["tokens_cached"] = 800
+    assert validate_result(row) == []
+
+
+def test_tokens_cached_above_tokens_input_is_rejected():
+    row = copy.deepcopy(VALID_ROW)
+    row["tokens_cached"] = 1001
+    errors = validate_result(row)
+    assert any("tokens_cached" in e for e in errors)
+
+
+def test_tokens_cached_equal_to_tokens_input_is_accepted():
+    row = copy.deepcopy(VALID_ROW)
+    row["tokens_cached"] = 1000
     assert validate_result(row) == []
 
 

@@ -344,8 +344,32 @@ class TestToResultRowIsARealSchemaProducer:
         assert row["tokens_input"] == 5211
         assert row["tokens_output"] == 812
         assert row["tokens_cached"] == 3980
-        assert row["tokens_total"] == 5211 + 812 + 3980
+        # The cache reads are already inside tokens_input, never added again.
+        assert row["tokens_total"] == 5211 + 812
+        assert row["cost_usd"] == 0.0412
         assert "validity_reason" not in row
+
+    def test_real_double_count_row_now_totals_input_plus_output(self) -> None:
+        """The live row that exposed the double count: input 1,352,817 (cache
+        reads 1,319,410 inside it), output 9,790 was emitted with total
+        2,682,017; the right total is 1,362,607."""
+        record = {
+            "arm": "awscdk",
+            "validity_class": VALID,
+            "equipping_hash": "a" * 64,
+            "scenario_form": "greenfield",
+            "reward": 1.0,
+            "n_input_tokens": 1_352_817,
+            "n_cache_tokens": 1_319_410,
+            "n_output_tokens": 9_790,
+            "cost_usd": 1.23,
+            "task_dir": str(FIXTURES_DIR / "task-dir"),
+        }
+        row = to_result_row(record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture")
+        assert row["tokens_total"] == 1_362_607
+        assert row["tokens_cached"] == 1_319_410
+        assert row["cost_usd"] == 1.23
+        assert validate_result(row) == []
 
     def test_invalid_row_gets_zeroed_score_fields_and_a_reason(self, task_dir) -> None:
         record = build_result_record(
@@ -470,7 +494,8 @@ class TestToResultRowIsARealSchemaProducer:
             row = to_result_row(record, model="claude-sonnet-5", harness="empty", oracle_version="oracles@fixture")
             assert row["tokens_input"] == 300
             assert row["tokens_output"] == 60
-            assert row["tokens_total"] == 380
+            assert row["tokens_cached"] == 20
+            assert row["tokens_total"] == 360
             assert validate_result(row) == []
         finally:
             shutil.rmtree(tmp.parent)
@@ -1019,6 +1044,29 @@ class TestToResultRowAutoCensoring:
     def test_tokens_under_max_tokens_is_not_censored_by_tokens_alone(self) -> None:
         row = self._row_for(tokens_total=500, reward=0.0, n_llm_calls=1, max_tokens=100000)
         assert row["censored"] is False
+
+    def test_cache_reads_are_not_counted_twice_against_max_tokens(self) -> None:
+        """input 60,000 (50,000 of it cache reads) + output 0 is 60,000 against
+        the budget, not 110,000."""
+        record_row = to_result_row(
+            {
+                "arm": "awscdk",
+                "validity_class": VALID,
+                "equipping_hash": "a" * 64,
+                "scenario_form": "greenfield",
+                "reward": 0.0,
+                "n_input_tokens": 60_000,
+                "n_cache_tokens": 50_000,
+                "n_output_tokens": 0,
+                "task_dir": str(FIXTURES_DIR / "task-dir"),
+            },
+            model="claude-sonnet-5",
+            harness="empty",
+            oracle_version="oracles@fixture",
+            max_tokens=100_000,
+        )
+        assert record_row["tokens_total"] == 60_000
+        assert record_row["censored"] is False
 
     def test_iters_at_or_over_max_iters_is_censored(self) -> None:
         row = self._row_for(tokens_total=500, reward=0.0, n_llm_calls=8, max_iters=8)

@@ -10642,7 +10642,7 @@ true` says so. The emulator pre-flight reads both (`specs/SCHEMA.md` §3 and
 and one live trial per arm scores the reference 1.0 and the
 `stale-copy-of-media-feeds` fixture 0.0 on the Terraform-engine arms.
 
-## Amendment 65 — the battery runs the empty-equipping cells, its headline median is over every valid trial, and the anchor parameter keeps its name — DRAFT
+## Amendment 65 — the battery runs the empty-equipping cells, its headline median is over every valid trial, the report shows three labelled cost measures with output tokens as the headline, `tokens_total` stops counting cache reads twice, and the anchor parameter keeps its name — DRAFT
 
 **Status: DRAFT.** In code and docs; promotion needs the first battery run (below).
 
@@ -10669,6 +10669,56 @@ never answered (Amendment 35); they are counted as `n_excluded_invalid`.
 and README.md and metrics/README.md say the same. This changes no number; it removes
 a reading in which the median was taken over green trials only.
 
+**Three labelled measures per cell, never one blended number (owner ruling,
+2026-12-17).** The benchmark's hypothesis is token efficiency, and output tokens,
+uncached input, cache-read input and dollars are priced differently, so each cell
+reports them side by side:
+
+1. **Output tokens to green** (`output_tokens_to_green_km`, over `tokens_output`)
+   — the headline, as Amendment 23 already fixed the denominator. Until now the
+   aggregator's headline column was the total-token median despite that ruling;
+   it is now the output-token median.
+2. **Input tokens to green**, as two columns that are never summed:
+   uncached (`input_uncached_tokens_to_green_km`, over `tokens_input -
+   tokens_cached`) and cache-read (`input_cached_tokens_to_green_km`, over
+   `tokens_cached`). A row without `tokens_cached` counts as 0 cached, and the
+   cell reports how many such rows it holds (`n_missing_tokens_cached`).
+3. **Cost to green in USD** (`cost_to_green_km_usd`, over `cost_usd`, Claude
+   Code's own `total_cost_usd` from the session's terminal result event, summed
+   over steps). Never imputed: a cell holding any valid row without `cost_usd`
+   reports a null cost and the count as `n_missing_cost`.
+
+The total-token median `tokens_to_green_km` stays in `benchmark.json` for
+continuity, labelled as input + output, and is no longer the headline.
+`headline_convention` names `output_tokens_to_green_km` as the headline and lists
+every measure; `benchmark.md` shows the four columns with a footnote saying they
+are priced differently and never summed. Scenario-form, split and cell
+boundaries are unchanged; nothing new is pooled.
+
+**Censoring bound per measure.** Every measure uses the convention above (every
+valid trial; a non-green one right-censored at an administrative bound). The only
+budget the harness records, `MAX_TOKENS` (`scripts/run-bench.sh --max-tokens`,
+`budget.json`), is a total-token budget, so it bounds only `tokens_to_green_km`.
+Each of the other four measures is censored at the cell's max observed value of
+that measure, the same fallback the total already used when no `--max-tokens`
+was given.
+
+**`tokens_total` counted cache reads twice.** Harbor's `n_input_tokens` is
+`input_tokens + cache_read_input_tokens + cache_creation_input_tokens`
+(`_build_metrics`), and `gates/emit_result.py`'s stream-transcript fallback uses
+the same definition, so `tokens_input` already includes the cache reads.
+`to_result_row` nonetheless computed `tokens_total = tokens_input + tokens_output +
+tokens_cached`: a real row with input 1,352,817 (1,319,410 of it cache reads) and
+output 9,790 was emitted with total 2,682,017 instead of 1,362,607. The total is
+now `tokens_input + tokens_output`, and `metrics/validate_result.py` rejects any
+row where `tokens_total` differs from that or `tokens_cached` exceeds
+`tokens_input`. **Every row emitted before this fix that carries a
+`tokens_cached` has an inflated `tokens_total`; it fails validation and must be
+re-emitted from its trial dir with `gates/emit_result.py`, never patched in
+place.** The same double count fed `to_result_row`'s `MAX_TOKENS` auto-censoring,
+which therefore censored early; no battery run has set `MAX_TOKENS`, so no
+emitted `censored` flag is known to be affected, and re-emission recomputes it.
+
 **Known residual: the SSM anchor parameter keeps its name.**
 `/cdktn-bench/<stack>/anchor` (`scenarios/anchor/scenario/cdk_app/stacks/anchor_stack.ts`)
 is harness-owned: the scenario deploys it, the reset and the anchor scenario read it,
@@ -10679,7 +10729,8 @@ next change that rebuilds the shards anyway.
 
 **What promotes this.** The first battery run whose job dir holds no tuned trial,
 and whose `benchmark.json` carries `headline_convention` with a cell where
-`n_excluded_invalid` and the censored count are both visible.
+`n_excluded_invalid` and the censored count are both visible, with rows re-emitted
+after the `tokens_total` fix and a cell showing all four labelled measures.
 
 ## Amendment 66 — harness seeding runs under its own role, and the runner skips a closed service's fast-scan lister — DRAFT
 

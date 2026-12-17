@@ -6,10 +6,32 @@ The headline-metric aggregation (build plan Phase 2 items 2-3 / prereg §4,
 Wilson 95% intervals, iterations-to-green, and the per-catch tier-attribution
 table (which oracle tier caught each planted catch, per arm).
 
-**The headline median is over every valid trial in the cell.** A trial that
+**Three labelled measures per cell, never one blended number** (DECISIONS.md
+Amendment 65):
+
+| Measure | `benchmark.json` key | Row field |
+|---|---|---|
+| Output tokens to green (**the headline**) | `output_tokens_to_green_km` | `tokens_output` |
+| Input tokens to green, uncached | `input_uncached_tokens_to_green_km` | `tokens_input - tokens_cached` |
+| Input tokens to green, cache-read | `input_cached_tokens_to_green_km` | `tokens_cached` |
+| Cost to green (USD) | `cost_to_green_km_usd` | `cost_usd` |
+
+Output, uncached input and cache-read input carry very different prices, so
+they are reported side by side and never summed. `tokens_input` already
+includes the cache reads (and cache writes); `tokens_cached` is the cache-read
+subset of it, and a row without `tokens_cached` counts as 0 cached. `cost_usd`
+is Claude Code's own `total_cost_usd`; a cell holding any valid row without it
+reports a null cost-to-green and the count as `n_missing_cost`, never an imputed
+figure. The total-token median `tokens_to_green_km` (over `tokens_total` =
+`tokens_input + tokens_output`) stays in `benchmark.json` for continuity and is
+not the headline.
+
+**Every measure's median is over every valid trial in the cell.** A trial that
 never reached green is not dropped: it stays in as a right-censored observation
-at the cell's administrative budget bound (`--max-tokens`, else the cell's max
-observed `tokens_total`). Only invalid rows leave the denominator
+at the measure's administrative bound. For the total that is `--max-tokens`
+(a total-token budget), else the cell's max observed `tokens_total`; for the
+other four it is the cell's max observed value of that measure, since no budget
+is recorded over them. Only invalid rows leave the denominator
 (`invalid-bypass`, `invalid-infra`, including every trial the verifier voided
 because AWS never answered, DECISIONS.md Amendment 35); they are counted as
 `n_excluded_invalid`. `benchmark.json` states this under `headline_convention`.
@@ -156,7 +178,15 @@ rule `result_schema.json`'s own `validity_class` field description states):
 - **`success_rate`** — `successes / n` with a Wilson 95% confidence
   interval (`wilson_interval()` — the score-interval form, not the naive
   normal approximation, which undercoverages at small n or p near 0/1).
-- **`tokens_to_green_km`** (the HEADLINE convention, 2026-08-06
+- **`output_tokens_to_green_km`** (the HEADLINE), **`input_uncached_tokens_to_green_km`**,
+  **`input_cached_tokens_to_green_km`**, **`cost_to_green_km_usd`** — the
+  labelled measures above, each a KM block like `tokens_to_green_km` below plus
+  `administrative_bound_used` (the cell's max observed value of the measure).
+  `n_missing_cost` counts valid rows without `cost_usd` (any makes the cost
+  measure `null`); `n_missing_tokens_cached` counts valid rows without
+  `tokens_cached` (counted as 0 cached).
+- **`tokens_to_green_km`** (total tokens, kept for continuity, not the
+  headline; censoring convention from the 2026-08-06
   censoring-semantics fix) — Kaplan-Meier censored median + IQR over
   `tokens_total`. **Event** = `reward >= 1.0`. **Censored** = every other
   valid row, right-censored at the cell's ADMINISTRATIVE budget bound
@@ -387,7 +417,8 @@ test still pass unmodified:
   `max_iters` nor `max_tokens` passed (every existing call site),
   auto-detection is a no-op and `censored` still comes out `False`.
   When budget params ARE passed, a `reward < 1.0` row with
-  `tokens_total >= max_tokens` or `n_llm_calls >= max_iters` is
+  `tokens_total >= max_tokens` (`tokens_total` = input including cache
+  reads + output) or `n_llm_calls >= max_iters` is
   auto-censored — mirroring `scripts/run-bench.sh`'s own `budget.json`
   ("MAX_ITERS = 8 feedback cycles or MAX_TOKENS per trajectory, whichever
   first"). An explicit `censored=True`/`False` always wins over
@@ -454,7 +485,10 @@ header; summary:
   aggregated into any cell, and `imperative: null` means not determinable,
   never "no" (docs/gates.md#imperative-archive).
 - `validate_result.py` — validates a result row (or a JSON array / NDJSON
-  file of rows) against `result_schema.json`, and refuses a `valid` row whose
+  file of rows) against `result_schema.json`, refuses a row whose
+  `tokens_total` is not exactly `tokens_input + tokens_output` (a row that
+  added `tokens_cached` again is re-emitted from its trial dir, DECISIONS.md
+  Amendment 65) or whose `tokens_cached` exceeds `tokens_input`, and refuses a `valid` row whose
   live check reports `not_verifiable_kind` `transient-exhausted` or
   `api-error`: AWS never answered, so the verifier voided that trial and it is
   never a scored row (DECISIONS.md Amendment 35). Wired into `make check` via
@@ -463,8 +497,8 @@ header; summary:
 - `examples/valid-result.json` — a hand-authored example row, real
   `equipping_hash` computed against `tasks/anchor/smoke`.
 - `test_validate_result.py` — schema round-trip tests (required-field
-  coverage, enum rejection, the `tokens_total >= tokens_input +
-  tokens_output` semantic check, CLI exit codes for
+  coverage, enum rejection, the `tokens_total == tokens_input +
+  tokens_output` and `tokens_cached <= tokens_input` semantic checks, CLI exit codes for
   JSON-object/array/NDJSON inputs).
 - `emit_fixture_rows.py` — proves the schema has a real producer: runs
   Gates 2+3 (`gates.emit_result.build_result_record` +

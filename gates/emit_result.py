@@ -1660,7 +1660,7 @@ def to_result_row(
     ``scripts/run-bench.sh``'s ``budget.json`` contract of "MAX_ITERS feedback
     cycles or MAX_TOKENS per trajectory, whichever first": a trial that did NOT
     reach reward 1.0 and met/exceeded either ``max_tokens`` (by
-    ``tokens_total``) or ``max_iters`` (by ``record["n_llm_calls"]``, when
+    ``tokens_total`` = input incl. cache + output) or ``max_iters`` (by ``record["n_llm_calls"]``, when
     known) is censored=True. Passing neither makes auto-detection a no-op and
     ``censored`` comes out ``False``.
 
@@ -1729,7 +1729,11 @@ def to_result_row(
     tokens_input = record.get("n_input_tokens") or 0
     tokens_output = record.get("n_output_tokens") or 0
     tokens_cached = record.get("n_cache_tokens")
-    tokens_total = tokens_input + tokens_output + (tokens_cached or 0)
+    # n_input_tokens already includes cache reads and cache writes (harbor's
+    # _build_metrics, _tokens_from_claude_code_stream), so the cached count is a
+    # subset of it, never an addend. metrics/validate_result.py rejects a row
+    # whose total is anything but input + output.
+    tokens_total = tokens_input + tokens_output
     reward = record.get("reward")
     if reward is None:
         reward = 0.0

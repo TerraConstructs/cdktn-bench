@@ -71,8 +71,17 @@ BASE_ROW = {
 
 
 def make_row(**overrides) -> dict:
+    """A schema-valid row; the token fields are kept consistent with
+    tokens_total = tokens_input + tokens_output, which validate_result enforces.
+    An explicit tokens_total moves the input (and, if it must, the output)."""
     row = copy.deepcopy(BASE_ROW)
     row.update(overrides)
+    if "tokens_total" in overrides and "tokens_input" not in overrides:
+        if "tokens_output" not in overrides:
+            row["tokens_output"] = min(row["tokens_output"], row["tokens_total"])
+        row["tokens_input"] = row["tokens_total"] - row["tokens_output"]
+    elif "tokens_total" not in overrides:
+        row["tokens_total"] = row["tokens_input"] + row["tokens_output"]
     return row
 
 
@@ -730,7 +739,7 @@ class TestBuildReportAndMarkdown:
         rows = [make_row(reward=1.0, tokens_total=1234), make_row(reward=0.0, tokens_total=999)]
         report = build_report(rows, [])
         md = render_markdown(report)
-        assert "Tokens-to-green median" in md
+        assert "**Output tokens to green** median" in md
         assert "awscdk" in md
         assert "claude-sonnet-5" in md
 
@@ -751,7 +760,7 @@ class TestBuildReportAndMarkdown:
         assert (cell["n_valid"], cell["n_excluded_invalid"]) == (2, 1)
         assert cell["tokens_to_green_km"]["n_censored"] == 1
         md = render_markdown(report)
-        assert "KM over all valid trials, failures censored at the cap" in md
+        assert "KM over all valid trials, failures censored at the bound" in md
         assert "A failed trial is never dropped" in md
 
     def test_not_estimable_median_renders_as_NE(self):
@@ -759,6 +768,137 @@ class TestBuildReportAndMarkdown:
         report = build_report(rows, [])
         md = render_markdown(report)
         assert "NE" in md
+
+
+def cost_row(output: int, inp: int, cached: int | None, cost: float | None, **kw) -> dict:
+    row = make_row(tokens_output=output, tokens_input=inp, **kw)
+    if cached is not None:
+        row["tokens_cached"] = cached
+    if cost is not None:
+        row["cost_usd"] = cost
+    return row
+
+
+class TestCostMeasures:
+    """The three labelled measures (Amendment 65): output tokens to green is the
+    headline; uncached input, cache-read input and USD cost sit beside it and
+    are never summed with it or with each other."""
+
+    # Greens at output 100/200/300; one failure with the largest values of
+    # every measure, so each measure's own cell max is the failure's value.
+    ROWS = [
+        cost_row(100, 1000, 900, 0.10),
+        cost_row(200, 3000, 2500, 0.30),
+        cost_row(300, 2000, 1000, 0.20),
+        cost_row(900, 9000, 8000, 0.90, reward=0.0),
+        cost_row(1, 1, 0, 0.0, validity_class="invalid-infra", reward=0.0),
+    ]
+
+    def test_output_tokens_to_green_is_km_over_tokens_output(self):
+        km = summarize_cell(self.ROWS)["output_tokens_to_green_km"]
+        assert (km["n"], km["n_events"], km["n_censored"]) == (4, 3, 1)
+        # S: 0.75 at 100, 0.5 at 200, 0.25 at 300.
+        assert (km["q25"], km["median"], km["q75"]) == (100.0, 200.0, 300.0)
+        assert km["administrative_bound_used"] == 900.0
+
+    def test_uncached_input_is_input_minus_cached(self):
+        km = summarize_cell(self.ROWS)["input_uncached_tokens_to_green_km"]
+        # Uncached for the greens: 100, 500, 1000; failure censored at 1000.
+        assert km["median"] == 500.0
+        assert km["administrative_bound_used"] == 1000.0
+
+    def test_cache_read_input_is_tokens_cached(self):
+        km = summarize_cell(self.ROWS)["input_cached_tokens_to_green_km"]
+        # Greens 900, 1000, 2500; failure censored at the cell max 8000.
+        assert (km["q25"], km["median"], km["q75"]) == (900.0, 1000.0, 2500.0)
+        assert km["administrative_bound_used"] == 8000.0
+
+    def test_cost_to_green_is_km_over_cost_usd(self):
+        summary = summarize_cell(self.ROWS)
+        km = summary["cost_to_green_km_usd"]
+        assert km["median"] == pytest.approx(0.20)
+        assert km["administrative_bound_used"] == pytest.approx(0.90)
+        assert summary["n_missing_cost"] == 0
+
+    def test_a_valid_row_without_cost_nulls_the_cell_cost_and_is_counted(self):
+        rows = [*self.ROWS, cost_row(150, 1500, 1000, None)]
+        summary = summarize_cell(rows)
+        assert summary["cost_to_green_km_usd"] is None
+        assert summary["n_missing_cost"] == 1
+        # The token measures are unaffected by a missing cost.
+        assert summary["output_tokens_to_green_km"]["n"] == 5
+
+    def test_an_invalid_row_without_cost_does_not_null_the_cell(self):
+        rows = [*self.ROWS, cost_row(150, 1500, 1000, None, validity_class="invalid-bypass")]
+        summary = summarize_cell(rows)
+        assert summary["cost_to_green_km_usd"] is not None
+        assert summary["n_missing_cost"] == 0
+
+    def test_a_row_without_tokens_cached_counts_as_zero_cached(self):
+        rows = [cost_row(100, 1000, None, 0.1), cost_row(200, 2000, None, 0.2)]
+        summary = summarize_cell(rows)
+        assert summary["n_missing_tokens_cached"] == 2
+        assert summary["input_cached_tokens_to_green_km"]["median"] == 0.0
+        assert summary["input_uncached_tokens_to_green_km"]["median"] == 1000.0
+
+    def test_max_tokens_bounds_only_the_total(self):
+        summary = summarize_cell(self.ROWS, admin_max_tokens=1_000_000)
+        assert summary["tokens_to_green_km_administrative_bound_used"] == 1_000_000
+        assert summary["output_tokens_to_green_km"]["administrative_bound_used"] == 900.0
+
+    def test_the_total_is_kept_and_is_input_plus_output(self):
+        summary = summarize_cell(self.ROWS)
+        # Greens' totals: 1100, 3200, 2300 -> median 2300.
+        assert summary["tokens_to_green_km"]["median"] == 2300.0
+
+    def test_empty_cell_has_no_measures(self):
+        summary = summarize_cell([cost_row(1, 1, 0, None, validity_class="invalid-infra")])
+        for key in (
+            "output_tokens_to_green_km",
+            "input_uncached_tokens_to_green_km",
+            "input_cached_tokens_to_green_km",
+            "cost_to_green_km_usd",
+        ):
+            assert summary[key] is None
+        assert summary["n_missing_cost"] == 0
+
+    def test_convention_names_output_tokens_as_the_headline(self):
+        convention = build_report(self.ROWS, [])["headline_convention"]
+        assert convention["headline"] == "output_tokens_to_green_km"
+        assert set(convention["measures"]) == {
+            "output_tokens_to_green_km",
+            "input_uncached_tokens_to_green_km",
+            "input_cached_tokens_to_green_km",
+            "cost_to_green_km_usd",
+            "tokens_to_green_km",
+        }
+        assert "total-token budget" in convention["failed_trials"]
+
+    def test_markdown_shows_four_labelled_columns_and_the_never_summed_footnote(self):
+        md = render_markdown(build_report(self.ROWS, []))
+        header = next(line for line in md.splitlines() if line.startswith("| Arm |"))
+        for label in (
+            "**Output tokens to green** median",
+            "Input tokens to green, uncached",
+            "Input tokens to green, cache-read",
+            "Cost to green (USD)",
+        ):
+            assert label in header
+        separator = md.splitlines()[md.splitlines().index(header) + 1]
+        assert separator.count("---") == header.count("|") - 1
+        data = md.splitlines()[md.splitlines().index(header) + 2]
+        low = " (n_events=3, low)"
+        assert (
+            f"| 200 [100, 300]{low} | 500 [100, 1000]{low} | 1000 [900, 2500]{low} "
+            f"| 0.2000 [0.1000, 0.3000]{low} |"
+        ) in data
+        assert "never added into one figure" in md
+        assert "counts as 0 cached" in md
+
+    def test_markdown_shows_missing_cost_count_instead_of_a_number(self):
+        rows = [*self.ROWS, cost_row(150, 1500, 1000, None)]
+        md = render_markdown(build_report(rows, []))
+        assert "n/a (1 row(s) without cost_usd)" in md
 
 
 class TestSplitStratification:

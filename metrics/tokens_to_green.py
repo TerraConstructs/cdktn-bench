@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""The headline metric aggregator: published result rows in, benchmark.json
-and benchmark.md out.
-
-Input is a DIRECTORY of metrics/result_schema.json-conformant JSON/NDJSON rows
-(gates/emit_result.py::to_result_row). Every *.json/*.ndjson/*.jsonl under it
-is parsed with metrics/validate_result.py's tolerance and validated against the
-schema; a row failing validation is reported and excluded, never silently
-pooled. The per-cell measures, the train/holdout stratification and the prereg
-section each one implements: docs/generator.md "tokens-to-green aggregator".
+"""The headline metric aggregator: a DIRECTORY of result rows
+(gates/emit_result.py::to_result_row) in, benchmark.json and benchmark.md out.
+Every row is validated against metrics/result_schema.json; a failing row is
+reported and excluded, never pooled. The measures and the prereg section each
+implements: docs/generator.md "tokens-to-green aggregator".
 
 THE POOLING BOUNDARY: rows split by `scenario_form` before the train/holdout
 split and before the (arm, model, harness, effort) cell; a directory holding two
@@ -18,15 +14,11 @@ stratum (Amendment 54, effort as a run dimension). The Claude Code CLI version
 is reported per cell, not keyed on, and a cell mixing versions is warned about
 (Amendment 57, the pinned Claude Code CLI).
 
-THE HEADLINE MEDIAN IS OVER EVERY VALID TRIAL. A failed trial is never
-dropped: it stays in the cell as a right-censored observation at the
-ADMINISTRATIVE budget bound (--max-tokens, else the max observed tokens_total
-in that cell), never at its own stopping point -- prereg §4's "right-censored
-WITHIN THE BUDGET CAP". Only invalid rows (bypass, infra, a voided verifier)
-leave the denominator. Own-stopping-point censoring is a per-cell diagnostic
-only (`tokens_to_green_km_own_stopping_point`); as the headline it would let an
-arm whose failures quit cheaply report a low tokens-to-green regardless of its
-actual success rate. `HEADLINE_CONVENTION` states this in benchmark.json.
+OUTPUT TOKENS TO GREEN IS THE HEADLINE, beside uncached input, cache-read input
+and USD cost, never summed (Amendment 65, the labelled cost measures). Each is a
+KM median over every valid trial, a failed one right-censored at an
+administrative bound, never at its own stopping point (prereg §4).
+`HEADLINE_CONVENTION` states the bounds in benchmark.json.
 """
 
 from __future__ import annotations
@@ -60,11 +52,32 @@ GREEN_THRESHOLD = 1.0
 # Written into benchmark.json so a reader of the numbers alone knows which
 # trials a median is over and what happened to the ones that failed.
 HEADLINE_CONVENTION = {
+    "headline": "output_tokens_to_green_km",
+    "measures": {
+        "output_tokens_to_green_km": "tokens_output (the headline)",
+        "input_uncached_tokens_to_green_km": (
+            "tokens_input - tokens_cached; a row without tokens_cached counts as 0 cached"
+        ),
+        "input_cached_tokens_to_green_km": "tokens_cached (cache reads); absent counts as 0",
+        "cost_to_green_km_usd": (
+            "cost_usd (Claude Code's total_cost_usd); null for a cell where any "
+            "valid row lacks it, counted as n_missing_cost, never imputed"
+        ),
+        "tokens_to_green_km": (
+            "tokens_total = tokens_input + tokens_output, kept for continuity; not the headline"
+        ),
+    },
+    "never_summed": (
+        "output, uncached input, cache-read input and cost are priced differently "
+        "and are reported side by side, never added into one figure"
+    ),
     "population": "every valid trial in the cell, green or not",
-    "event": "reward >= 1.0 (green); its time is the trial's tokens_total",
+    "event": "reward >= 1.0 (green); its time is the trial's value of the measure",
     "failed_trials": (
-        "kept, right-censored at the administrative budget bound "
-        "(--max-tokens, else the cell's max observed tokens_total); never dropped"
+        "kept, right-censored at the administrative bound of the measure; never dropped. "
+        "tokens_to_green_km: --max-tokens (a total-token budget), else the cell's max "
+        "observed tokens_total. Every other measure: the cell's max observed value of "
+        "that measure, since no budget is recorded over it"
     ),
     "excluded": (
         "invalid-bypass and invalid-infra rows, including trials the verifier "
@@ -446,6 +459,59 @@ def _tokens_km_administrative(
     return km_median_iqr(times_events)
 
 
+def _row_tokens_cached(row: dict[str, Any]) -> int:
+    """A row without `tokens_cached` reported no cache reads: counted as 0, so
+    its whole `tokens_input` is uncached."""
+    return int(row.get("tokens_cached") or 0)
+
+
+# The cost measures, each over one row field, never summed into another: output
+# and input are priced differently and cache reads differently again. The
+# administrative bound for each is the cell's max observed value, because the
+# only budget the harness records (MAX_TOKENS) is over tokens_total.
+COST_MEASURES: dict[str, Any] = {
+    "output_tokens_to_green_km": lambda r: float(r["tokens_output"]),
+    "input_uncached_tokens_to_green_km": lambda r: float(r["tokens_input"] - _row_tokens_cached(r)),
+    "input_cached_tokens_to_green_km": lambda r: float(_row_tokens_cached(r)),
+    "cost_to_green_km_usd": lambda r: float(r["cost_usd"]),
+}
+
+
+def _measure_km(valid_rows: list[dict[str, Any]], measure: str) -> dict[str, Any] | None:
+    """KM median/IQR of one `COST_MEASURES` value under the headline
+    convention: every valid trial, a non-green one right-censored at the cell's
+    max observed value of the measure. `None` for an empty cell. The block
+    carries the bound it used as `administrative_bound_used`."""
+    if not valid_rows:
+        return None
+    value = COST_MEASURES[measure]
+    bound = max(value(r) for r in valid_rows)
+    times_events = [
+        (value(r), True) if r["reward"] >= GREEN_THRESHOLD else (bound, False)
+        for r in valid_rows
+    ]
+    return {**km_median_iqr(times_events), "administrative_bound_used": bound}
+
+
+def summarize_cost_measures(valid_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The four separately labelled cost-to-green measures of one cell (DECISIONS.md
+    Amendment 65: output tokens is the headline; uncached input, cache-read input
+    and USD cost are reported beside it and never summed with it).
+
+    Cost is never imputed: one valid row without `cost_usd` makes the cell's
+    cost-to-green null, and `n_missing_cost` says how many rows lacked it."""
+    n_missing_cost = sum(1 for r in valid_rows if r.get("cost_usd") is None)
+    out: dict[str, Any] = {
+        measure: _measure_km(valid_rows, measure)
+        for measure in COST_MEASURES
+        if measure != "cost_to_green_km_usd"
+    }
+    out["cost_to_green_km_usd"] = None if n_missing_cost else _measure_km(valid_rows, "cost_to_green_km_usd")
+    out["n_missing_cost"] = n_missing_cost
+    out["n_missing_tokens_cached"] = sum(1 for r in valid_rows if r.get("tokens_cached") is None)
+    return out
+
+
 def _iters_km_administrative(
     valid_rows: list[dict[str, Any]], admin_bound: float | None
 ) -> dict[str, Any] | None:
@@ -567,11 +633,13 @@ def summarize_cell(
     row must never be pooled into a scored headline number"), counted
     separately under ``n_excluded_invalid`` for transparency.
 
-    ``admin_max_tokens``: the administrative MAX_TOKENS budget bound (see
-    ``_tokens_km_administrative``). When ``None`` (the default), falls back to
-    the max observed ``tokens_total`` among this cell's own valid rows, so the
-    administrative convention is always computable and never silently skipped
-    even when the caller has no job-level budget.json to hand.
+    ``admin_max_tokens``: the administrative MAX_TOKENS budget bound for the
+    total-token ``tokens_to_green_km`` only (see ``_tokens_km_administrative``).
+    When ``None`` (the default), falls back to the max observed
+    ``tokens_total`` among this cell's own valid rows, so the administrative
+    convention is always computable even without a job-level budget.json. The
+    four cost measures (``summarize_cost_measures``) always use their own cell
+    max, since MAX_TOKENS is a total-token budget.
 
     ``admin_max_iters``: the administrative MAX_ITERS budget bound, the
     iterations-to-green counterpart of ``admin_max_tokens`` (see
@@ -663,10 +731,14 @@ def summarize_cell(
             "wilson_lo": lo,
             "wilson_hi": hi,
         },
-        # HEADLINE convention (prereg §4): every non-green trial censored
-        # at the administrative budget bound, not its own stopping point.
-        # `None` only if this cell has zero valid rows (nothing to derive
-        # a bound from and none was supplied).
+        # output_tokens_to_green_km is the headline; it and the other three
+        # cost measures share the censoring convention below, each with its
+        # own bound (summarize_cost_measures).
+        **summarize_cost_measures(valid_rows),
+        # Total = input (cache reads included) + output, kept for continuity and
+        # not the headline. Every non-green trial is censored at the
+        # administrative budget bound, not its own stopping point. `None` only
+        # if this cell has zero valid rows and no bound was supplied.
         "tokens_to_green_km": tokens_km_admin,
         # Diagnostic/secondary convention (kept for backward compat and as
         # a sensitivity check on the headline number above) -- see
@@ -674,8 +746,7 @@ def summarize_cell(
         # two can diverge and why the administrative one is the headline.
         "tokens_to_green_km_own_stopping_point": tokens_km_own,
         "tokens_to_green_km_administrative_bound_used": effective_admin_bound,
-        # HEADLINE convention (prereg §4), mirroring tokens_to_green_km
-        # exactly: every non-green trial with a known n_llm_calls is censored
+        # The same convention as tokens_to_green_km: every non-green trial with a known n_llm_calls is censored
         # at the administrative MAX_ITERS bound, not its own stopping point.
         # `None` only if this cell has no row with a known n_llm_calls.
         "iterations_to_green_km": iters_km_admin,
@@ -1290,49 +1361,65 @@ def _blast_cell(profile: dict[str, Any]) -> str:
     return "; ".join(parts)
 
 
+def _km_cell(km: dict[str, Any] | None, digits: int = 0) -> str:
+    """`median [q25, q75]`, annotated on the censored FRACTION directly, never
+    gated on median_reached: majority-censored does not imply NE when the
+    censoring happens before the events (km_median_iqr's docstring)."""
+    if not km:
+        return "n/a"
+    cell = (
+        f"{_fmt(km['median'], digits)} [{_fmt(km['q25'], digits)}, "
+        f"{_fmt(km['q75'], digits)}]"
+    )
+    if km["censored_frac"] >= 0.5:
+        cell += f" ({km['censored_frac']*100:.0f}% censored)"
+    if km["median_reached"] and km["low_event_count"]:
+        cell += f" (n_events={km['n_events']}, low)"
+    return cell
+
+
+def _cost_cell(c: dict[str, Any]) -> str:
+    if c["n_missing_cost"]:
+        return f"n/a ({c['n_missing_cost']} row(s) without cost_usd)"
+    return _km_cell(c["cost_to_green_km_usd"], digits=4)
+
+
 def _render_cell_table(lines: list[str], cells: list[dict[str, Any]]) -> None:
     lines.append(
         "| Arm | Model | Harness | Effort | N valid | Excl. invalid | Success rate "
-        "(Wilson 95% CI) | Tokens-to-green median [IQR] (KM over all valid trials, failures censored at the cap) | "
-        "Iterations-to-green median [IQR] | Tokens mean±stddev (uncensored) | "
+        "(Wilson 95% CI) | **Output tokens to green** median [IQR] (headline; KM over "
+        "all valid trials, failures censored at the bound) | "
+        "Input tokens to green, uncached, median [IQR] | "
+        "Input tokens to green, cache-read, median [IQR] | "
+        "Cost to green (USD) median [IQR] | "
+        "Iterations-to-green median [IQR] | Total tokens mean±stddev (uncensored) | "
         "n tier1_not_verifiable | rbw% mean (n) | Escape hatch y/n/na (unk) | "
         "Blast radius mean per source | Claude Code CLI | Runner |"
     )
-    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for c in cells:
         sr = c["success_rate"]
-        tkm = c["tokens_to_green_km"]
-        ikm = c["iterations_to_green_km"]
         tstats = c["tokens_total_uncensored"]
         success_cell = (
             f"{sr['successes']}/{sr['n']} = {sr['point']*100:.1f}% "
             f"[{sr['wilson_lo']*100:.1f}%, {sr['wilson_hi']*100:.1f}%]"
         )
-        tokens_cell = f"{_fmt(tkm['median'])} [{_fmt(tkm['q25'])}, {_fmt(tkm['q75'])}]" if tkm else "n/a"
-        if tkm:
-            # Annotated on the censored FRACTION directly, never gated on
-            # median_reached: majority-censored does not imply NE when the
-            # censoring happens before the events (km_median_iqr's docstring).
-            if tkm["censored_frac"] >= 0.5:
-                tokens_cell += f" ({tkm['censored_frac']*100:.0f}% censored)"
-            if tkm["median_reached"] and tkm["low_event_count"]:
-                tokens_cell += f" (n_events={tkm['n_events']}, low)"
-        iters_cell = f"{_fmt(ikm['median'])} [{_fmt(ikm['q25'])}, {_fmt(ikm['q75'])}]" if ikm else "n/a"
-        if ikm:
-            # Same censored-fraction annotation as tokens_cell above.
-            # iterations_to_green_km can also be None -- a cell with zero rows
-            # carrying a known n_llm_calls -- mirroring tokens_to_green_km.
-            if ikm["censored_frac"] >= 0.5:
-                iters_cell += f" ({ikm['censored_frac']*100:.0f}% censored)"
-            if ikm["median_reached"] and ikm["low_event_count"]:
-                iters_cell += f" (n_events={ikm['n_events']}, low)"
+        cost_cells = " | ".join(
+            [
+                _km_cell(c["output_tokens_to_green_km"]),
+                _km_cell(c["input_uncached_tokens_to_green_km"]),
+                _km_cell(c["input_cached_tokens_to_green_km"]),
+                _cost_cell(c),
+            ]
+        )
+        iters_cell = _km_cell(c["iterations_to_green_km"])
         mean_cell = (
             f"{tstats['mean']:.0f}±{tstats['stddev']:.0f}" if tstats else "n/a"
         )
         prof = c["profile"]
         lines.append(
             f"| {c['arm']} | {c['model']} | {c['harness']} | {c['effort']} | {c['n_valid']} | "
-            f"{c['n_excluded_invalid']} | {success_cell} | {tokens_cell} | "
+            f"{c['n_excluded_invalid']} | {success_cell} | {cost_cells} | "
             f"{iters_cell} | {mean_cell} | {c['n_tier1_not_verifiable']} | "
             f"{_rbw_cell(prof)} | {_escape_cell(prof)} | {_blast_cell(prof)} | "
             f"{', '.join(c['cli_versions'])}{' (mixed)' if c['cli_versions_mixed'] else ''} | "
@@ -1533,19 +1620,33 @@ def render_markdown(report: dict[str, Any]) -> str:
         _render_form_section(lines, form, report["by_scenario_form"][form])
 
     lines.append(
-        "Tokens-to-green is the Kaplan-Meier censored median/IQR over "
-        "`tokens_total` across EVERY valid trial in the cell (event = reward "
-        ">= 1.0). A failed trial is never dropped: it is right-censored at the "
-        "ADMINISTRATIVE budget bound (explicit MAX_TOKENS, else the max "
-        "observed tokens_total in that cell). Invalid rows, including trials "
-        "the verifier voided, are excluded and counted as `Excl. invalid` -- "
-        "the pre-registered convention (prereg §4: runs that never reach "
-        "green WITHIN THE BUDGET CAP are right-censored AT THAT CAP, not "
-        "wherever they happened to stop; see metrics/README.md and each "
-        "cell's own `tokens_to_green_km_own_stopping_point` for the "
-        "diagnostic own-stopping-point convention this replaces as the "
-        "headline). `NE` = not estimable (the KM curve never dropped to "
-        "that survival level within this cell's sample); a `(low)` "
+        "**Three measures, never summed.** Output tokens to green (the headline, "
+        "`tokens_output`), input tokens to green in two columns -- uncached "
+        "(`tokens_input - tokens_cached`) and cache-read (`tokens_cached`) -- and "
+        "cost to green in USD (`cost_usd`, Claude Code's own `total_cost_usd`). "
+        "Output, uncached input and cache-read input are priced very differently, "
+        "so they are reported side by side and never added into one figure. A row "
+        "without `tokens_cached` counts as 0 cached, so its whole input lands in "
+        "the uncached column. A cell holding any valid row without `cost_usd` "
+        "shows no cost (`n/a`, with the count of such rows); cost is never imputed. "
+        "The total-token median (`tokens_to_green_km`, input + output) stays in "
+        "benchmark.json for continuity and is not the headline."
+    )
+    lines.append("")
+    lines.append(
+        "Each measure is the Kaplan-Meier censored median/IQR across EVERY valid "
+        "trial in the cell (event = reward >= 1.0). A failed trial is never "
+        "dropped: it is right-censored at the ADMINISTRATIVE bound of that "
+        "measure -- the cell's max observed value of the measure, and for the "
+        "total-token median an explicit MAX_TOKENS when one is set (MAX_TOKENS "
+        "is a total-token budget, so it bounds no other measure). Invalid rows, "
+        "including trials the verifier voided, are excluded and counted as "
+        "`Excl. invalid` -- the pre-registered convention (prereg §4: runs that "
+        "never reach green WITHIN THE BUDGET CAP are right-censored AT THAT CAP, "
+        "not wherever they happened to stop; see metrics/README.md and each "
+        "cell's own `tokens_to_green_km_own_stopping_point` for the diagnostic "
+        "own-stopping-point convention). `NE` = not estimable (the KM curve never "
+        "dropped to that survival level within this cell's sample); a `(low)` "
         "annotation flags a reached median computed from fewer than "
         f"{MIN_EVENTS_FOR_CONFIDENT_MEDIAN} observed events."
     )
@@ -1596,7 +1697,7 @@ def main(argv: list[str] | None = None) -> int:
         "--max-tokens",
         type=int,
         default=None,
-        help="Budget cap recorded in the report's metadata AND used as the ADMINISTRATIVE censoring bound for every cell's headline tokens_to_green_km (2026-08-06 censoring-semantics fix: prereg §4's 'right-censored WITHIN THE BUDGET CAP' convention) -- every non-green valid trial in a cell is censored at this value, not its own stopping point. When omitted, each cell falls back to the max observed tokens_total within that cell (see summarize_cell's own docstring); does not change each row's own `censored` field.",
+        help="Total-token budget (tokens_input + tokens_output) recorded in the report's metadata AND used as the ADMINISTRATIVE censoring bound for every cell's total-token tokens_to_green_km (prereg §4's 'right-censored WITHIN THE BUDGET CAP') -- every non-green valid trial in a cell is censored at this value, not its own stopping point. When omitted, each cell falls back to the max observed tokens_total within that cell. It bounds no other measure: output, uncached-input, cache-read-input and USD cost to green are censored at their cell's max observed value. Does not change each row's own `censored` field.",
     )
     args = parser.parse_args(argv)
 

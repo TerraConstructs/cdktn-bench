@@ -81,6 +81,11 @@ def test_gate_emitted_rows_flow_end_to_end_through_tokens_to_green(tmp_path: Pat
     for key in (
         "n_valid",
         "n_tier1_not_verifiable",
+        "output_tokens_to_green_km",
+        "input_uncached_tokens_to_green_km",
+        "input_cached_tokens_to_green_km",
+        "cost_to_green_km_usd",
+        "n_missing_cost",
         "tokens_to_green_km",
         "tokens_to_green_km_own_stopping_point",
         "scenario_coverage",
@@ -99,6 +104,35 @@ def test_gate_emitted_rows_flow_end_to_end_through_tokens_to_green(tmp_path: Pat
 
     md = out_md_path.read_text()
     assert "HEADLINE" in md
+
+
+def test_the_labelled_cost_measures_reach_benchmark_json_and_markdown(tmp_path: Path) -> None:
+    """Output tokens (the headline), uncached input, cache-read input and USD
+    cost to green arrive from gate-emitted rows, each over its own field, and
+    the row total is input + output with the cache reads counted once."""
+    rows = dict(generate_rows())
+    for row in rows.values():
+        assert row["tokens_total"] == row["tokens_input"] + row["tokens_output"]
+    _write_rows_as_a_real_job_would(tmp_path)
+    assert main([str(tmp_path)]) == 0
+
+    report = json.loads((tmp_path / "benchmark.json").read_text())
+    assert report["headline_convention"]["headline"] == "output_tokens_to_green_km"
+    cells = {c["arm"]: c for c in report["cells"]}
+    genuine = rows["awscdk/genuine"]
+    cell = cells["awscdk"]
+    assert cell["output_tokens_to_green_km"]["median"] == genuine["tokens_output"]
+    assert cell["input_uncached_tokens_to_green_km"]["median"] == (
+        genuine["tokens_input"] - genuine["tokens_cached"]
+    )
+    assert cell["input_cached_tokens_to_green_km"]["median"] == genuine["tokens_cached"]
+    assert cell["cost_to_green_km_usd"]["median"] == genuine["cost_usd"]
+    assert cell["n_missing_cost"] == 0
+    assert cell["tokens_to_green_km"]["median"] == genuine["tokens_input"] + genuine["tokens_output"]
+
+    md = (tmp_path / "benchmark.md").read_text()
+    assert "**Output tokens to green** median" in md
+    assert "Cost to green (USD)" in md
 
 
 def test_a_mixed_form_directory_refuses_a_combined_headline_end_to_end(tmp_path: Path) -> None:

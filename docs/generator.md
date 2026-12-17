@@ -323,11 +323,20 @@ over a directory of published result rows:
   `cells`/`headline_cells`/`train_cells`/`split_composition`/`tier_attribution`
   are all `null`). A row with no `scenario_form` aborts the run with exit code 2
   and no output file — no backfill, no default.
-- **(a) censored tokens-to-green per cell** (scenario form x arm x model x harness):
-  Kaplan-Meier median + IQR over `tokens_total`, right-censored. A non-green
-  trial is "event not yet observed by this many tokens", never dropped.
-  Censoring is at the ADMINISTRATIVE budget bound; the own-stopping-point
-  variant is a diagnostic (`tokens_to_green_km_own_stopping_point`).
+- **(a) censored cost-to-green per cell** (scenario form x arm x model x harness),
+  as three separately labelled measures, never one blended number
+  (`DECISIONS.md` Amendment 65): `output_tokens_to_green_km` over
+  `tokens_output` (the headline), input tokens to green as two columns,
+  `input_uncached_tokens_to_green_km` over `tokens_input - tokens_cached` and
+  `input_cached_tokens_to_green_km` over `tokens_cached` (absent counts as 0),
+  and `cost_to_green_km_usd` over `cost_usd` (null for a cell where any valid
+  row lacks it, counted as `n_missing_cost`). Each is a Kaplan-Meier median +
+  IQR over every valid trial; a non-green trial is "event not yet observed by
+  this much", never dropped, censored at the cell's max observed value of the
+  measure. `tokens_to_green_km` over `tokens_total` stays for continuity,
+  censored at `--max-tokens` (a total-token budget) else its cell max; the
+  own-stopping-point variant is a diagnostic
+  (`tokens_to_green_km_own_stopping_point`).
 - **(b) success-rate-within-budget** per cell with Wilson 95% intervals.
 - **(c) iterations-to-green**: order statistics over `n_llm_calls` on
   successful trials. A trial with an absent/unreadable trajectory contributes

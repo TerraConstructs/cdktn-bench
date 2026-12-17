@@ -11,6 +11,7 @@
   "tokens_input": 12000,
   "tokens_output": 850,
   "tokens_total": 12850,
+  "tokens_cached": 9000,
   "reward": 1.0,
   "censored": false,
   "tier1_not_verifiable": false,

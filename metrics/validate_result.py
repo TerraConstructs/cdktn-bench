@@ -60,18 +60,24 @@ def validate_result(
         location = "$" + "".join(f"[{p!r}]" for p in err.path)
         errors.append(f"{location}: {err.message}")
 
-    # Semantic check beyond what JSON Schema alone can express: tokens_total
-    # should be consistent with tokens_input/tokens_output. Only runs when
-    # all three passed schema validation as the right types, so it never
-    # masks a schema error with a confusing arithmetic one.
+    # Token arithmetic JSON Schema cannot express. tokens_input already holds
+    # the cache reads, so a total above input + output counted them twice
+    # (DECISIONS.md Amendment 65); such a row is re-emitted, never repaired.
+    # Runs only on a schema-clean row, so it never masks a type error.
     if not errors and {"tokens_input", "tokens_output", "tokens_total"} <= row.keys():
         expected = row["tokens_input"] + row["tokens_output"]
-        if row["tokens_total"] < expected:
+        if row["tokens_total"] != expected:
             errors.append(
-                f"$['tokens_total']: {row['tokens_total']} is less than "
-                f"tokens_input + tokens_output ({expected}) — tokens_total "
-                f"must cover at least input+output (it may exceed that sum "
-                f"if it also folds in cached tokens)"
+                f"$['tokens_total']: {row['tokens_total']} != tokens_input + "
+                f"tokens_output ({expected}) — tokens_input already includes "
+                f"cache reads, so the total is exactly input + output; re-emit "
+                f"the row from its trial dir with gates/emit_result.py"
+            )
+    if not errors and "tokens_cached" in row and "tokens_input" in row:
+        if row["tokens_cached"] > row["tokens_input"]:
+            errors.append(
+                f"$['tokens_cached']: {row['tokens_cached']} exceeds tokens_input "
+                f"({row['tokens_input']}) — cache reads are a subset of the input"
             )
 
     if not errors:

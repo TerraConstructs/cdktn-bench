@@ -156,7 +156,7 @@
     "tokens_input": {
       "type": "integer",
       "minimum": 0,
-      "description": "Total prompt/input tokens for the trial (TrialResult.compute_token_cost_totals(), docs/aws-bench-guide.md \u00a76)."
+      "description": "Total input tokens for the trial, INCLUDING cache reads (tokens_cached) and cache writes: harbor's n_input_tokens = input_tokens + cache_read_input_tokens + cache_creation_input_tokens (harbor/agents/installed/claude_code.py _build_metrics; gates/emit_result.py::_tokens_from_claude_code_stream uses the same definition), summed over steps for a multi-step trial (TrialResult.compute_token_cost_totals(), docs/aws-bench-guide.md \u00a76). Uncached input is tokens_input - tokens_cached."
     },
     "tokens_output": {
       "type": "integer",
@@ -166,7 +166,7 @@
     "tokens_total": {
       "type": "integer",
       "minimum": 0,
-      "description": "tokens_input + tokens_output (+ any cached tokens counted by the harness). Carried as its own field rather than always recomputed so a result row is self-describing without re-deriving it."
+      "description": "Exactly tokens_input + tokens_output; metrics/validate_result.py rejects any other value. Cache reads are already inside tokens_input and are never added again: a row emitted before that rule counted tokens_cached twice here and must be re-emitted from its trial dir (DECISIONS.md Amendment 65). Carried for continuity and for the MAX_TOKENS budget check; the benchmark reports output tokens, uncached input, cache-read input and cost as separate measures because they are priced differently."
     },
     "reward": {
       "type": "number",
@@ -215,12 +215,12 @@
     "tokens_cached": {
       "type": "integer",
       "minimum": 0,
-      "description": "Cached-read tokens, if the harness reports them separately from tokens_input."
+      "description": "Cache-read input tokens: the subset of tokens_input served from the prompt cache (harbor n_cache_tokens = cache_read_input_tokens), never an addition to it. Must not exceed tokens_input (metrics/validate_result.py). Absent when the harness reported none; metrics/tokens_to_green.py then counts the row as 0 cached."
     },
     "cost_usd": {
       "type": "number",
       "minimum": 0,
-      "description": "Total cost in USD for the trial, if available (TrialResult.compute_token_cost_totals())."
+      "description": "Claude Code's own total_cost_usd from the session's terminal result event (harbor AgentContext.cost_usd, or gates/emit_result.py's stream-transcript fallback when harbor recorded none), summed over steps for a multi-step trial (TrialResult.compute_token_cost_totals()). Absent when no cost was reported; metrics/tokens_to_green.py never imputes it and reports a cell holding such a valid row with a null cost-to-green."
     },
     "n_llm_calls": {
       "type": "integer",
