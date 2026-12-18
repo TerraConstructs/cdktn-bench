@@ -757,3 +757,113 @@ class TestTunedFormsAreOutOfTheBattery:
         patterns = self.EXCLUDES.replace("-x ", "").split()
         assert all(any(fnmatch.fnmatch(n, p) for p in patterns) for n in tuned)
         assert not [n for n in names if "-tuned" not in n and any(fnmatch.fnmatch(n, p) for p in patterns)]
+
+
+PREBUILD_SCENARIOS = REPO_ROOT / "scripts" / "prebuild-scenarios.sh"
+
+
+def _fake_docker(bin_dir: Path, *, fail: bool) -> Path:
+    """A `docker` that records its argv and either succeeds or fails the way an
+    arm64 host without amd64 emulation does."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    log = bin_dir / "docker.log"
+    failure = 'echo "exec /bin/sh: exec format error" >&2; exit 1' if fail else "exit 0"
+    (bin_dir / "docker").write_text(
+        f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "{log}"\n{failure}\n'
+    )
+    (bin_dir / "docker").chmod(0o755)
+    return log
+
+
+def _scenario_dir(root: Path, dirname: str, name: str) -> Path:
+    d = root / dirname
+    (d / "scenario").mkdir(parents=True)
+    (d / "scenario.toml").write_text(f'schema_version = "1.0"\n\n[scenario]\nname = "{name}"\n')
+    (d / "scenario" / "Dockerfile").write_text("FROM --platform=linux/amd64 scratch\n")
+    return d
+
+
+class TestScenarioImagePreflight:
+    """aws-bench's post-trial reset builds `awsbench-<scenario>` on the run host
+    the first time it runs, after the first trial; a host that cannot build it
+    voids every mutating trial. run-bench.sh builds every scenario the run can
+    use before the first trial and refuses the run when one fails."""
+
+    def test_scenario_path_run_lists_its_children(self, tmp_path: Path) -> None:
+        proc = run_dry(["--scenario-path", "./scenarios"], env={}, tmp_path=tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        listed = proc.stdout.splitlines()[-1].removeprefix("SCENARIO_PREFLIGHT=").split()
+        assert sorted(listed) == sorted(
+            f"./scenarios/{p.name}" for p in (REPO_ROOT / "scenarios").iterdir()
+            if (p / "scenario" / "Dockerfile").is_file()
+        )
+
+    def test_registry_run_lists_the_datasets_scenarios(self, tmp_path: Path) -> None:
+        import json
+
+        proc = run_dry(
+            ["--registry-path", "./local-registry.json", "-d", "cdktn-bench-anchor@0.1.0"],
+            env={},
+            tmp_path=tmp_path,
+        )
+        assert proc.returncode == 0, proc.stderr
+        datasets = json.loads((REPO_ROOT / "local-registry.json").read_text())
+        expected = [
+            s["path"] for d in datasets if d["name"] == "cdktn-bench-anchor" for s in d["scenarios"]
+        ]
+        assert expected
+        assert proc.stdout.splitlines()[-1] == "SCENARIO_PREFLIGHT=" + " ".join(expected)
+
+    def test_opt_out_lists_nothing(self, tmp_path: Path) -> None:
+        for args, env in (
+            (["--no-scenario-preflight"], {}),
+            ([], {"CDKTN_SCENARIO_PREFLIGHT": "0"}),
+        ):
+            proc = run_dry(args, env=env, tmp_path=tmp_path)
+            assert proc.returncode == 0, proc.stderr
+            assert proc.stdout.splitlines()[-1] == "SCENARIO_PREFLIGHT="
+
+    def test_builds_with_the_resets_command_and_tag(self, tmp_path: Path) -> None:
+        log = _fake_docker(tmp_path / "bin", fail=False)
+        scen = _scenario_dir(tmp_path, "shard-dir", "Anchor-9")
+        proc = subprocess.run(
+            ["bash", str(PREBUILD_SCENARIOS), str(scen)],
+            env={**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert log.read_text().splitlines() == [
+            f"build --rm --force-rm --pull=false -t awsbench-anchor-9 {scen}/scenario"
+        ]
+
+    def test_a_failed_build_refuses_the_run_before_any_trial(self, tmp_path: Path) -> None:
+        log = _fake_docker(tmp_path / "bin", fail=True)
+        uv_log = tmp_path / "bin" / "uv.log"
+        (tmp_path / "bin" / "uv").write_text(f'#!/usr/bin/env bash\necho "$*" >> "{uv_log}"\n')
+        (tmp_path / "bin" / "uv").chmod(0o755)
+        scenarios = tmp_path / "scenarios"
+        _scenario_dir(scenarios, "anchor-1", "anchor-1")
+        _scenario_dir(scenarios, "anchor-2", "anchor-2")
+        jobs = tmp_path / "jobs"
+        proc = subprocess.run(
+            ["bash", str(RUN_BENCH), "--scenario-path", str(scenarios), "-o", str(jobs)],
+            cwd=REPO_ROOT,
+            env={
+                "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+                "HOME": str(tmp_path),
+                "CLAUDE_CODE_OAUTH_TOKEN": "unused",
+            },
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert proc.returncode == 1, proc.stdout + proc.stderr
+        # Every scenario is attempted, so the refusal names all of them.
+        assert len(log.read_text().splitlines()) == 2
+        assert "REFUSED: 2 scenario image(s) did not build" in proc.stderr
+        assert "exec format error" in proc.stderr
+        # Refused before the runner, the asset mirror or budget.json.
+        assert not uv_log.exists()
+        assert not jobs.exists()

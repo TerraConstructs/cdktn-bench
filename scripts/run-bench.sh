@@ -175,6 +175,9 @@ Options (env var alternatives in parentheses; all optional):
                               the claude-code agent (DECISIONS.md Amendment
                               57). (CDKTN_CLAUDE_CODE_VERSION)
       --no-prebuild          Skip the task-image prebuild below. (CDKTN_PREBUILD=0)
+      --no-scenario-preflight
+                             Skip the scenario-image build below.
+                              (CDKTN_SCENARIO_PREFLIGHT=0)
       --include-tuned        Let a run reach the tuned forms (`*-tuned`,
                               `*-tuned-stale` tasks). Without it a `-d`/`--path`
                               run excludes them (`-x`) and a `--path` naming
@@ -193,6 +196,13 @@ it (scripts/prebuild-tasks.sh). Harbor voids a trial whose compose build
 exceeds its build timeout (600 s by default), and a cold task build refetches
 every pinned binary. Populate the mirror first: `python3
 scripts/asset_mirror.py populate` (docs/asset-mirror.md).
+
+Scenario-image pre-flight: before anything else, the setup image of every
+scenario the run can use is built on this host with the command aws-bench's
+post-trial reset runs (scripts/prebuild-scenarios.sh), and a build failure
+refuses the run. The scenarios are the children of --scenario-path, else the
+-d dataset's scenarios in --registry-path, else every scenario under
+scenarios/.
 
 Token resolution: CLAUDE_CODE_OAUTH_TOKEN env (if already set) takes
 precedence over $AWS_BENCH_CLAUDE_TOKEN_FILE (default ~/.anthropic — an
@@ -221,6 +231,7 @@ N_TASKS=""
 YES=0
 DRY_RUN="${AWS_BENCH_DRY_RUN:-0}"
 PREBUILD="${CDKTN_PREBUILD:-1}"
+SCENARIO_PREFLIGHT="${CDKTN_SCENARIO_PREFLIGHT:-1}"
 INCLUDE_TUNED="${CDKTN_INCLUDE_TUNED:-0}"
 # Budget cap (prereg §4): MAX_ITERS defaults to 100 (the pre-registration's own
 # 8, raised by DECISIONS.md Amendment 22 — see the note below);
@@ -258,6 +269,7 @@ while [ $# -gt 0 ]; do
     --effort) EFFORT="$2"; shift 2 ;;
     --claude-code-version) CLAUDE_CODE_VERSION="$2"; shift 2 ;;
     --no-prebuild) PREBUILD=0; shift ;;
+    --no-scenario-preflight) SCENARIO_PREFLIGHT=0; shift ;;
     --include-tuned) INCLUDE_TUNED=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -494,6 +506,44 @@ print(g or "")
   fi
 fi
 
+# The scenario dirs the run can use, one per line, relative to the repo root
+# the runner is started from.
+discover_scenario_dirs() {
+  local d
+  if [ -n "$SCENARIO_PATH" ]; then
+    for d in "${SCENARIO_PATH%/}"/*/; do
+      [ -f "${d}scenario/Dockerfile" ] && printf '%s\n' "${d%/}"
+    done
+  elif [ -n "$REGISTRY_PATH" ] && [ -n "$DATASET" ]; then
+    python3 -c '
+import json, sys
+path, ref = sys.argv[1:]
+name, _, version = ref.partition("@")
+for ds in json.load(open(path)):
+    if ds.get("name") == name and version in ("", ds.get("version")):
+        for scenario in ds.get("scenarios", []):
+            print(scenario["path"])
+' "$REGISTRY_PATH" "$DATASET"
+  else
+    for d in scenarios/*/; do
+      [ -f "${d}scenario/Dockerfile" ] && printf '%s\n' "${d%/}"
+    done
+  fi
+  return 0
+}
+
+PREFLIGHT_SCENARIOS=()
+if [ "$SCENARIO_PREFLIGHT" = "1" ]; then
+  _listed="$(cd "$REPO_ROOT" && discover_scenario_dirs)" || {
+    echo "REFUSED: could not list the scenarios of this run from" \
+         "${REGISTRY_PATH:-$SCENARIO_PATH} for the scenario-image pre-flight" >&2
+    exit 1
+  }
+  while IFS= read -r _dir; do
+    [ -n "$_dir" ] && PREFLIGHT_SCENARIOS+=("$_dir")
+  done <<< "$_listed"
+fi
+
 if [ "$DRY_RUN" = "1" ]; then
   # Print argv only — never the resolved token, and CLAUDE_CODE_OAUTH_TOKEN
   # is an env var, not an argv entry, so it can't leak here by construction.
@@ -508,10 +558,24 @@ if [ "$DRY_RUN" = "1" ]; then
   printf 'MAX_TOKENS=%s\n' "$MAX_TOKENS"
   printf 'EFFORT=%s\n' "${EFFORT:-default}"
   printf 'CLAUDE_CODE_VERSION=%s\n' "$CLAUDE_CODE_VERSION"
+  printf 'SCENARIO_PREFLIGHT=%s\n' "${PREFLIGHT_SCENARIOS[*]+${PREFLIGHT_SCENARIOS[*]}}"
   exit 0
 fi
 
 cd "$REPO_ROOT"
+
+# --- scenario-image pre-flight ------------------------------------------------
+# aws-bench's post-trial reset builds the scenario image the first time it
+# runs, after the first trial. A host that cannot build it fails every reset
+# and voids every mutating trial; building here refuses the run instead.
+if [ "$SCENARIO_PREFLIGHT" = "1" ]; then
+  if [ "${#PREFLIGHT_SCENARIOS[@]}" -gt 0 ]; then
+    echo "==> pre-flight: building ${#PREFLIGHT_SCENARIOS[@]} scenario image(s) before the run"
+    ./scripts/prebuild-scenarios.sh "${PREFLIGHT_SCENARIOS[@]}" || exit 1
+  else
+    echo "warn: no local scenario found for the scenario-image pre-flight; skipped" >&2
+  fi
+fi
 
 # Record the resolved budget alongside the job's own results so
 # gates/emit_result.py / metrics/tokens_to_green.py have one canonical,
