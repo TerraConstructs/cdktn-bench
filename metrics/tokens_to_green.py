@@ -39,6 +39,11 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from metrics.activity_breakdown import (  # noqa: E402
+    build_activity_breakdown,
+    index_trials,
+    render_activity_breakdown,
+)
 from metrics.validate_result import _iter_rows, load_schema, validate_result  # noqa: E402
 
 # A trial counts as "reached green" at/above this reward. 1.0 is the only
@@ -1183,6 +1188,88 @@ def _stratified_block(
     }
 
 
+# The arm every other arm's cost is read against (Amendment 65, cost is read
+# against hcl-raw).
+COST_BASELINE_ARM = "hcl-raw"
+
+
+def _mean_cost(rows: list[dict[str, Any]]) -> float | None:
+    """Mean `cost_usd` over the valid rows, or None when any lacks it: a mean
+    over the rows that happen to carry a cost would impute the rest."""
+    if not rows or any(r.get("cost_usd") is None for r in rows):
+        return None
+    return statistics.fmean(float(r["cost_usd"]) for r in rows)
+
+
+def build_cost_ratio(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per scenario, an arm's mean cost per valid trial over hcl-raw's, within
+    one form and one (model, harness, effort) stratum; summarized per arm as
+    the median ratio and the count of scenarios where the arm is cheaper. A
+    scenario without a valid hcl-raw trial, or where either side has a valid
+    row without `cost_usd` (or hcl-raw's mean is 0), contributes no ratio and
+    is counted."""
+    groups: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = {}
+    for r in rows:
+        if r.get("validity_class") != "valid":
+            continue
+        key = (r["model"], r["harness"], row_effort(r), _scenario_identity(r), r["arm"])
+        groups.setdefault(key, []).append(r)
+
+    per_scenario: list[dict[str, Any]] = []
+    summary: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for (model, harness, effort, scenario, arm), arm_rows in sorted(groups.items()):
+        if arm == COST_BASELINE_ARM:
+            continue
+        stratum = (arm, model, harness, effort)
+        s = summary.setdefault(
+            stratum,
+            {"ratios": [], "n_no_baseline": 0, "n_missing_cost": 0},
+        )
+        base_rows = groups.get((model, harness, effort, scenario, COST_BASELINE_ARM))
+        mean = _mean_cost(arm_rows)
+        base = _mean_cost(base_rows) if base_rows else None
+        ratio = None
+        if not base_rows:
+            s["n_no_baseline"] += 1
+        elif mean is None or base is None or base == 0:
+            s["n_missing_cost"] += 1
+        else:
+            ratio = mean / base
+            s["ratios"].append(ratio)
+        per_scenario.append(
+            {
+                "scenario": scenario,
+                "arm": arm,
+                "model": model,
+                "harness": harness,
+                "effort": effort,
+                "n_valid": len(arm_rows),
+                "n_valid_baseline": len(base_rows or []),
+                "mean_cost_usd": mean,
+                "baseline_mean_cost_usd": base,
+                "ratio": ratio,
+            }
+        )
+    return {
+        "baseline_arm": COST_BASELINE_ARM,
+        "summary": [
+            {
+                "arm": arm,
+                "model": model,
+                "harness": harness,
+                "effort": effort,
+                "n_scenarios_compared": len(s["ratios"]),
+                "median_ratio": statistics.median(s["ratios"]) if s["ratios"] else None,
+                "n_cheaper": sum(1 for x in s["ratios"] if x < 1.0),
+                "n_scenarios_no_baseline": s["n_no_baseline"],
+                "n_scenarios_missing_cost": s["n_missing_cost"],
+            }
+            for (arm, model, harness, effort), s in sorted(summary.items())
+        ],
+        "per_scenario": per_scenario,
+    }
+
+
 def _forms_present(rows: list[dict[str, Any]]) -> list[str]:
     """The scenario forms in `rows`, in SCENARIO_FORMS order.
 
@@ -1208,7 +1295,10 @@ def build_report(
     *,
     max_iters: int | None = None,
     max_tokens: int | None = None,
+    trial_index: dict[str, Path] | None = None,
 ) -> dict[str, Any]:
+    """`trial_index` (trial_id -> trial dir) adds each form's activity
+    breakdown; without it the report carries no such key."""
     missing = [r for r in rows if not r.get("scenario_form")]
     if missing:
         labels = [
@@ -1241,9 +1331,17 @@ def build_report(
             "catch_attribution": build_catch_attribution(
                 [r for r in rows if r["scenario_form"] == form]
             ),
+            "cost_vs_hcl_raw": build_cost_ratio(
+                [r for r in rows if r["scenario_form"] == form]
+            ),
         }
         for form in forms
     }
+    if trial_index is not None:
+        for form in forms:
+            by_form[form]["activity_breakdown"] = build_activity_breakdown(
+                [r for r in rows if r["scenario_form"] == form], trial_index
+            )
 
     cli_version_warnings = [
         f"{c['scenario_form']} / {c['arm']} / {c['model']} / {c['harness']} / "
@@ -1535,6 +1633,38 @@ def _render_form_section(lines: list[str], form: str, block: dict[str, Any]) -> 
     lines.append("")
     _render_effort_frontier(lines, form, block["effort_frontier"])
     lines.append("")
+    _render_cost_ratio(lines, form, block["cost_vs_hcl_raw"])
+    lines.append("")
+    if "activity_breakdown" in block:
+        render_activity_breakdown(lines, form, block["activity_breakdown"])
+        lines.append("")
+
+
+def _render_cost_ratio(lines: list[str], form: str, ratio: dict[str, Any]) -> None:
+    base = ratio["baseline_arm"]
+    lines.append(f"### Cost against {base} ({form})")
+    lines.append("")
+    lines.append(
+        f"Per scenario, the arm's mean `cost_usd` per valid trial over {base}'s on the "
+        "same scenario; the median of those ratios, and the scenarios where the arm "
+        "is cheaper. Per-scenario ratios are in benchmark.json."
+    )
+    lines.append("")
+    if not ratio["summary"]:
+        lines.append(f"_(no valid rows on an arm other than {base})_")
+        return
+    lines.append(
+        f"| Arm | Model | Harness | Effort | Scenarios compared | Median ratio | "
+        f"Cheaper than {base} | No valid {base} trial | Missing cost |"
+    )
+    lines.append("|---|---|---|---|---|---|---|---|---|")
+    for s in ratio["summary"]:
+        lines.append(
+            f"| {s['arm']} | {s['model']} | {s['harness']} | {s['effort']} | "
+            f"{s['n_scenarios_compared']} | {_fmt(s['median_ratio'], 2)} | "
+            f"{s['n_cheaper']}/{s['n_scenarios_compared']} | "
+            f"{s['n_scenarios_no_baseline']} | {s['n_scenarios_missing_cost']} |"
+        )
 
 
 def _render_effort_frontier(lines: list[str], form: str, points: list[dict[str, Any]]) -> None:
@@ -1699,14 +1829,32 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Total-token budget (tokens_input + tokens_output) recorded in the report's metadata AND used as the ADMINISTRATIVE censoring bound for every cell's total-token tokens_to_green_km (prereg §4's 'right-censored WITHIN THE BUDGET CAP') -- every non-green valid trial in a cell is censored at this value, not its own stopping point. When omitted, each cell falls back to the max observed tokens_total within that cell. It bounds no other measure: output, uncached-input, cache-read-input and USD cost to green are censored at their cell's max observed value. Does not change each row's own `censored` field.",
     )
+    parser.add_argument(
+        "--jobs-dir",
+        type=Path,
+        action="append",
+        default=None,
+        help=(
+            "Repeatable. A job run dir, job dir or dir of jobs holding the trial dirs the "
+            "rows came from (joined on trial_id). Adds an activity breakdown per scenario "
+            "form (metrics/activity_breakdown.py); without it the section is omitted."
+        ),
+    )
     args = parser.parse_args(argv)
 
     out_dir = args.out_dir or args.results_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    trial_index = index_trials(args.jobs_dir) if args.jobs_dir else None
     rows, errors = load_rows(args.results_dir)
     try:
-        report = build_report(rows, errors, max_iters=args.max_iters, max_tokens=args.max_tokens)
+        report = build_report(
+            rows,
+            errors,
+            max_iters=args.max_iters,
+            max_tokens=args.max_tokens,
+            trial_index=trial_index,
+        )
     except ScenarioFormMissing as exc:
         # No benchmark.json/benchmark.md is written: a report whose top-level
         # headline is missing the unlabelled rows reads as a clean single-form

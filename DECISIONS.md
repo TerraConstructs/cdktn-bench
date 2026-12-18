@@ -10742,7 +10742,10 @@ statement is the per-scenario ratio of an arm's mean `cost_usd` per valid trial
 to `hcl-raw`'s on the same scenario, summarized within a scenario form as the
 median ratio and the count of scenarios where the arm is cheaper. A scenario
 with no valid `hcl-raw` trial contributes no ratio. `metrics/tokens_to_green.py`
-does not compute this yet.
+computes it per scenario form and per (model, harness, effort) stratum as
+`cost_vs_hcl_raw` in `benchmark.json` and a "Cost against hcl-raw" table in
+`benchmark.md`; a scenario where either arm has a valid trial without
+`cost_usd` contributes no ratio and is counted, never imputed.
 
 **Known residual: the SSM anchor parameter keeps its name.**
 `/cdktn-bench/<stack>/anchor` (`scenarios/anchor/scenario/cdk_app/stacks/anchor_stack.ts`)

@@ -33,6 +33,7 @@ from tokens_to_green import (
     build_effort_frontier,
     build_report,
     build_catch_attribution,
+    build_cost_ratio,
     build_tier_attribution,
     cell_key,
     find_row_files,
@@ -1483,3 +1484,91 @@ class TestCatchAttribution:
         ]
         assert attribution["no_checks_failed_trials"] == [{"scenario": "s", "arm": rows[0]["arm"], "count": 1}]
         assert attribution["unattributed_failed_trials"] == [{"scenario": "s", "arm": rows[0]["arm"], "count": 1}]
+
+
+class TestCostAgainstHclRaw:
+    """Amendment 65, cost is read against hcl-raw: per scenario, an arm's mean
+    cost per valid trial over hcl-raw's; median ratio and scenarios cheaper."""
+
+    @staticmethod
+    def rows():
+        return [
+            cost_row(1, 2, 0, 1.0, arm="hcl-raw", spec_id="s1"),
+            cost_row(1, 2, 0, 3.0, arm="hcl-raw", spec_id="s1"),
+            cost_row(1, 2, 0, 1.0, arm="awscdk", spec_id="s1"),
+            cost_row(1, 2, 0, 9.0, arm="awscdk", spec_id="s1", validity_class="invalid-infra"),
+            cost_row(1, 2, 0, 1.0, arm="hcl-raw", spec_id="s2"),
+            cost_row(1, 2, 0, 3.0, arm="awscdk", spec_id="s2"),
+            cost_row(1, 2, 0, 1.0, arm="hcl-raw", spec_id="s3"),
+            cost_row(1, 2, 0, None, arm="awscdk", spec_id="s3"),
+            cost_row(1, 2, 0, 1.0, arm="awscdk", spec_id="s4"),
+        ]
+
+    def test_ratio_summary(self):
+        ratio = build_cost_ratio(self.rows())
+        (s,) = ratio["summary"]
+        assert s["arm"] == "awscdk"
+        assert s["n_scenarios_compared"] == 2
+        assert s["median_ratio"] == pytest.approx((0.5 + 3.0) / 2)
+        assert s["n_cheaper"] == 1
+        assert s["n_scenarios_no_baseline"] == 1
+        assert s["n_scenarios_missing_cost"] == 1
+        by_scenario = {p["scenario"]: p for p in ratio["per_scenario"]}
+        assert by_scenario["s1"]["ratio"] == pytest.approx(0.5)
+        assert by_scenario["s1"]["n_valid"] == 1
+
+    def test_strata_never_mix(self):
+        rows = [
+            cost_row(1, 2, 0, 1.0, arm="hcl-raw", spec_id="s", effort="low"),
+            cost_row(1, 2, 0, 2.0, arm="awscdk", spec_id="s", effort="high"),
+        ]
+        (s,) = build_cost_ratio(rows)["summary"]
+        assert s["n_scenarios_compared"] == 0
+        assert s["n_scenarios_no_baseline"] == 1
+
+    def test_in_each_form_section(self):
+        rows = self.rows() + [
+            cost_row(1, 2, 0, 1.0, arm="hcl-raw", spec_id="b", scenario_form="brownfield"),
+            cost_row(1, 2, 0, 0.5, arm="awscdk", spec_id="b", scenario_form="brownfield"),
+        ]
+        report = build_report(rows, [])
+        brown = report["by_scenario_form"]["brownfield"]["cost_vs_hcl_raw"]["summary"]
+        assert brown[0]["median_ratio"] == pytest.approx(0.5)
+        green = report["by_scenario_form"]["greenfield"]["cost_vs_hcl_raw"]["summary"]
+        assert green[0]["n_scenarios_compared"] == 2
+        md = render_markdown(report)
+        assert "### Cost against hcl-raw (brownfield)" in md
+        assert "| awscdk | claude-sonnet-5 | empty | default | 1 | 0.50 | 1/1 | 0 | 0 |" in md
+
+
+class TestActivityBreakdownSection:
+    """The section exists only when trial dirs are supplied."""
+
+    def _job(self, root: Path) -> Path:
+        trial = root / "job" / "run" / "t1"
+        (trial / "agent").mkdir(parents=True)
+        (trial / "config.json").write_text("{}")
+        (trial / "agent" / "trajectory.json").write_text(json.dumps({
+            "agent": {"name": "claude-code"},
+            "steps": [{"step_id": 1, "source": "agent", "timestamp": "2026-01-01T00:00:00Z",
+                       "metrics": {"prompt_tokens": 10}}],
+        }))
+        return root / "job"
+
+    def test_absent_without_jobs_dir(self, tmp_path: Path):
+        (tmp_path / "rows.json").write_text(json.dumps(make_row(trial_id="t1")))
+        assert main([str(tmp_path)]) == 0
+        report = json.loads((tmp_path / "benchmark.json").read_text())
+        assert "activity_breakdown" not in report["by_scenario_form"]["greenfield"]
+        assert "Activity breakdown" not in (tmp_path / "benchmark.md").read_text()
+
+    def test_present_with_jobs_dir(self, tmp_path: Path):
+        rows_dir = tmp_path / "rows"
+        rows_dir.mkdir()
+        (rows_dir / "rows.json").write_text(json.dumps(make_row(trial_id="t1")))
+        job = self._job(tmp_path)
+        assert main([str(rows_dir), "--jobs-dir", str(job), "--jobs-dir", str(job)]) == 0
+        report = json.loads((rows_dir / "benchmark.json").read_text())
+        (cell,) = report["by_scenario_form"]["greenfield"]["activity_breakdown"]["cells"]
+        assert (cell["n_traced"], cell["mean_turns"]) == (1, 1)
+        assert "### Activity breakdown (greenfield" in (rows_dir / "benchmark.md").read_text()

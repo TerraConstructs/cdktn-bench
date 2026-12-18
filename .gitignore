@@ -58,8 +58,9 @@ cdk.out.rev*/
 # their deploy/reset logs); everything newer is local-only noise.
 scenario-jobs/
 
-# Agent worktrees and session scratch (never committed)
-.claude/
+# Agent worktrees and session scratch (never committed); project skills are.
+.claude/*
+!.claude/skills/
 
 # gates/preflight_emulator.py output: per-run logs and summary.json, never result rows
 .preflight-emu/

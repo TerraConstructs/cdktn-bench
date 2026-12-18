@@ -1,0 +1,82 @@
+# How metrics/activity_breakdown.py sorts an agent's tool calls into activity
+# categories. Rules are data so a reviewer can read and change them without
+# reading the parser; metrics/test_activity_breakdown.py pins one real command
+# per rule. Prose: metrics/README.md "Activity breakdown".
+#
+# A call reaches these rules as a harness-neutral record: a tool KIND (shell,
+# read, search, edit, other), the command or path it targeted, and the size of
+# its result. `harnesses` maps each harness's own tool names onto kinds; a tool
+# name a harness block does not list is kind `other`.
+
+categories:
+  - lib-read      # library, provider, module or registry text
+  - project-read  # the workspace, its synth/plan output, its docs
+  - edit          # file writes, including shell heredoc writes
+  - build/plan    # compile, synth, init, validate, plan, state inspection
+  - deploy        # apply, deploy, destroy
+  - aws-cli       # the aws CLI, and HTTP requests to deployed AWS endpoints
+  - other-shell
+  - other-tool
+
+harnesses:
+  # Keyed by the agent name a trajectory records (ATIF `agent.name`).
+  claude-code:
+    tools:
+      Bash: shell
+      Read: read
+      Grep: search
+      Glob: search
+      Edit: edit
+      MultiEdit: edit
+      Write: edit
+      NotebookEdit: edit
+    command_keys: [command]
+    path_keys: [file_path, notebook_path, path, pattern, glob]
+
+# Where library text lives, per arm. `all` applies to every arm; an arm's own
+# list is added to it. Matched as regexes against a shell command, a read path,
+# or a search call's arguments.
+library_locations:
+  all:
+    - 'node_modules/'
+    - '\.terraform/(modules|providers)/'
+    - '/opt/terraform-plugin-mirror'
+    - 'site-packages/'
+    # Type declarations, read after a `cd` into a package; the workspace's own
+    # compiled declarations are rarely read, so the overcount is small.
+    - '\.d\.ts\b'
+    # Introspecting an installed package from a one-liner.
+    - '\brequire\(\s*[''"][^.''"/][^''"]*[''"]\s*\)'
+  hcl-modules:
+    # The loopback module registry, its responder, the vendored module tree,
+    # and /tmp, where agents unpack registry tarballs to read variables.tf.
+    - 'tf-registry'
+    - '/opt/terraform-modules'
+    - '^/tmp/|[\s=]/tmp/'
+
+# Shell commands, first match wins. `library` is the arm's library_locations;
+# a rule with `pattern` matches the command against that regex instead.
+shell_rules:
+  - category: deploy
+    pattern: '\b(terraform|tofu)\b[^|;&\n]*\s(apply|destroy)\b|\b(cdk|cdktn|cdktf)\s+(deploy|destroy)\b'
+  - category: lib-read
+    pattern: '\bterraform\s+providers\s+schema\b'
+  - category: build/plan
+    pattern: '\b(terraform|tofu)\b[^|;&\n]*\s(init|plan|validate|show|state|providers|fmt|output|graph|console|get)\b|\b(cdk|cdktn|cdktf)\s+(synth|diff|ls|list|get)\b|\btsc\b|\bts-node\b|\bnpm\s+(run|ci|install)\b'
+  - category: edit
+    pattern: '\bcat\s*>>?\s*\S|\btee\s+\S|<<-?\s*[''"]?\w+[''"]?\s*>\s*\S'
+  - category: lib-read
+    library: true
+  - category: aws-cli
+    pattern: '(^|[\s;&|(])aws\s+[a-z0-9-]+|\.amazonaws\.com\b'
+  - category: project-read
+    pattern: '^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|head|tail|sed|grep|egrep|rg|ls|find|wc|less|jq|tree|file|stat|diff|python3?\s+-)\b'
+  - category: other-shell
+    pattern: '.'
+
+# Non-shell kinds. A read or search touching a library location is lib-read.
+kind_rules:
+  read: project-read
+  search: project-read
+  edit: edit
+  other: other-tool

@@ -26,12 +26,15 @@
 # Usage:
 #   make metrics RESULTS=jobs/claude-sonnet-5
 #   make metrics RESULTS=jobs/claude-sonnet-5 OUT_DIR=jobs/claude-sonnet-5/report MAX_ITERS=8 MAX_TOKENS=50000
+#   make metrics RESULTS=jobs/battery-1/rows-merged JOBS_DIRS="jobs/battery-1 jobs/battery-1b"
+# JOBS_DIRS adds the activity breakdown (one --jobs-dir per word).
 metrics:
-	@if [ -z "$(RESULTS)" ]; then echo "usage: make metrics RESULTS=<dir> [OUT_DIR=<dir>] [MAX_ITERS=N] [MAX_TOKENS=N]" >&2; exit 2; fi
+	@if [ -z "$(RESULTS)" ]; then echo "usage: make metrics RESULTS=<dir> [OUT_DIR=<dir>] [MAX_ITERS=N] [MAX_TOKENS=N] [JOBS_DIRS=\"<dir> ...\"]" >&2; exit 2; fi
 	uv run python metrics/tokens_to_green.py "$(RESULTS)" \
 		$(if $(OUT_DIR),--out-dir "$(OUT_DIR)",) \
 		$(if $(MAX_ITERS),--max-iters "$(MAX_ITERS)",) \
-		$(if $(MAX_TOKENS),--max-tokens "$(MAX_TOKENS)",)
+		$(if $(MAX_TOKENS),--max-tokens "$(MAX_TOKENS)",) \
+		$(foreach d,$(JOBS_DIRS),--jobs-dir "$(d)")
 
 # Wired into `make check` (CHECKS +=, same two-stanza pattern mk/rails.mk's
 # own comment explains for why a bare `+=` after root's `check: $(CHECKS)`

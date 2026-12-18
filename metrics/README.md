@@ -89,8 +89,12 @@ to force the aggregation through `--metric`, not an oversight.
 
 ```
 uv run python metrics/tokens_to_green.py <results-dir> \
-    [--out-dir DIR] [--max-iters N] [--max-tokens N]
+    [--out-dir DIR] [--max-iters N] [--max-tokens N] [--jobs-dir DIR ...]
 ```
+
+`--jobs-dir` (repeatable) names the job dirs the rows came from and adds an
+activity breakdown per scenario form ("Activity breakdown" below). Without it
+the section and its `benchmark.json` key are absent.
 
 Recursively finds every `*.json`/`*.ndjson`/`*.jsonl` file under
 `<results-dir>` (skipping its own prior `benchmark.json`/`metric.json`
@@ -505,8 +509,68 @@ header; summary:
   `to_result_row`) against the `gates/tests/fixtures/` trial dirs and
   validates the resulting rows.
 
+## Cost against hcl-raw
+
+`by_scenario_form.<form>.cost_vs_hcl_raw` (DECISIONS.md Amendment 65, cost is
+read against `hcl-raw`): per scenario (`spec_id`) and per (model, harness,
+effort) stratum, an arm's mean `cost_usd` per valid trial divided by
+`hcl-raw`'s on the same scenario. `summary` holds, per arm, the median of those
+ratios and `n_cheaper` (ratio below 1); `per_scenario` holds every ratio. A
+scenario with no valid `hcl-raw` trial is counted in `n_scenarios_no_baseline`;
+one where either side has a valid trial without `cost_usd` (or `hcl-raw`'s mean
+is 0) in `n_scenarios_missing_cost`. Neither contributes a ratio. Rendered as
+"Cost against hcl-raw" in each form's section.
+
+## Activity breakdown
+
+`metrics/activity_breakdown.py`, rendered per form when `--jobs-dir` is given,
+answers where a cell's turns went: mean turns, mean context per turn (prompt
+tokens, cache reads included), tool calls per category, the characters each
+category's results returned to the agent, seconds per category, and wall time.
+
+- **Population:** valid rows of one scenario form, joined to trial dirs by
+  `trial_id`. A row whose trial dir is not found counts in `n_no_trial_dir`; one
+  whose agent dir has no readable trace in `n_no_trace`. A multi-step trial sums
+  its `steps/<name>/agent/` dirs, and is untraced if any step is.
+- **Source:** Harbor's ATIF `agent/trajectory.json` (`AtifReader`), which
+  carries each tool call's name and arguments, its result text, per-LLM-call
+  `metrics.prompt_tokens` and step timestamps. It stamps no result time, so a
+  call's seconds run to the next step and include the next turn's model
+  latency. Where Harbor wrote no trajectory
+  (`docs/upstream/harbor-trajectory-step-id-gap.md`) the Claude Code stream
+  transcript is read instead (`ClaudeCodeStreamReader`); each cell's `sources`
+  says which reader served how many trials.
+- **Categories** are data, in `metrics/activity_rules.yaml`: each harness's
+  tool names map to a neutral kind (shell, read, search, edit, other); shell
+  commands go through ordered regex rules (deploy, provider-schema dumps,
+  build/plan, shell writes, library locations, AWS calls, workspace reads, the
+  rest); a read or search is `lib-read` when its target is a library location.
+  Library locations are per arm: `node_modules/`, `.terraform/modules|providers`,
+  the provider mirror and type declarations on every arm, plus the loopback
+  module registry (`tf-registry`), `/opt/terraform-modules` and `/tmp` (where
+  agents unpack registry tarballs) on `hcl-modules` only.
+  `metrics/test_activity_breakdown.py` pins one real command per rule.
+- **Another harness:** add its tool names under `harnesses.<agent name>`; if it
+  writes no ATIF trajectory, add a reader to `READERS`.
+
+## Merging re-runs
+
+```
+uv run python metrics/merge_rows.py jobs/<job>/rows jobs/<rerun>/rows ... --out-dir jobs/<job>/rows-merged
+```
+
+A re-run row replaces one void row of the same task (`spec_id`, `arm`,
+`harness`); a re-run row with no void left to replace is refused. When a
+re-run's starting workspace (`workspace_seed_sha256`, read from the task's
+`task.toml` at the row's `oracle_version` commit) differs from the merged rows'
+for that spec, every row of the spec, on every arm, is replaced by the re-run's
+and the replacement is printed. `--replace-spec` and `--same-seed` override the
+lookup. Input dirs are never written.
+
 ## Tests
 
+- `metrics/test_activity_breakdown.py`, `metrics/test_merge_rows.py` — the
+  categorization rules, both trace readers, step summing, and the merge rule.
 - `metrics/test_tokens_to_green.py` — KM median/IQR hand-computed against a
   worked 5-row example; a majority-censored cell asserted `median: None`;
   Wilson closed-form + symmetry spot-checks; tier-attribution table
