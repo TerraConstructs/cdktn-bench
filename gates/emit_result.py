@@ -1003,10 +1003,8 @@ def _step_token_breakdown(step_results: Any) -> list[dict[str, Any]]:
     """Per-step token/cost rows, in ``result.json`` order.
 
     The trial-level totals `_aggregate_step_tokens` produces are the SUM of
-    these; keeping the addends visible lets a cumulative tokens-to-green be
-    computed downstream without re-reading result.json (DECISIONS.md
-    Amendment 26 defines it as the cumulative sum of per-step agent output
-    tokens up to and including the step at which the final oracle first passes).
+    these, and that sum over every step is the multi-step measure (DECISIONS.md
+    Amendment 65); the addends stay visible for a per-step analysis.
     """
     rows: list[dict[str, Any]] = []
     if not isinstance(step_results, list):

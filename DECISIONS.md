@@ -4820,6 +4820,7 @@ OUTPUT TOKENS** — the agent's authoring effort, which is what the abstraction
 thesis is about (how much infra code must be written/rewritten to reach green).
 Billed `cost_usd` is reported alongside as the cost-of-ownership figure.
 `MAX_TOKENS` (the real censoring budget) censors on **output tokens**.
+(Superseded by Amendment 65: `MAX_TOKENS` is a total-token budget.)
 
 **Why not total/cache-read.** Cache-read (3.62M here, ~80x output) is dominated
 by system-prompt + growing-context replay each turn — it scales with *turn count*
@@ -5122,6 +5123,8 @@ per-step agent OUTPUT tokens** (Amendment 23's denominator, unchanged) **up to a
 including the step at which the trial's final oracle first passes.** Steps after
 that point, if any, do not count; a trial that never reaches that point is
 right-censored exactly as a single-step one is.
+(Superseded by Amendment 65: every step counts, including steps after the
+final oracle first passes.)
 
 Per-step output tokens are emitted alongside (`steps.per_step[].n_output_tokens`),
 so the addends stay visible and a per-step analysis needs no re-derivation. The
@@ -10718,6 +10721,28 @@ re-emitted from its trial dir with `gates/emit_result.py`, never patched in
 place.** The same double count fed `to_result_row`'s `MAX_TOKENS` auto-censoring,
 which therefore censored early; no battery run has set `MAX_TOKENS`, so no
 emitted `censored` flag is known to be affected, and re-emission recomputes it.
+
+**`MAX_TOKENS` is a total-token budget (owner ruling, 2026-12-18).** Amendment 23
+said `MAX_TOKENS` censors on output tokens. That sentence was written when output
+tokens became the headline and before any code read the budget; the reader that
+was later built (`to_result_row`, `--max-tokens`) compares it with
+`tokens_total`, and no run has set it. The code's meaning stands: `MAX_TOKENS`
+bounds `tokens_input + tokens_output`, and Amendment 23's sentence is superseded.
+The headline denominator stays output tokens.
+
+**A multi-step trial's measures sum every step (owner ruling, 2026-12-18).**
+Amendment 26 §4 defined multi-step tokens-to-green as the cumulative output
+tokens up to the step at which the final oracle first passes. The emitter sums
+every step of the trial, for tokens, iterations and cost alike, and that is the
+definition. Amendment 26 §4's "up to and including" clause is superseded; the
+per-step addends stay emitted.
+
+**Cost is read against `hcl-raw` (owner ruling, 2026-12-18).** The cross-arm cost
+statement is the per-scenario ratio of an arm's mean `cost_usd` per valid trial
+to `hcl-raw`'s on the same scenario, summarized within a scenario form as the
+median ratio and the count of scenarios where the arm is cheaper. A scenario
+with no valid `hcl-raw` trial contributes no ratio. `metrics/tokens_to_green.py`
+does not compute this yet.
 
 **Known residual: the SSM anchor parameter keeps its name.**
 `/cdktn-bench/<stack>/anchor` (`scenarios/anchor/scenario/cdk_app/stacks/anchor_stack.ts`)
