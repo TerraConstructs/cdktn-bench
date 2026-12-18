@@ -1345,6 +1345,7 @@ _AWS_STUB = """#!/usr/bin/env bash
 # network and no credentials.
 svc="$1"; shift
 op="$1"; shift
+echo "$svc $op $*" >> "$STUB_DIR/aws-calls.log"
 case "$svc $op" in
   "sts get-caller-identity")
     cat "$STUB_DIR/caller.txt"
@@ -1358,6 +1359,8 @@ case "$svc $op" in
     ;;
   "ec2 describe-security-groups") cat "$STUB_DIR/sg.json" ;;
   "ec2 describe-vpc-endpoints")   cat "$STUB_DIR/vpce.json" ;;
+  "lambda list-aliases")           cat "$STUB_DIR/aliases.json" ;;
+  "lambda list-versions-by-function") cat "$STUB_DIR/versions.json" ;;
   *) echo "aws stub: unstubbed call '$svc $op'" >&2; exit 99 ;;
 esac
 """
@@ -1380,7 +1383,7 @@ exit 0
 _SEED_STATE_JSON = '{"version": 4, "lineage": "1f3c0a5e-seed", "serial": 7}'
 
 
-def _seed_sandbox(tmp_path: Path, arm: str) -> dict:
+def _seed_sandbox(tmp_path: Path, arm: str, raw: dict | None = None) -> dict:
     """Copy the generator's pre_invoke.sh, without the neighbours block, into
     a sandbox with only its absolute container paths moved.
 
@@ -1403,7 +1406,8 @@ def _seed_sandbox(tmp_path: Path, arm: str) -> dict:
     for d in (pre, logs / "pre_invoke", project, bins, stub):
         d.mkdir(parents=True, exist_ok=True)
 
-    src = build_seed_pre_invoke_sh(Spec.model_validate(_raw()), arm)
+    sandboxed = Spec.model_validate(raw if raw is not None else _raw())
+    src = build_seed_pre_invoke_sh(sandboxed, arm)
     body = src.replace("/logs/pre_invoke", "@@LOGS_PRE@@")
     body = body.replace("/pre_invoke/", f"{pre}/")
     body = body.replace("/logs/", f"{logs}/")
@@ -1460,7 +1464,7 @@ def _seed_sandbox(tmp_path: Path, arm: str) -> dict:
     # path: the script under test reads exactly this file. awscdk's source is a
     # CloudFormation describe, not a state file, so it lands outside the project.
     source = gen.SEED_STATE_IDENTITY_SOURCE[arm].replace(
-        "__WORKSPACE_ID__", load_spec(SPEC_PATH).workspace_identity()
+        "__WORKSPACE_ID__", sandboxed.workspace_identity()
     )
     state_path = (
         project / Path(source).name
@@ -2318,3 +2322,146 @@ def test_the_agent_user_trip_wire_actually_fires() -> None:
         'user = "someone-else"\n'
     )
     assert_no_agent_user_for_seed_deploy(later_table, "spec-id", "hcl_raw")
+
+
+# ---------------------------------------------------------------------------
+# {{trial_suffix}}: a seeded name unique per trial (SCHEMA.md §2.7.1)
+# ---------------------------------------------------------------------------
+
+SUFFIX_SPEC_PATH = REPO_ROOT / "specs" / "lambda-alias-tracks-unpublished-latest.yaml"
+
+
+def _suffix_raw() -> dict:
+    raw = copy.deepcopy(yaml.safe_load(SUFFIX_SPEC_PATH.read_text()))
+    raw.pop("out_of_band", None)
+    raw["verifier"].pop("neighbours", None)
+    return raw
+
+
+def _suffix_sandbox(tmp_path: Path, arm: str, entry_text: str | None = None) -> dict:
+    raw = _suffix_raw()
+    spec = Spec.model_validate(raw)
+    box = _seed_sandbox(tmp_path, arm, raw)
+    entry = box["project"] / getattr(spec.instruction.per_arm, arm).output_contract.entry_file
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.write_text(entry_text if entry_text is not None else gen.seed_entry_body(spec, arm))
+    entry.chmod(0o644)
+    (box["stub"] / "aliases.json").write_text(
+        json.dumps({"Aliases": [{"Name": "quote-service-live", "FunctionVersion": "1"}]})
+    )
+    (box["stub"] / "versions.json").write_text(
+        json.dumps(
+            {
+                "Versions": [
+                    {"Version": "$LATEST", "Environment": {"Variables": {"QUOTE_CURRENCY": "EUR"}}},
+                    {"Version": "1", "Environment": {"Variables": {"QUOTE_CURRENCY": "EUR"}}},
+                ]
+            }
+        )
+    )
+    return {**box, "entry": entry, "spec": spec}
+
+
+def test_the_seed_deploys_and_proves_a_name_no_earlier_trial_used(tmp_path: Path) -> None:
+    """The trial's suffix replaces the stand-in in the entry file before the
+    deploy, every live assert asks for the suffixed name, and the receipt
+    records the suffix for the verifier's live check."""
+    _needs_bash_and_jq()
+    spec = Spec.model_validate(_suffix_raw())
+    standin = gen.trial_suffix_standin(spec)
+    suffixes = []
+    for arm in spec.arms.enabled_arms():
+        box = _suffix_sandbox(tmp_path / "first", arm)
+        assert standin in box["entry"].read_text()
+        rc, proof, out = _run_seed_pre_invoke(box)
+        assert rc == 0, f"{arm}: seed proof exited {rc}\n{out}"
+        assert proof == {"outcome": "seed_deployed"}, f"{arm}: {proof}\n{out}"
+        receipt = json.loads((box["logs"] / "seed-deploy-receipt.json").read_text())
+        assert set(receipt) == {"outcome", "state_identity", "seeded_by", "trial_suffix"}
+        suffix = receipt["trial_suffix"]
+        assert re.fullmatch(r"[0-9a-f]{8}", suffix) and suffix != standin, suffix
+        text = box["entry"].read_text()
+        assert standin not in text and f"quote-service-{suffix}" in text, f"{arm}: {text}"
+        # Rewritten in place: the agent must still own and be able to edit it.
+        assert box["entry"].stat().st_mode & 0o777 == 0o644
+        calls = [
+            c for c in (box["stub"] / "aws-calls.log").read_text().splitlines()
+            if c.startswith("lambda ")
+        ]
+        assert len(calls) == len(spec.workspace_seed.deploy.live_asserts)
+        assert all(f"--function-name quote-service-{suffix} " in c + " " for c in calls), calls
+        suffixes.append(suffix)
+    assert len(set(suffixes)) == len(suffixes), suffixes
+
+
+def test_a_workspace_without_the_standin_deploys_nothing(tmp_path: Path) -> None:
+    _needs_bash_and_jq()
+    spec = Spec.model_validate(_suffix_raw())
+    for arm in spec.arms.enabled_arms():
+        body = gen.seed_entry_body(spec, arm).replace(gen.trial_suffix_standin(spec), "0" * 8)
+        box = _suffix_sandbox(tmp_path, arm, entry_text=body)
+        rc, proof, out = _run_seed_pre_invoke(box)
+        assert rc == 3, f"{arm}: {out}"
+        assert proof and proof["outcome"] == "seed_unverifiable", proof
+        assert not (box["stub"] / "deploy-ran.log").exists(), f"{arm}: deployed anyway"
+        assert not (box["logs"] / "seed-deploy-receipt.json").exists()
+
+
+def test_seed_placeholders_expand_to_their_shell_variables() -> None:
+    assert gen._seed_shell_word("quote-service-{{trial_suffix}}") == 'quote-service-"$SEED_TRIAL_SUFFIX"'
+    assert gen._seed_shell_word("b-{{account_id}}-{{trial_suffix}}") == (
+        'b-"$SEED_ACCOUNT_ID"-"$SEED_TRIAL_SUFFIX"'
+    )
+    assert gen._seed_shell_word("{{trial_suffix}}") == '"$SEED_TRIAL_SUFFIX"'
+    assert gen._seed_shell_word("plain") == "plain"
+
+
+def test_specs_without_the_token_emit_no_suffix_step() -> None:
+    for spec in _seed_deploying_specs():
+        if spec.workspace_seed.uses_trial_suffix():
+            continue
+        for arm in spec.arms.enabled_arms():
+            script = build_seed_pre_invoke_sh(spec, arm)
+            assert "SEED_TRIAL_SUFFIX" not in script, f"{spec.id}/{arm}"
+
+
+def _bodies(raw: dict) -> dict:
+    return raw["workspace_seed"]["entry_file"]
+
+
+def test_the_token_in_only_some_bodies_is_refused() -> None:
+    raw = _suffix_raw()
+    _bodies(raw)["awscdk"] = _bodies(raw)["awscdk"].replace("-{{trial_suffix}}", "")
+    with pytest.raises(ValueError, match="not in every body"):
+        Spec.model_validate(raw)
+
+
+def test_the_token_without_a_deploy_is_refused() -> None:
+    raw = _suffix_raw()
+    raw["workspace_seed"].pop("deploy")
+    with pytest.raises(ValueError, match="must declare workspace_seed.deploy"):
+        Spec.model_validate(raw)
+
+
+def test_live_asserts_naming_a_suffix_no_body_deploys_are_refused() -> None:
+    raw = _suffix_raw()
+    for arm, body in _bodies(raw).items():
+        _bodies(raw)[arm] = body.replace("-{{trial_suffix}}", "")
+    with pytest.raises(ValueError, match="no seed body does"):
+        Spec.model_validate(raw)
+
+
+def test_the_token_in_the_service_name_is_refused() -> None:
+    raw = _suffix_raw()
+    raw["workspace_seed"]["deploy"]["live_asserts"][0]["aws"][0] = "lambda{{trial_suffix}}"
+    with pytest.raises(ValueError, match="service name"):
+        Spec.model_validate(raw)
+
+
+def test_a_body_already_holding_the_standin_is_refused() -> None:
+    raw = _suffix_raw()
+    spec = Spec.model_validate(raw)
+    standin = gen.trial_suffix_standin(spec)
+    _bodies(raw)["hcl_raw"] += f'\n# {standin}\n'
+    with pytest.raises(gen.SeedContractError, match="stand-in"):
+        gen.seed_entry_body(Spec.model_validate(raw), "hcl_raw")

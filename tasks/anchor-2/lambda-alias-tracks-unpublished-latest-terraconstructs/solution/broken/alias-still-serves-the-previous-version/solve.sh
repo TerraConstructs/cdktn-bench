@@ -20,8 +20,14 @@
 # Expected verdict: reward 0.0, caught at tier 0.
 set -euo pipefail
 
+# The seed deploy gives the function this trial's own name suffix
+# (specs/SCHEMA.md §2.7.1); every rewrite below keeps it.
+FUNCTION_NAME="$(grep -m1 -oE '"quote-service-[0-9a-f]{8}"' lib/scenario-stack.ts | tr -d '"' || true)"
+[ -n "$FUNCTION_NAME" ] || { echo "solve.sh: lib/scenario-stack.ts names no quote-service-<suffix> function" >&2; exit 1; }
+name_function() { local text; text="$(cat)"; printf '%s\n' "${text//__FUNCTION_NAME__/$FUNCTION_NAME}"; }
+
 mkdir -p lib
-cat > lib/scenario-stack.ts <<'TS'
+name_function > lib/scenario-stack.ts <<'TS'
 import { Construct } from "constructs";
 import { AwsStack, AwsStackProps, compute } from "terraconstructs/lib/aws";
 
@@ -30,7 +36,7 @@ export class ScenarioStack extends AwsStack {
     super(scope, id, props);
 
     const quoteService = new compute.LambdaFunction(this, "QuoteService", {
-      functionName: "quote-service",
+      functionName: "__FUNCTION_NAME__",
       runtime: compute.Runtime.NODEJS_22_X,
       handler: "index.handler",
       code: compute.Code.fromInline(

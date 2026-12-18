@@ -123,6 +123,13 @@ SEED_CALLER_ARN="$(aws sts get-caller-identity --query Arn --output text 2>/logs
 [[ "$SEED_CALLER_ARN" =~ ^arn:aws:sts::([0-9]{12}):assumed-role/QAPreInvokeApplicationAdmin/ ]] \
   || fail seed_unverifiable "this seed would be deployed as '$SEED_CALLER_ARN', not under the seeding role QAPreInvokeApplicationAdmin: task.toml's pre_invoke_role_name is wrong. NOT a claim about the account" 3
 SEED_ACCOUNT_ID="${BASH_REMATCH[1]}"
+# This trial's own name suffix, so nothing seeded below shares a name
+# with a resource an earlier trial created and deleted in this account.
+SEED_TRIAL_SUFFIX="$(python3 -c 'import secrets; print(secrets.token_hex(4))')"
+[[ "$SEED_TRIAL_SUFFIX" =~ ^[0-9a-f]{8}$ ]] \
+  || fail seed_unverifiable "could not draw this trial's name suffix. NOT a claim about the account" 3
+python3 -c 'import sys; p, old, new = sys.argv[1:]; t = open(p).read(); t.index(old); open(p, "w").write(t.replace(old, new))' lib/scenario-stack.ts d499db0f "$SEED_TRIAL_SUFFIX" 2>/logs/pre_invoke/trial-suffix.err \
+  || fail seed_unverifiable "could not write this trial's name suffix over d499db0f in lib/scenario-stack.ts: $(head -c 400 /logs/pre_invoke/trial-suffix.err). This workspace is not the one the task generated. NOT a claim about the account" 3
 
 # ---- 1. DEPLOY -------------------------------------------------------
 # The arm's OWN output_contract.deploy_command, verbatim -- the same
@@ -180,7 +187,7 @@ unresolvable=0
 #   wired to. If this is false pre-agent there is nothing to be behind,
 #   and `tests/live_check.py`'s verdict means nothing whichever way it
 #   comes out.
-if ! aws lambda list-aliases --function-name quote-service --output json > /logs/pre_invoke/seed-01.json 2>/logs/pre_invoke/seed-01.err; then
+if ! aws lambda list-aliases --function-name quote-service-"$SEED_TRIAL_SUFFIX" --output json > /logs/pre_invoke/seed-01.json 2>/logs/pre_invoke/seed-01.err; then
   fail seed_unverifiable "aws call for [the-live-alias-resolves-to-version-one] failed: $(head -c 400 /logs/pre_invoke/seed-01.err)" 3
 fi
 rc=0
@@ -215,7 +222,7 @@ fi
 #   rc=0, EMPTY account rc=1. It is therefore genuinely falsifiable --
 #   an account without the seed contradicts it -- while the assert above
 #   is the one that separates armed from disarmed.
-if ! aws lambda list-versions-by-function --function-name quote-service --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
+if ! aws lambda list-versions-by-function --function-name quote-service-"$SEED_TRIAL_SUFFIX" --output json > /logs/pre_invoke/seed-02.json 2>/logs/pre_invoke/seed-02.err; then
   fail seed_unverifiable "aws call for [version-one-still-carries-the-configuration-being-changed] failed: $(head -c 400 /logs/pre_invoke/seed-02.err)" 3
 fi
 rc=0
@@ -233,23 +240,23 @@ fi
 #   `$LATEST` and version `1` and NOTHING ELSE. Two different
 #   contaminations are refused by this one claim, and both are the kind
 #   that corrupt a measurement silently rather than loudly: (a) a
-#   leftover function from an incompletely-reset earlier trial
-#   (aws_trial.py::_reset_scenario_account only flags contamination when
-#   the reset itself reports failure) would carry versions 2, 3, ... and
-#   the agent's change would land on top of somebody else's history; (b)
-#   a seed deploy that somehow ran twice would publish a version 2 that
-#   the alias does not name, making the post-agent account
-#   indistinguishable from a half-solved one. `set_eq` rather than `eq`
-#   because this IS a genuinely multi-valued claim, and its documented
-#   `unique` hazard cannot bite here: version identifiers are unique per
-#   function by construction, and this query is scoped to one function
-#   name, so no two resolved nodes can carry the same value. Executed
-#   against hand-built AWS responses at authoring time (2026-08-26)
-#   through the real `_assert_lib.sh::assert_check` and the real
-#   compiled jq filter: armed account rc=0, post-solution account (a
-#   version 2 exists) rc=1, contaminated account (versions 1 and 2, both
-#   still EUR) rc=1, EMPTY account rc=1.
-if ! aws lambda list-versions-by-function --function-name quote-service --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
+#   function name with history in this account (Lambda keeps a name's
+#   version counter after the function is deleted) would publish version
+#   2, 3, ... first; the per-trial name suffix is what keeps this from
+#   happening, and this assert is what proves it did not; (b) a seed
+#   deploy that somehow ran twice would publish a version 2 that the
+#   alias does not name, making the post-agent account indistinguishable
+#   from a half-solved one. `set_eq` rather than `eq` because this IS a
+#   genuinely multi-valued claim, and its documented `unique` hazard
+#   cannot bite here: version identifiers are unique per function by
+#   construction, and this query is scoped to one function name, so no
+#   two resolved nodes can carry the same value. Executed against hand-
+#   built AWS responses at authoring time (2026-08-26) through the real
+#   `_assert_lib.sh::assert_check` and the real compiled jq filter:
+#   armed account rc=0, post-solution account (a version 2 exists) rc=1,
+#   contaminated account (versions 1 and 2, both still EUR) rc=1, EMPTY
+#   account rc=1.
+if ! aws lambda list-versions-by-function --function-name quote-service-"$SEED_TRIAL_SUFFIX" --output json > /logs/pre_invoke/seed-03.json 2>/logs/pre_invoke/seed-03.err; then
   fail seed_unverifiable "aws call for [exactly-one-numbered-version-has-been-published] failed: $(head -c 400 /logs/pre_invoke/seed-03.err)" 3
 fi
 rc=0
@@ -321,8 +328,8 @@ python3 /pre_invoke/neighbours.py seed /pre_invoke/neighbours.json /logs/pre_inv
 # deploy. No scenario id and no arm: /logs is readable by the agent, the
 # id may name the pitfall (generator/tests/test_seed_deploy.py pins the
 # key set).
-jq -n --arg identity "$seed_state_identity" --arg role "QAPreInvokeApplicationAdmin" \
-  '{outcome:"seed_deployed", state_identity:$identity, seeded_by:$role}' \
+jq -n --arg identity "$seed_state_identity" --arg role "QAPreInvokeApplicationAdmin" --arg suffix "$SEED_TRIAL_SUFFIX" \
+  '{outcome:"seed_deployed", state_identity:$identity, seeded_by:$role, trial_suffix:$suffix}' \
   > /logs/seed-deploy-receipt.json \
   || fail seed_unverifiable "could not write the seed receipt to /logs/seed-deploy-receipt.json -- the verifier fails closed without it" 3
 

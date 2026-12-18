@@ -1335,9 +1335,9 @@ rejects an empty token, an embedded newline or single quote, a first token
 starting with `-` (it must be the service name), and the harness-owned
 `--profile` / `--region` / `--endpoint-url` / `--output`.
 
-**`{{account_id}}` is the one substitution.** It may appear in an `aws` token
-(not the first), in `jsonpath`, and in any string inside `expected`; any other
-`{{...}}` is refused at load. When a spec uses it, `pre_invoke.sh` reads the
+**`{{account_id}}` and `{{trial_suffix}}` are the only substitutions.** Either
+may appear in an `aws` token (not the first), in `jsonpath`, and in any string
+inside `expected`; any other `{{...}}` is refused at load. When a spec uses it, `pre_invoke.sh` reads the
 account id once from `aws sts get-caller-identity` before the deploy, refuses
 anything that is not 12 digits (`seed_unverifiable`), and splices it into those
 words as `"$SEED_ACCOUNT_ID"`; a spec that never uses it emits no such step. It
@@ -1352,6 +1352,22 @@ source under terraconstructs), the hand-authored live check reads it from
 sts:GetCallerIdentity, and a `seed_assert` pins the stem (a 12-digit regex on
 the planned Terraform value, the exact `Fn::Join` on awscdk). Offline the
 account is the gate stub's, under the emulator pre-flight the emulator's.
+
+**`{{trial_suffix}}` makes a seeded name unique per trial.** An account id is
+unique per shard, not per trial, and some AWS state outlives a deleted
+resource of the same name: a Lambda function name keeps its version counter,
+so a seed recreated under a reused name publishes version 2, 3, ... and a seed
+that names version `1` fails. The token may also appear in the seed bodies
+(`entry_file` only, never `extra_files`), and then in every body. The generated
+workspace carries a stand-in (8 hex digits fixed per spec,
+`gen.py::trial_suffix_standin`), so the offline gates plan and synth a valid
+name. `pre_invoke.sh` draws 8 random hex digits before the deploy, writes them
+over the stand-in in the entry file in place (owner and mode kept), expands the
+token in live asserts as `"$SEED_TRIAL_SUFFIX"`, and records it as
+`trial_suffix` in the seed receipt, where the verifier's live check, in the
+same container, reads it. A hand-authored `solve.sh` reads the suffixed name
+from the entry file before rewriting it. A spec using the token must declare
+`deploy`; the validator refuses it otherwise.
 
 **`timeout_sec` is NOT scaled by `--timeout-multiplier`.** `_run_phase_script`
 passes `phase.timeout_sec` straight to `ScriptRunner`, unlike the agent and

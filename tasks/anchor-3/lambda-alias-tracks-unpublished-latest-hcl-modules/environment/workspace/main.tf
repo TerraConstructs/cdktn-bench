@@ -19,7 +19,7 @@ module "quote_service" {
   source  = "terraform-aws-modules/lambda/aws"
   version = "8.13.4"
 
-  function_name = "quote-service"
+  function_name = "quote-service-d499db0f"
   handler       = "index.handler"
   runtime       = "nodejs22.x"
 

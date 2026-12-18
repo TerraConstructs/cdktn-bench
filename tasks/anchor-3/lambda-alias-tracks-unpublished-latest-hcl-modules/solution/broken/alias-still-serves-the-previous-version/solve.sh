@@ -24,7 +24,13 @@
 # Expected verdict: reward 0.0, caught at tier 0.
 set -euo pipefail
 
-cat > main.tf <<'HCL'
+# The seed deploy gives the function this trial's own name suffix
+# (specs/SCHEMA.md §2.7.1); every rewrite below keeps it.
+FUNCTION_NAME="$(grep -m1 -oE '"quote-service-[0-9a-f]{8}"' main.tf | tr -d '"' || true)"
+[ -n "$FUNCTION_NAME" ] || { echo "solve.sh: main.tf names no quote-service-<suffix> function" >&2; exit 1; }
+name_function() { local text; text="$(cat)"; printf '%s\n' "${text//__FUNCTION_NAME__/$FUNCTION_NAME}"; }
+
+name_function > main.tf <<'HCL'
 module "quote_service_packages" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
@@ -46,7 +52,7 @@ module "quote_service" {
   source  = "terraform-aws-modules/lambda/aws"
   version = "8.13.4"
 
-  function_name = "quote-service"
+  function_name = "__FUNCTION_NAME__"
   handler       = "index.handler"
   runtime       = "nodejs22.x"
 

@@ -12,7 +12,10 @@ spec.verifier.live_check.hand_authored is true (SCHEMA.md §8.2 point 8).
 ARM-AGNOSTIC BY CONSTRUCTION. This file is byte-identical in all three arms'
 task directories. It asks Lambda what is actually deployed; it never reads the
 workspace, the toolchain, or any synth/plan artifact, and it never branches on
-which arm produced the account. It does not even hardcode the alias's NAME --
+which arm produced the account. The function's name is `quote-service-` plus
+the trial's suffix, which the seed deploy draws and records in the seed receipt
+(specs/SCHEMA.md §2.7.1); a receipt without one is `not_verifiable`
+(`seed-receipt`), never a guess. It does not even hardcode the alias's NAME --
 it reads the function's alias list and uses whatever single alias is there --
 because the alias's physical name is composed by the L2 on one arm and typed
 literally on the other two, and an oracle that had to know that would be an
@@ -92,6 +95,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from typing import Any
@@ -99,7 +103,8 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _live_lib import Checks, TransientExhausted, run_aws  # noqa: E402
 
-FUNCTION_NAME = "quote-service"
+FUNCTION_STEM = "quote-service-"
+SEED_RECEIPT = "/logs/seed-deploy-receipt.json"
 ENV_KEY = "QUOTE_CURRENCY"
 REQUIRED_VALUE = "USD"
 
@@ -123,6 +128,24 @@ class ResourceMissing(RuntimeError):
     answering: the thing the change request talks about is not there."""
 
 
+class SeedReceiptUnreadable(RuntimeError):
+    """The seed receipt does not name this trial's suffix, so the function the
+    seed deployed cannot be named. Never a verdict about the agent."""
+
+
+def function_name(receipt_path: str = SEED_RECEIPT) -> str:
+    try:
+        with open(receipt_path) as fh:
+            suffix = json.load(fh).get("trial_suffix")
+    except (OSError, ValueError, AttributeError) as exc:
+        raise SeedReceiptUnreadable(f"{receipt_path}: {exc}") from exc
+    if not isinstance(suffix, str) or not re.fullmatch(r"[0-9a-f]{8}", suffix):
+        raise SeedReceiptUnreadable(
+            f"{receipt_path} carries no 8-hex trial_suffix (got {suffix!r})"
+        )
+    return FUNCTION_STEM + suffix
+
+
 def _aws(*args: str) -> Any:
     rc, stdout, stderr_raw = run_aws(list(args))
     if rc != 0:
@@ -143,8 +166,8 @@ def _aws(*args: str) -> Any:
         raise AwsUnavailable(f"aws {' '.join(args)}: unparseable output") from exc
 
 
-def _currency_of(qualifier: str | None) -> str | None:
-    args = ["lambda", "get-function-configuration", "--function-name", FUNCTION_NAME]
+def _currency_of(fn: str, qualifier: str | None) -> str | None:
+    args = ["lambda", "get-function-configuration", "--function-name", fn]
     if qualifier is not None:
         args += ["--qualifier", qualifier]
     cfg = _aws(*args)
@@ -153,12 +176,12 @@ def _currency_of(qualifier: str | None) -> str | None:
     return None if value is None else str(value)
 
 
-def observe() -> dict:
+def observe(fn: str) -> dict:
     """One sample. Raises AwsUnavailable if the account could not be READ at all
     (never a verdict); a ResourceNotFoundException anywhere below IS a verdict
     and is folded into `failures`."""
     failures: list[str] = []
-    detail: dict[str, Any] = {"function_name": FUNCTION_NAME}
+    detail: dict[str, Any] = {"function_name": fn}
     checks = Checks()
 
     def fail(name: str, failure: str) -> None:
@@ -166,13 +189,13 @@ def observe() -> dict:
         failures.append(failure)
 
     try:
-        aliases = _aws("lambda", "list-aliases", "--function-name", FUNCTION_NAME).get(
+        aliases = _aws("lambda", "list-aliases", "--function-name", fn).get(
             "Aliases", []
         )
     except ResourceMissing as exc:
         fail(
             "function-exists",
-            f"the function {FUNCTION_NAME!r} does not exist in this account "
+            f"the function {fn!r} does not exist in this account "
             f"-- the workspace this change request was made against is gone "
             f"({exc})",
         )
@@ -207,7 +230,7 @@ def observe() -> dict:
         detail["alias_name"] = qualifier
         detail["alias_function_version"] = aliases[0].get("FunctionVersion")
         try:
-            served = _currency_of(qualifier)
+            served = _currency_of(fn, qualifier)
         except ResourceMissing as exc:
             served = None
             fail(
@@ -228,7 +251,7 @@ def observe() -> dict:
 
     # ---- assertion 3: separate "never deployed" from "alias did not follow" --
     try:
-        unqualified = _currency_of(None)
+        unqualified = _currency_of(fn, None)
     except ResourceMissing as exc:
         unqualified = None
         fail("function-configuration-readable", f"the function's own configuration is unreadable ({exc})")
@@ -248,10 +271,19 @@ def observe() -> dict:
 
 
 def poll() -> dict:
+    try:
+        fn = function_name()
+    except SeedReceiptUnreadable as exc:
+        return {
+            "outcome": "not_verifiable",
+            "not_verifiable_kind": "seed-receipt",
+            "reason": str(exc),
+            "failures": [],
+        }
     deadline = time.monotonic() + POLL_TIMEOUT_S
     while True:
         try:
-            last = observe()
+            last = observe(fn)
         except TransientExhausted as exc:
             return {
                 "outcome": "not_verifiable",

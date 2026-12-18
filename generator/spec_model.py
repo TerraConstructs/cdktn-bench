@@ -737,6 +737,20 @@ _VACUOUS_ON_AN_EMPTY_ACCOUNT = frozenset({"not_exists", "absent_or_eq", "not_reg
 # arms run in different shard accounts at once.
 ACCOUNT_ID_PLACEHOLDER = "{{account_id}}"
 
+# The per-trial suffix of a seeded physical name, 8 hex digits drawn by the
+# generated pre_invoke.sh before the deploy and written over the generator's
+# stand-in in the agent's entry file (SCHEMA.md §2.7.1). For a name whose AWS
+# history survives deletion, such as a Lambda function's version counter. Legal
+# in the seed bodies and wherever ACCOUNT_ID_PLACEHOLDER is.
+TRIAL_SUFFIX_PLACEHOLDER = "{{trial_suffix}}"
+SEED_PLACEHOLDERS = (ACCOUNT_ID_PLACEHOLDER, TRIAL_SUFFIX_PLACEHOLDER)
+
+
+def _without_seed_placeholders(text: str) -> str:
+    for placeholder in SEED_PLACEHOLDERS:
+        text = text.replace(placeholder, "")
+    return text
+
 # The agent role of a mutating spec, aws-bench's own (DECISIONS.md Amendment
 # 24). A spec that seeds the account must name it: the seeding role carries the
 # same AdministratorAccess.
@@ -784,7 +798,7 @@ class SeedLiveAssert(BaseModel):
     description: str
     # argv tokens appended to `aws`, as a LIST -- never a shell string; the
     # generator single-quotes each token, so no quoting or word-splitting
-    # question arises. ACCOUNT_ID_PLACEHOLDER is the one expansion. --profile,
+    # question arises. SEED_PLACEHOLDERS are the only expansions. --profile,
     # --region and --output are harness-owned and rejected below rather than
     # silently overridden.
     aws: Annotated[list[str], Field(min_length=1)]
@@ -864,18 +878,18 @@ class SeedLiveAssert(BaseModel):
                     "argument to need one (SCHEMA.md §2.7.1)"
                 )
         for text in (*self.aws, self.jsonpath, *_strings_in(self.expected)):
-            if "{{" in text.replace(ACCOUNT_ID_PLACEHOLDER, "") or "}}" in text.replace(
-                ACCOUNT_ID_PLACEHOLDER, ""
-            ):
+            bare = _without_seed_placeholders(text)
+            if "{{" in bare or "}}" in bare:
                 raise ValueError(
                     f"seed live assert {self.name!r}: {text!r} carries a `{{{{...}}}}` "
-                    f"that is not {ACCOUNT_ID_PLACEHOLDER!r}, the only substitution "
-                    "the generated pre_invoke.sh performs (SCHEMA.md §2.7.1)"
+                    f"that is none of {list(SEED_PLACEHOLDERS)!r}, the only "
+                    "substitutions the generated pre_invoke.sh performs (SCHEMA.md "
+                    "§2.7.1)"
                 )
-        if ACCOUNT_ID_PLACEHOLDER in self.aws[0]:
+        if any(p in self.aws[0] for p in SEED_PLACEHOLDERS):
             raise ValueError(
                 f"seed live assert {self.name!r}: the first `aws` argv token is the "
-                f"service name and may not carry {ACCOUNT_ID_PLACEHOLDER!r}"
+                f"service name and may not carry any of {list(SEED_PLACEHOLDERS)!r}"
             )
         if self.aws[0].startswith("-"):
             raise ValueError(
@@ -1002,6 +1016,58 @@ class WorkspaceSeed(BaseModel):
 
     def extras_for(self, arm: Arm) -> list[SeedExtraFile]:
         return getattr(self.extra_files, arm)
+
+    def bodies(self) -> dict[str, str]:
+        return {
+            arm: body
+            for arm in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules")
+            if (body := getattr(self.entry_file, arm)) is not None
+        }
+
+    def uses_trial_suffix(self) -> bool:
+        return any(TRIAL_SUFFIX_PLACEHOLDER in b for b in self.bodies().values())
+
+    @model_validator(mode="after")
+    def _trial_suffix_wellformed(self) -> "WorkspaceSeed":
+        """Only pre_invoke.sh substitutes TRIAL_SUFFIX_PLACEHOLDER, and only in
+        the entry file, so it needs a deploy and stays out of extra files. Every
+        body carries it or none does: the live asserts that name the suffixed
+        resource are arm-agnostic."""
+        bodies = self.bodies()
+        carrying = sorted(a for a, b in bodies.items() if TRIAL_SUFFIX_PLACEHOLDER in b)
+        in_asserts = self.deploy is not None and any(
+            TRIAL_SUFFIX_PLACEHOLDER in text
+            for a in self.deploy.live_asserts
+            for text in (*a.aws, a.jsonpath, *_strings_in(a.expected))
+        )
+        if (carrying or in_asserts) and self.deploy is None:
+            raise ValueError(
+                f"workspace_seed: {TRIAL_SUFFIX_PLACEHOLDER!r} is drawn and "
+                "substituted by the seed deploy's pre_invoke.sh, so a seed using "
+                "it must declare workspace_seed.deploy (SCHEMA.md §2.7.1)"
+            )
+        if carrying and len(carrying) != len(bodies):
+            raise ValueError(
+                f"workspace_seed.entry_file: {TRIAL_SUFFIX_PLACEHOLDER!r} appears "
+                f"in {carrying} but not in every body {sorted(bodies)}; the live "
+                "asserts are arm-agnostic, so every arm must deploy the suffixed "
+                "name (SCHEMA.md §2.7.1)"
+            )
+        if in_asserts and not carrying:
+            raise ValueError(
+                f"workspace_seed.deploy.live_asserts use {TRIAL_SUFFIX_PLACEHOLDER!r} "
+                "but no seed body does, so they would read a name nothing "
+                "deployed (SCHEMA.md §2.7.1)"
+            )
+        for arm in bodies:
+            for extra in self.extras_for(arm):  # type: ignore[arg-type]
+                if TRIAL_SUFFIX_PLACEHOLDER in extra.content:
+                    raise ValueError(
+                        f"workspace_seed.extra_files.{arm} {extra.path!r}: "
+                        f"{TRIAL_SUFFIX_PLACEHOLDER!r} is substituted in the entry "
+                        "file only (SCHEMA.md §2.7.1)"
+                    )
+        return self
 
     @model_validator(mode="after")
     def _premise_and_bodies_nonempty(self) -> "WorkspaceSeed":

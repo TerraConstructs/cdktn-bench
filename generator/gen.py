@@ -62,7 +62,14 @@ from verify_py import (  # noqa: E402
     build_verify_py,
 )
 import equipping as equipping_material  # noqa: E402
-from spec_model import ACCOUNT_ID_PLACEHOLDER, Arm, Spec, Step, load_spec  # noqa: E402
+from spec_model import (  # noqa: E402
+    ACCOUNT_ID_PLACEHOLDER,
+    TRIAL_SUFFIX_PLACEHOLDER,
+    Arm,
+    Spec,
+    Step,
+    load_spec,
+)
 from oracles.emit import emit_oracles  # noqa: E402
 from gates.equipping import _discover_equipping_files, harbor_equipping_offenders  # noqa: E402
 from split import spec_group  # noqa: E402
@@ -407,6 +414,14 @@ class SeedContractError(RuntimeError):
     """A `workspace_seed.entry_file` body that cannot be that arm's entry file."""
 
 
+def trial_suffix_standin(spec: Spec) -> str:
+    """What TRIAL_SUFFIX_PLACEHOLDER renders to in the generated workspace: 8
+    hex digits, fixed per spec, so the offline gates plan and synth a valid
+    name. The seed deploy writes the trial's own suffix over it (SCHEMA.md
+    §2.7.1)."""
+    return hashlib.sha256(f"trial-suffix:{spec.id}".encode()).hexdigest()[:8]
+
+
 def seed_entry_body(spec: Spec, arm: Arm) -> str | None:
     """This arm's brownfield seed body, ready to be written VERBATIM as
     `output_contract.entry_file` -- or None for a greenfield spec.
@@ -431,6 +446,17 @@ def seed_entry_body(spec: Spec, arm: Arm) -> str | None:
             f"workspace_seed.entry_file has no body for enabled arm {arm!r}"
         )
     body = body.rstrip("\n") + "\n"
+    if TRIAL_SUFFIX_PLACEHOLDER in body:
+        standin = trial_suffix_standin(spec)
+        # pre_invoke.sh replaces every occurrence of the stand-in, so the
+        # author's own bytes must hold none of it.
+        if standin in body:
+            raise SeedContractError(
+                f"workspace_seed.entry_file.{arm}: the body already contains "
+                f"{standin!r}, the stand-in {TRIAL_SUFFIX_PLACEHOLDER!r} renders "
+                "to, so the seed deploy would rewrite bytes that are not the token"
+            )
+        body = body.replace(TRIAL_SUFFIX_PLACEHOLDER, standin)
     if arm in ("awscdk", "terraconstructs"):
         if "export class ScenarioStack" not in body:
             raise SeedContractError(
@@ -3864,6 +3890,18 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         )
     live_proof = "\n\n".join(assert_blocks)
 
+    # The receipt carries the suffix because the verifier's live check runs in
+    # this container and must read the resource this trial seeded, by name.
+    if seed.uses_trial_suffix():
+        trial_suffix_block = build_trial_suffix_block(
+            per_arm.output_contract.entry_file, trial_suffix_standin(spec)
+        )
+        receipt_args = ' --arg suffix "$SEED_TRIAL_SUFFIX"'
+        receipt_fields = ", trial_suffix:$suffix"
+    else:
+        trial_suffix_block = ""
+        receipt_args = receipt_fields = ""
+
     # The two multi-line proof blocks are spliced in AFTER the dedent, and are
     # therefore written at LITERAL column 0 in SEED_STATE_PROOF and in
     # assert_blocks above. Leaving them inside the f-string would make
@@ -3987,6 +4025,7 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         __NEIGHBOURS_GUARD__
         cd /app/project || fail seed_unverifiable "no /app/project in this container" 3
         __SEED_ACCOUNT_ID__
+        __TRIAL_SUFFIX__
 
         # ---- 1. DEPLOY -------------------------------------------------------
         # The arm's OWN output_contract.deploy_command, verbatim -- the same
@@ -4073,8 +4112,8 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
         # deploy. No scenario id and no arm: /logs is readable by the agent, the
         # id may name the pitfall (generator/tests/test_seed_deploy.py pins the
         # key set).
-        jq -n --arg identity "$seed_state_identity" --arg role "{SEEDING_ROLE_NAME}" \\
-          '{{outcome:"seed_deployed", state_identity:$identity, seeded_by:$role}}' \\
+        jq -n --arg identity "$seed_state_identity" --arg role "{SEEDING_ROLE_NAME}"{receipt_args} \\
+          '{{outcome:"seed_deployed", state_identity:$identity, seeded_by:$role{receipt_fields}}}' \\
           > {SEED_DEPLOY_RECEIPT_PATH} \\
           || fail seed_unverifiable "could not write the seed receipt to {SEED_DEPLOY_RECEIPT_PATH} -- the verifier fails closed without it" 3
 
@@ -4092,19 +4131,56 @@ def build_seed_pre_invoke_sh(spec: Spec, arm: Arm) -> str:
     return (
         template.replace("__STATE_PROOF__", state_proof)
         .replace("__SEED_ACCOUNT_ID__\n", SEED_IDENTITY_BLOCK)
+        .replace("__TRIAL_SUFFIX__\n", trial_suffix_block)
         .replace("__LIVE_PROOF__", live_proof)
         .replace("__NEIGHBOURS_GUARD__\n", NEIGHBOURS_SEED_GUARD if neighbours else "\n")
         .replace("__NEIGHBOURS_SEED__", NEIGHBOURS_SEED_BLOCK if neighbours else "")
     )
 
 
+_SEED_PLACEHOLDER_VARS = {
+    ACCOUNT_ID_PLACEHOLDER: "SEED_ACCOUNT_ID",
+    TRIAL_SUFFIX_PLACEHOLDER: "SEED_TRIAL_SUFFIX",
+}
+
+
 def _seed_shell_word(text: str) -> str:
-    """`text` as one shell word, each ACCOUNT_ID_PLACEHOLDER expanded from
-    $SEED_ACCOUNT_ID. Safe unquoted: SEED_IDENTITY_BLOCK admits 12 digits only."""
-    parts = text.split(ACCOUNT_ID_PLACEHOLDER)
+    """`text` as one shell word, each seed placeholder expanded from its shell
+    variable. Safe unquoted: SEED_IDENTITY_BLOCK admits 12 digits only and the
+    trial-suffix block 8 hex digits only."""
+    pattern = "(" + "|".join(re.escape(p) for p in _SEED_PLACEHOLDER_VARS) + ")"
+    parts = re.split(pattern, text)
     if len(parts) == 1:
         return shlex.quote(text)
-    return '"$SEED_ACCOUNT_ID"'.join(shlex.quote(p) if p else "" for p in parts)
+    return "".join(
+        f'"${_SEED_PLACEHOLDER_VARS[p]}"' if p in _SEED_PLACEHOLDER_VARS else shlex.quote(p)
+        for p in parts
+        if p
+    )
+
+
+def build_trial_suffix_block(entry_file: str, standin: str) -> str:
+    """Draw the trial's suffix and write it over the stand-in in the entry file,
+    before the deploy (SCHEMA.md §2.7.1). The file is rewritten in place, so it
+    keeps the owner and mode the agent needs to edit it. A file without the
+    stand-in is not the generated workspace, and nothing is deployed."""
+    rewrite = (
+        "import sys; p, old, new = sys.argv[1:]; t = open(p).read(); "
+        't.index(old); open(p, "w").write(t.replace(old, new))'
+    )
+    return (
+        "# This trial's own name suffix, so nothing seeded below shares a name\n"
+        "# with a resource an earlier trial created and deleted in this account.\n"
+        "SEED_TRIAL_SUFFIX=\"$(python3 -c 'import secrets; print(secrets.token_hex(4))')\"\n"
+        '[[ "$SEED_TRIAL_SUFFIX" =~ ^[0-9a-f]{8}$ ]] \\\n'
+        '  || fail seed_unverifiable "could not draw this trial\'s name suffix. '
+        'NOT a claim about the account" 3\n'
+        f"python3 -c {shlex.quote(rewrite)} {shlex.quote(entry_file)} "
+        f'{shlex.quote(standin)} "$SEED_TRIAL_SUFFIX" 2>/logs/pre_invoke/trial-suffix.err \\\n'
+        f'  || fail seed_unverifiable "could not write this trial\'s name suffix over '
+        f"{standin} in {entry_file}: $(head -c 400 /logs/pre_invoke/trial-suffix.err). "
+        'This workspace is not the one the task generated. NOT a claim about the account" 3\n'
+    )
 
 
 # Before the deploy, so an unreadable or wrong identity spends nothing. The seed

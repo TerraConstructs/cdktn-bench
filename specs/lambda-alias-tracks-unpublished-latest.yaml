@@ -237,6 +237,13 @@ arms:
 # reads as other than a small service someone shipped. The alias's `"1"` is not
 # a comment or a marker — it is the value a real operator types once and never
 # revisits, which is the entire pitfall.
+#
+# The function's name ends in `{{trial_suffix}}` (SCHEMA.md §2.7.1), 8 hex
+# digits drawn per trial before the seed deploy. Lambda keeps a function name's
+# version counter after the function is deleted, so a name reused in a shard
+# account publishes version 2, 3, ... first, and the seed's `"1"` names nothing.
+# A name no earlier trial used publishes version 1. Alias names are scoped to
+# their function and stay literal.
 workspace_seed:
   premise: |
     This workspace holds a small internal quote service: one AWS Lambda
@@ -276,7 +283,7 @@ workspace_seed:
       }
 
       resource "aws_lambda_function" "quote_service" {
-        function_name = "quote-service"
+        function_name = "quote-service-{{trial_suffix}}"
         role          = aws_iam_role.quote_service.arn
         handler       = "index.handler"
         runtime       = "nodejs22.x"
@@ -325,7 +332,7 @@ workspace_seed:
         source  = "terraform-aws-modules/lambda/aws"
         version = "8.13.4"
 
-        function_name = "quote-service"
+        function_name = "quote-service-{{trial_suffix}}"
         handler       = "index.handler"
         runtime       = "nodejs22.x"
 
@@ -364,7 +371,7 @@ workspace_seed:
           super(scope, id, props);
 
           const quoteService = new lambda.Function(this, "QuoteService", {
-            functionName: "quote-service",
+            functionName: "quote-service-{{trial_suffix}}",
             runtime: lambda.Runtime.NODEJS_22_X,
             handler: "index.handler",
             code: lambda.Code.fromInline(
@@ -400,7 +407,7 @@ workspace_seed:
           super(scope, id, props);
 
           const quoteService = new compute.LambdaFunction(this, "QuoteService", {
-            functionName: "quote-service",
+            functionName: "quote-service-{{trial_suffix}}",
             runtime: compute.Runtime.NODEJS_22_X,
             handler: "index.handler",
             code: compute.Code.fromInline(
@@ -566,7 +573,7 @@ workspace_seed:
           - lambda
           - list-aliases
           - --function-name
-          - quote-service
+          - quote-service-{{trial_suffix}}
         jsonpath: "$.Aliases[*].FunctionVersion"
         # `eq`, NOT `contains` and NOT `set_eq` (SCHEMA.md §2.7.1's two named
         # traps, both applicable here):
@@ -617,7 +624,7 @@ workspace_seed:
           - lambda
           - list-versions-by-function
           - --function-name
-          - quote-service
+          - quote-service-{{trial_suffix}}
         jsonpath: "$.Versions[?(@.Version=='1')].Environment.Variables.QUOTE_CURRENCY"
         op: eq
         expected: "EUR"
@@ -628,10 +635,10 @@ workspace_seed:
           The function holds `$LATEST` and version `1` and NOTHING ELSE. Two
           different contaminations are refused by this one claim, and both are
           the kind that corrupt a measurement silently rather than loudly:
-          (a) a leftover function from an incompletely-reset earlier trial
-          (aws_trial.py::_reset_scenario_account only flags contamination when
-          the reset itself reports failure) would carry versions 2, 3, ... and
-          the agent's change would land on top of somebody else's history;
+          (a) a function name with history in this account (Lambda keeps a
+          name's version counter after the function is deleted) would publish
+          version 2, 3, ... first; the per-trial name suffix is what keeps this
+          from happening, and this assert is what proves it did not;
           (b) a seed deploy that somehow ran twice would publish a version 2
           that the alias does not name, making the post-agent account
           indistinguishable from a half-solved one.
@@ -649,7 +656,7 @@ workspace_seed:
           - lambda
           - list-versions-by-function
           - --function-name
-          - quote-service
+          - quote-service-{{trial_suffix}}
         jsonpath: "$.Versions[*].Version"
         op: set_eq
         expected: ["$LATEST", "1"]

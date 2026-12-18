@@ -29,7 +29,7 @@ resource "aws_s3_object" "quote_service" {
 }
 
 resource "aws_lambda_function" "quote_service" {
-  function_name = "quote-service"
+  function_name = "quote-service-d499db0f"
   role          = aws_iam_role.quote_service.arn
   handler       = "index.handler"
   runtime       = "nodejs22.x"
