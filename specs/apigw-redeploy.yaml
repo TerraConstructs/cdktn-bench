@@ -104,6 +104,12 @@ arms:
       already builds the execution role, and a second module making the same
       role would be composition theatre rather than composition.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   # Appended to every step's own body (SCHEMA.md §2.6): sessions are fresh per
   # step, so anything true for the whole life of the service goes here. It must

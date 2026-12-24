@@ -990,7 +990,10 @@ on some arm; `workspace_id` is `media-thumbnails`; the catches are
 `media-feed-dropped-on-first-deploy`, `stale-copy-of-media-feeds` and
 `second-prefix-not-wired`, and §5.5's `owned-bucket-created`,
 `managed-true-override` and `permission-missing` are not fixtures, since none
-is a naive first solution and the live check would catch each anyway.
+is a naive first solution and the live check would catch each anyway. The
+terraconstructs rows of §0.3, §5.3, §5.5 and §7 describe 0.2.x: from 0.4.0
+`addEventNotification` on an imported bucket emits the same merging custom
+resource awscdk does, so neither media-feed catch applies to that arm.
 
 | field | value |
 |---|---|

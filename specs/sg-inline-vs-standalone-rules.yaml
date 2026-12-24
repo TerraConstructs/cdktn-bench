@@ -350,6 +350,12 @@ workspace_seed:
         expected: "10.20.0.0/16"
         pins_catch: standalone-rule-beside-inline
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   # Standing constraints appended to every step's body (SCHEMA.md §2.6). Names
   # no port, range or change.

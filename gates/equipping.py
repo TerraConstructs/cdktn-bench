@@ -56,6 +56,10 @@ HASH_SCHEME_VERSION = 2
 _MCP_CONFIG_NAMES = {"mcp.json", ".mcp.json"}
 _PLUGIN_CONFIG_NAMES = {"plugins.json", "plugin.json", "marketplace.json"}
 _SKILL_DIR_NAME = "skills"
+# The `pointer` level's one file, which the task's Dockerfile lands as the
+# project's CLAUDE.md. No Harbor declaration names it, so this path is the only
+# channel the hash and the label can read it from.
+WORKSPACE_INSTRUCTIONS_REL_PATH = Path("environment/equipping/workspace-instructions.md")
 
 # Harbor merges a task's `environment/docker-compose.yaml` extra services after
 # its own base file and runs one compose project per trial, so this file is the
@@ -81,6 +85,8 @@ def _discover_equipping_files(task_dir: Path) -> list[Path]:
             continue
         rel = path.relative_to(task_dir)
         if _SKILL_DIR_NAME in rel.parts[:-1]:
+            found.append(rel)
+        elif rel == WORKSPACE_INSTRUCTIONS_REL_PATH:
             found.append(rel)
         elif path.name in _MCP_CONFIG_NAMES or path.name in _PLUGIN_CONFIG_NAMES:
             found.append(rel)
@@ -233,10 +239,15 @@ def harbor_equipping_offenders(task_dir: str | Path) -> list[str]:
 # `metrics/tokens_to_green.py` already keys every cell on it -- so the M2
 # factorial's third level is a third `harness` value, not a parallel field. One
 # map, read by the emitter and by the generator's own tests:
-LEVEL_TO_HARNESS = {"bare": "empty", "tuned": "tuned", "tuned-stale": "tuned-stale"}
+LEVEL_TO_HARNESS = {
+    "bare": "empty",
+    "tuned": "tuned",
+    "tuned-stale": "tuned-stale",
+    "pointer": "pointer",
+}
 # Matched longest-first, so a level name ending in another level's name is read
 # as itself. `bare` is absent by construction: it is the no-suffix case.
-_LEVEL_SUFFIXES = ("-tuned-stale", "-tuned")
+_LEVEL_SUFFIXES = ("-tuned-stale", "-tuned", "-pointer")
 
 
 class EquippingLabelMismatch(ValueError):
@@ -272,6 +283,16 @@ def equipping_level(task_dir: str | Path) -> str:
             level = suffix.lstrip("-")
             break
     declared = harbor_equipping_offenders(task_dir)
+    has_instructions = (task_dir / WORKSPACE_INSTRUCTIONS_REL_PATH).is_file()
+    if has_instructions != (level == "pointer") or (level == "pointer" and declared):
+        raise EquippingLabelMismatch(
+            f"{task_dir} names level {level!r}, ships "
+            f"{'a' if has_instructions else 'no'} {WORKSPACE_INSTRUCTIONS_REL_PATH} and "
+            f"declares {declared or 'nothing'} in task.toml [environment]. That file and "
+            f"nothing else is what the `pointer` level means."
+        )
+    if level == "pointer":
+        return level
     if level == "bare" and declared:
         raise EquippingLabelMismatch(
             f"{task_dir} has no equipping-level suffix, so it would be published "

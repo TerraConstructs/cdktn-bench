@@ -39,12 +39,13 @@ arms:
     reason: >
       arms/terraconstructs/README.md §3/§4 ("Confirmed gap, source-verified")
       and DECISIONS.md's own "Per-arm scenario-set scoping deviation" entry:
-      terraconstructs 0.2.13's Step Functions construct
+      terraconstructs 0.4.1's Step Functions construct
       (src/aws/compute/{state-machine.ts,state-machine-fragment.ts,
       stepfunctions-api.ts,states/*.ts,task-*.ts}) has ZERO JSONata/
       `QueryLanguage` support -- grepped for `jsonata`/`QueryLanguage` across
-      every one of those files, zero matches, confirmed via GitHub code
-      search there is no open PR adding it either. This scenario's entire
+      every one of those files, zero matches (the package's one mention, in
+      tasks/batch/submit-job, is a comment saying compute has no JSONata
+      support), and there is no open PR adding it either. This scenario's entire
       premise (author a JSONata-mode state machine) has no substrate to
       exist in on this arm; excluding it is what Amendment 2's "limited-
       coverage third arm... running only scenarios its L2 coverage supports"

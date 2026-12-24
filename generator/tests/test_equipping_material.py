@@ -95,7 +95,7 @@ def _bench_files() -> list[Path]:
 def _skill_dirs_in_levels() -> list[Path]:
     out = []
     for lvl in sorted(LEVELS.glob("*.yaml")):
-        for skill in yaml.safe_load(lvl.read_text())["skills"]:
+        for skill in yaml.safe_load(lvl.read_text()).get("skills") or []:
             out.append(EQUIPPING / skill["source"])
     return out
 
@@ -151,10 +151,17 @@ def test_every_vendored_package_records_its_licence_and_pin() -> None:
 def test_level_resolves(level_file: Path) -> None:
     data = yaml.safe_load(level_file.read_text())
     pinned = {s["name"] for s in MANIFEST["servers"]}
-    for skill in data["skills"]:
+    for skill in data.get("skills") or []:
         assert (EQUIPPING / skill["source"]).is_dir(), skill
         assert (EQUIPPING / skill["source"] / "SKILL.md").is_file(), skill
-    for server in data["mcp_servers"]:
+    instructions = data.get("workspace_instructions")
+    if instructions:
+        text = (EQUIPPING / instructions["source"]).read_text()
+        assert instructions["requires"] in text, (
+            f"{level_file.name} checks that the image ships {instructions['requires']}, "
+            f"which its instruction text does not name"
+        )
+    for server in data.get("mcp_servers") or []:
         if server["transport"] == "streamable-http":
             assert server["url"].startswith("http://"), server
             continue

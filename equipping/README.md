@@ -17,7 +17,7 @@ levels/<arm-dirname>.<level>.yaml which skills and MCP servers one (arm, level) 
 `scripts/vendor_equipping.pins.json` holds the pins **and the reasoning**; it
 ships in no image. `MANIFEST.json` holds names, versions and digests only.
 
-## The three levels
+## The levels
 
 `bare` is what the corpus emits today — unchanged bytes, unchanged task dir
 names, unchanged `equipping_hash`. `tuned` is prereg §2.2's row. `tuned-stale`
@@ -25,6 +25,17 @@ is ROADMAP M2's H2, the staleness cost: the **same** material at a pin whose
 version-specific facts no longer hold, identical to `tuned` in the skill
 directory name, the frontmatter `name` and the MCP server list, so nothing in
 the container reveals which level a trial drew.
+
+`pointer` (DECISIONS.md Amendment 68) is one project instruction file and nothing
+else: no skill, no MCP server. A level file declares it with
+`workspace_instructions` (`source`, and `requires`, the package file the text
+names). It lands as `environment/equipping/workspace-instructions.md` and one
+Dockerfile `COPY` to `/app/project/CLAUDE.md`, which Claude Code loads from its
+working directory; the next line fails the image build when `requires` is missing.
+Harbor declares nothing for it, so `gates/equipping.py` hashes the file itself and
+reads the label off its presence. It is the one level a holdout spec may opt into,
+because the text is one corpus-wide file; `gen.py::enforce_no_holdout_equipping`
+refuses any other bytes.
 
 ## How a level reaches the trial, and the hash
 
@@ -85,7 +96,7 @@ narrowly than its letter — **a finisher decision**, and the alternative is
 
 ## `terraconstructs`
 
-No level file: prereg §2.2 names tuned material for three arms and none for the
-CDKTN arm (added later, Amendment 2/46). A cell invented here would be
+`pointer` only. Prereg §2.2 names tuned material for three arms and none for the
+CDKTN arm (added later, Amendment 2/46). A `tuned` cell invented here would be
 unregistered equipping, so the grid is left ragged and `make gen` says so out
 loud for every (arm, level) it does not emit.

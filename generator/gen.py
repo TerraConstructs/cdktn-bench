@@ -71,7 +71,11 @@ from spec_model import (  # noqa: E402
     load_spec,
 )
 from oracles.emit import emit_oracles  # noqa: E402
-from gates.equipping import _discover_equipping_files, harbor_equipping_offenders  # noqa: E402
+from gates.equipping import (  # noqa: E402
+    WORKSPACE_INSTRUCTIONS_REL_PATH,
+    _discover_equipping_files,
+    harbor_equipping_offenders,
+)
 from split import spec_group  # noqa: E402
 from shards import shard_for  # noqa: E402
 
@@ -1030,7 +1034,22 @@ def patch_dockerfile_workspace_copies(
     return "\n".join(lines) + "\n"
 
 
-def patch_dockerfile_equipping_copy(text: str) -> str:
+def workspace_instructions_block(requires: str) -> list[str]:
+    """The Dockerfile lines that land a level's project instruction file."""
+    project = equipping_material.CONTAINER_PROJECT_DIR
+    return [
+        "# --- Project instruction file (generator-appended) ------------------------",
+        "# Loaded by Claude Code from its working directory. The check fails the build",
+        "# when the installed package does not ship the file the instructions name.",
+        "# Generated — regenerate with `make gen` / `make gen-all`, never hand-edit.",
+        f"COPY {equipping_material.TASK_EQUIPPING_SUBDIR}/"
+        f"{equipping_material.WORKSPACE_INSTRUCTIONS_NAME} "
+        f"{equipping_material.CONTAINER_WORKSPACE_INSTRUCTIONS}",
+        f"RUN test -s {project}/{requires}",
+    ]
+
+
+def patch_dockerfile_equipping_copy(text: str, workspace_instructions: dict | None = None) -> str:
     """Append the one COPY that lands a tuned task's `environment/equipping/` in
     the image, before the trailing CMD. Same patch-the-copied-arm-file mechanism
     as patch_dockerfile_workspace_copies, and only ever called for a task at a
@@ -1050,6 +1069,8 @@ def patch_dockerfile_equipping_copy(text: str) -> str:
         "# Generated — regenerate with `make gen` / `make gen-all`, never hand-edit.",
         f"COPY equipping/ {equipping_material.CONTAINER_EQUIPPING_ROOT}/",
     ]
+    if workspace_instructions:
+        block = workspace_instructions_block(workspace_instructions["requires"])
     rendered = "\n".join(block)
     lines = text.splitlines()
     cmd_idx = next(
@@ -4948,10 +4969,14 @@ def generate_arm(spec: Spec, arm: Arm, level: str = equipping_material.BARE) -> 
     write_environment(spec, arm, arm_dir / "environment")
     # ... then this level's equipping material on top, into an `equipping/`
     # subdirectory created only at a tuned level, with the COPY that lands it.
-    equipping_material.materialize(ARM_DIRNAME[arm], level, arm_dir / "environment")
+    declared = equipping_material.materialize(ARM_DIRNAME[arm], level, arm_dir / "environment")
     if level != equipping_material.BARE:
         dockerfile = arm_dir / "environment" / "Dockerfile"
-        dockerfile.write_text(patch_dockerfile_equipping_copy(dockerfile.read_text()))
+        dockerfile.write_text(
+            patch_dockerfile_equipping_copy(
+                dockerfile.read_text(), declared["workspace_instructions"]
+            )
+        )
 
     # task.toml -- reuse existing UUID if this path was generated before
     task_toml_path = arm_dir / "task.toml"
@@ -5264,14 +5289,30 @@ def refuse_holdout_equipping_optin(spec: Spec) -> None:
     the generated tree -- to find. Same rule, same rationale, earlier and on the
     declaration rather than on the bytes.
     """
-    if spec.equipping.levels and spec_group_or_none(spec.id) == "holdout":
+    refused = [
+        lvl for lvl in spec.equipping.levels if lvl not in equipping_material.HOLDOUT_SAFE_LEVELS
+    ]
+    if refused and spec_group_or_none(spec.id) == "holdout":
         raise HoldoutEquippingViolation(
             f"spec {spec.id!r} is assigned to the HOLDOUT split (specs/split.yaml) "
-            f"but declares equipping.levels = {spec.equipping.levels}. Per prereg "
+            f"but declares equipping.levels = {refused}. Per prereg "
             f"§7.1 / DECISIONS.md Amendment 10, tuned equipping is developed on the "
             f"TRAIN split only -- a holdout scenario SELECTS among equippings "
             f"already built on train."
         )
+
+
+def _is_committed_pointer(arm_dir: Path) -> bool:
+    """Whether `arm_dir` is a HOLDOUT_SAFE_LEVELS task whose instruction file is
+    byte-identical to the one committed under `equipping/` for its arm."""
+    material = (arm_dir / WORKSPACE_INSTRUCTIONS_REL_PATH).read_bytes()
+    return any(
+        arm_dir.name.endswith(f"-{arm_dirname}-{level}")
+        and level in equipping_material.available_levels(arm_dirname)
+        and material == equipping_material.workspace_instructions_text(arm_dirname, level)
+        for level in equipping_material.HOLDOUT_SAFE_LEVELS
+        for arm_dirname in ARM_DIRNAME.values()
+    )
 
 
 def enforce_no_holdout_equipping(spec: Spec, generated: dict[Arm, Path]) -> None:
@@ -5304,7 +5345,8 @@ def enforce_no_holdout_equipping(spec: Spec, generated: dict[Arm, Path]) -> None
     Hard-fails (raises HoldoutEquippingViolation, uncaught -- gen.py's own
     `main()` lets it propagate so `make gen` exits non-zero) when spec.id
     is "holdout" AND any generated arm's task directory contains equipping
-    material.
+    material. One file is let through: a HOLDOUT_SAFE_LEVELS task's project
+    instruction file, and only while its bytes are the committed corpus-wide ones.
     """
     try:
         group = spec_group(spec.id)
@@ -5323,6 +5365,8 @@ def enforce_no_holdout_equipping(spec: Spec, generated: dict[Arm, Path]) -> None
         offending.extend(f"{arm}: {name}" for name in harbor_equipping_offenders(arm_dir))
         for rel in sorted(_discover_equipping_files(arm_dir), key=lambda p: p.as_posix()):
             full = arm_dir / rel
+            if rel == WORKSPACE_INSTRUCTIONS_REL_PATH and _is_committed_pointer(arm_dir):
+                continue
             try:
                 shown = full.relative_to(REPO_ROOT)
             except ValueError:
@@ -5441,9 +5485,10 @@ def generate(spec_path: Path) -> dict[Arm, Path]:
     refuse_holdout_equipping_optin(spec)
     # A level a spec opts into is emitted only for the arms whose tuned material
     # is DEFINED (`equipping/levels/<arm>.<level>.yaml`). prereg §2.2 names
-    # material for three arms and none for terraconstructs, so the (arm, level)
-    # grid is legitimately ragged; inventing a cell to square it would be
-    # unregistered equipping. Every omission is printed, so a ragged grid is a
+    # tuned material for three arms and none for terraconstructs, and only
+    # terraconstructs has a `pointer`, so the (arm, level) grid is legitimately
+    # ragged; inventing a cell to square it would be unregistered equipping.
+    # Every omission is printed, so a ragged grid is a
     # stated fact rather than a silent one.
     def levels_for(arm: Arm) -> list[str]:
         defined = equipping_material.available_levels(ARM_DIRNAME[arm])
@@ -5476,6 +5521,11 @@ def generate(spec_path: Path) -> dict[Arm, Path]:
             # reads exactly what it read before. A tuned task is keyed
             # `<arm>@<level>`, which no Arm literal can collide with.
             key = arm if level == equipping_material.BARE else f"{arm}@{level}"
+            if level != equipping_material.BARE:
+                # A level's first generation needs the bare task's hand-authored
+                # live_check.py in place: generate_arm refuses to stub one.
+                task_dir(spec, arm, level).mkdir(parents=True, exist_ok=True)
+                mirror_bare_task_material(task_dir(spec, arm), task_dir(spec, arm, level))
             generated[cast(Arm, key)] = generate_arm(spec, arm, level)
         # `bare` is levels_for()'s first element, so its dir exists by now.
         for level in levels_for(arm)[1:]:

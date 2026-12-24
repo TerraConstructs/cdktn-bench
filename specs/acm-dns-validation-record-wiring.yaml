@@ -239,6 +239,12 @@ arms:
       published inputs, and each catch's own comment below records which and
       the verdict the fixture earns.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     We are moving the storefront to a new domain. Create the public hosted

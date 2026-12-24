@@ -179,7 +179,7 @@ Options (env var alternatives in parentheses; all optional):
                              Skip the scenario-image build below.
                               (CDKTN_SCENARIO_PREFLIGHT=0)
       --include-tuned        Let a run reach the tuned forms (`*-tuned`,
-                              `*-tuned-stale` tasks). Without it a `-d`/`--path`
+                              `*-tuned-stale`, `*-pointer` tasks). Without it a `-d`/`--path`
                               run excludes them (`-x`) and a `--path` naming
                               one is refused: they are not in this battery
                               (DECISIONS.md Amendment 65). (CDKTN_INCLUDE_TUNED=1)
@@ -362,10 +362,10 @@ ARGS=(run -a "$AGENT" -m "$MODEL" -o "$JOBS_DIR")
 # The battery is the empty-equipping cells: the tuned forms stay generated and
 # gated but are never enumerated into a run unless --include-tuned asks for them.
 # Patterns mirror generator/gen.py::task_basename's level suffixes.
-TUNED_TASK_PATTERNS=("*-tuned" "*-tuned-stale")
+TUNED_TASK_PATTERNS=("*-tuned" "*-tuned-stale" "*-pointer")
 if [ "$INCLUDE_TUNED" != "1" ]; then
   case "$(basename "${TASK_PATH%/}")" in
-    *-tuned|*-tuned-stale)
+    *-tuned|*-tuned-stale|*-pointer)
       echo "REFUSED: --path $TASK_PATH is a tuned form, which this battery excludes" >&2
       echo "(DECISIONS.md Amendment 65). Pass --include-tuned to run it on purpose." >&2
       exit 2
@@ -458,7 +458,7 @@ if [ "${#CLI_EQUIP_FLAGS[@]}" -gt 0 ]; then
     # An EQUIPPING level suffix comes off first: a task dir is
     # `<spec-id>-<arm-dirname>[-<level>]` (generator/gen.py::task_basename), and a
     # tuned task is exactly the invocation this guard exists to catch.
-    for _level in -tuned-stale -tuned; do
+    for _level in -tuned-stale -tuned -pointer; do
       case "$_base" in
         *"$_level") _base="${_base%"$_level"}" ;;
       esac

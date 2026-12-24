@@ -1,0 +1,12 @@
+// S3 upload triggers Lambda; log group retains 10 days
+//
+// The stack's resources. The app and provider configuration live in
+// ../main.ts.
+import { Construct } from "constructs";
+import { AwsStack, AwsStackProps } from "terraconstructs/lib/aws";
+
+export class ScenarioStack extends AwsStack {
+  constructor(scope: Construct, id: string, props: AwsStackProps) {
+    super(scope, id, props);
+  }
+}

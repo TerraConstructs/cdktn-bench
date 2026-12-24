@@ -1,0 +1,17 @@
+{
+  "mutations": [
+    {
+      "entry": {
+        "events": [
+          "s3:ObjectCreated:*"
+        ],
+        "filter_prefix": "exports/",
+        "id": "media-exports",
+        "queue": "media-ingest"
+      },
+      "kind": "s3_notification_append",
+      "target": "media-uploads"
+    }
+  ],
+  "step": "02-change-request"
+}

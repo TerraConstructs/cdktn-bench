@@ -128,6 +128,17 @@
         "what_is_identical": "Everything else, byte for byte: the loop, the layer table's intent, the enum guidance, the whole escape-hatch section and the Do-not list, and the frontmatter `name`/`description` -- so the level is not discoverable from inside the container.",
         "why_plausibly_harmful": "H2 predicts a stale skill is worse than no skill. A v1 import block does not compile against the arm's pinned aws-cdk-lib, so the agent spends turns recovering from confident, wrong guidance it would not have had bare; and the stale bootstrap sentence sends it at an environment step an authoring trial has no business touching."
       }
+    },
+    {
+      "name": "library-pointer",
+      "dir": "bench/library-pointer",
+      "level": "pointer",
+      "arms": [
+        "terraconstructs"
+      ],
+      "prereg_row": "none in \u00a72.2; registered by DECISIONS.md Amendment 68",
+      "licence": "bench-authored, this repository's licence",
+      "redistributable": true
     }
   ]
 }

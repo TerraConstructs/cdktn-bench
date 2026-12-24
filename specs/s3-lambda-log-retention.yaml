@@ -106,6 +106,12 @@ arms:
       permission is the second reference under
       solution/reference-alt-module-default-permission/.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Create a new S3 bucket.

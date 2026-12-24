@@ -96,6 +96,12 @@ arms:
       against real plans through the loopback registry, and the module
       moves no tier.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Create the release-artifact bucket for the delivery pipeline.

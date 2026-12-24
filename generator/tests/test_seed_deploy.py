@@ -38,6 +38,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "generator"))
 
+import equipping as equipping_material  # noqa: E402
 import gen  # noqa: E402
 from gen import (  # noqa: E402
     OPS_PY,
@@ -67,6 +68,23 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "seed-deploy"
 # must drop it from every arm the spec declares one on, or the spec's own
 # dangling-command validator answers before the rule under test does.
 ARMS = tuple(load_spec(SPEC_PATH).arms.enabled_arms())
+
+
+def _task_dirs(spec: Spec) -> list[Path]:
+    """Every task dir `spec` emits: each enabled arm at `bare` and at each
+    equipping level that is both opted into and defined for that arm."""
+    return [
+        task_dir(spec, arm, level)
+        for arm in spec.arms.enabled_arms()
+        for level in (
+            equipping_material.BARE,
+            *(
+                lvl
+                for lvl in spec.equipping.levels
+                if lvl in equipping_material.available_levels(gen.ARM_DIRNAME[arm])
+            ),
+        )
+    ]
 
 
 def _seed_deploying_specs() -> list:
@@ -1015,11 +1033,11 @@ def test_declaring_a_seed_deploy_and_shipping_one_are_the_same_thing() -> None:
                 "verifier's fail-closed check"
             )
             seen += 1
-    expected = sum(len(s.arms.enabled_arms()) for s in _seed_deploying_specs())
+    expected = sum(len(_task_dirs(s)) for s in _seed_deploying_specs())
     assert expected > 0, "no spec declares workspace_seed.deploy -- this test would be vacuous"
     assert seen == expected, (
         f"expected exactly {expected} seed-deploying task dirs (one per enabled "
-        f"arm of every spec declaring workspace_seed.deploy: "
+        f"arm and equipping level of every spec declaring workspace_seed.deploy: "
         f"{[s.id for s in _seed_deploying_specs()]}), found {seen}"
     )
 
@@ -2098,10 +2116,10 @@ def test_only_a_seeded_spec_grows_the_movement_guard(tmp_path: Path) -> None:
     be the harness's own seed.
     """
     expected_dirs = {
-        task_dir(spec, arm).resolve()
+        path.resolve()
         for spec in _seed_deploying_specs()
         if spec.verifier.idempotence.enabled or spec.verifier.teardown.enabled
-        for arm in spec.arms.enabled_arms()
+        for path in _task_dirs(spec)
     }
     for path in sorted(TASKS_DIR.rglob("*/tests/verify.py")):
         cfg = read_config(path)

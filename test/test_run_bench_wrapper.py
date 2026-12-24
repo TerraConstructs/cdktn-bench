@@ -703,11 +703,11 @@ class TestClaudeCodeVersionPin:
 
 class TestTunedFormsAreOutOfTheBattery:
     """The battery enumerates the empty-equipping cells only: a dataset or
-    directory run excludes every `*-tuned`/`*-tuned-stale` task by rule, and a
+    directory run excludes every `*-tuned`/`*-tuned-stale`/`*-pointer` task by rule, and a
     `--path` naming one is refused, unless --include-tuned asks for them
     (DECISIONS.md Amendment 65). The tasks stay generated and gated."""
 
-    EXCLUDES = "-x *-tuned -x *-tuned-stale"
+    EXCLUDES = "-x *-tuned -x *-tuned-stale -x *-pointer"
 
     def test_dataset_run_excludes_tuned_tasks(self, tmp_path: Path) -> None:
         proc = run_dry(
@@ -724,7 +724,7 @@ class TestTunedFormsAreOutOfTheBattery:
         assert self.EXCLUDES in proc.stdout.splitlines()[0]
 
     def test_path_naming_a_tuned_task_is_refused(self, tmp_path: Path) -> None:
-        for suffix in ("tuned", "tuned-stale"):
+        for suffix in ("tuned", "tuned-stale", "pointer"):
             proc = run_dry(
                 ["--path", f"./tasks/anchor/s3-bucket-hardening-decomposition-awscdk-{suffix}/"],
                 env={},
@@ -752,11 +752,11 @@ class TestTunedFormsAreOutOfTheBattery:
 
         datasets = json.loads((REPO_ROOT / "local-registry.json").read_text())
         names = [t["name"] for d in datasets for t in d["tasks"]]
-        tuned = [n for n in names if "-tuned" in n]
+        tuned = [n for n in names if n.endswith(("-tuned", "-tuned-stale", "-pointer"))]
         assert tuned, "the registry is expected to carry the tuned forms"
         patterns = self.EXCLUDES.replace("-x ", "").split()
         assert all(any(fnmatch.fnmatch(n, p) for p in patterns) for n in tuned)
-        assert not [n for n in names if "-tuned" not in n and any(fnmatch.fnmatch(n, p) for p in patterns)]
+        assert not [n for n in names if n not in tuned and any(fnmatch.fnmatch(n, p) for p in patterns)]
 
 
 PREBUILD_SCENARIOS = REPO_ROOT / "scripts" / "prebuild-scenarios.sh"

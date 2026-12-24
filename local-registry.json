@@ -43,6 +43,10 @@
         "path": "tasks/anchor/acm-dns-validation-record-wiring-terraconstructs"
       },
       {
+        "name": "acm-dns-validation-record-wiring-terraconstructs-pointer",
+        "path": "tasks/anchor/acm-dns-validation-record-wiring-terraconstructs-pointer"
+      },
+      {
         "name": "anchor-smoke",
         "path": "tasks/anchor/smoke"
       },
@@ -63,6 +67,10 @@
         "path": "tasks/anchor-2/apigw-openapi-terraconstructs"
       },
       {
+        "name": "apigw-openapi-terraconstructs-pointer",
+        "path": "tasks/anchor-2/apigw-openapi-terraconstructs-pointer"
+      },
+      {
         "name": "apigw-redeploy-awscdk",
         "path": "tasks/anchor-1/apigw-redeploy-awscdk"
       },
@@ -77,6 +85,10 @@
       {
         "name": "apigw-redeploy-terraconstructs",
         "path": "tasks/anchor-3/apigw-redeploy-terraconstructs"
+      },
+      {
+        "name": "apigw-redeploy-terraconstructs-pointer",
+        "path": "tasks/anchor-3/apigw-redeploy-terraconstructs-pointer"
       },
       {
         "name": "apigwv2-route-settings-zero-vs-unset-awscdk",
@@ -107,6 +119,10 @@
         "path": "tasks/anchor/asg-launch-template-tag-propagation-terraconstructs"
       },
       {
+        "name": "asg-launch-template-tag-propagation-terraconstructs-pointer",
+        "path": "tasks/anchor/asg-launch-template-tag-propagation-terraconstructs-pointer"
+      },
+      {
         "name": "caller-identity-arn-as-principal-awscdk",
         "path": "tasks/anchor/caller-identity-arn-as-principal-awscdk"
       },
@@ -121,6 +137,10 @@
       {
         "name": "caller-identity-arn-as-principal-terraconstructs",
         "path": "tasks/anchor/caller-identity-arn-as-principal-terraconstructs"
+      },
+      {
+        "name": "caller-identity-arn-as-principal-terraconstructs-pointer",
+        "path": "tasks/anchor/caller-identity-arn-as-principal-terraconstructs-pointer"
       },
       {
         "name": "ddb-gsi-attribute-definitions-awscdk",
@@ -139,6 +159,10 @@
         "path": "tasks/anchor/ddb-gsi-attribute-definitions-terraconstructs"
       },
       {
+        "name": "ddb-gsi-attribute-definitions-terraconstructs-pointer",
+        "path": "tasks/anchor/ddb-gsi-attribute-definitions-terraconstructs-pointer"
+      },
+      {
         "name": "ecr-repo-destroy-force-delete-awscdk",
         "path": "tasks/anchor-2/ecr-repo-destroy-force-delete-awscdk"
       },
@@ -153,6 +177,10 @@
       {
         "name": "ecr-repo-destroy-force-delete-terraconstructs",
         "path": "tasks/anchor-4/ecr-repo-destroy-force-delete-terraconstructs"
+      },
+      {
+        "name": "ecr-repo-destroy-force-delete-terraconstructs-pointer",
+        "path": "tasks/anchor-4/ecr-repo-destroy-force-delete-terraconstructs-pointer"
       },
       {
         "name": "ecs-swappiness-awscdk",
@@ -171,6 +199,10 @@
         "path": "tasks/anchor/ecs-swappiness-terraconstructs"
       },
       {
+        "name": "ecs-swappiness-terraconstructs-pointer",
+        "path": "tasks/anchor/ecs-swappiness-terraconstructs-pointer"
+      },
+      {
         "name": "iam-managed-policy-exclusive-vs-attachment-awscdk",
         "path": "tasks/anchor/iam-managed-policy-exclusive-vs-attachment-awscdk"
       },
@@ -185,6 +217,10 @@
       {
         "name": "iam-managed-policy-exclusive-vs-attachment-terraconstructs",
         "path": "tasks/anchor/iam-managed-policy-exclusive-vs-attachment-terraconstructs"
+      },
+      {
+        "name": "iam-managed-policy-exclusive-vs-attachment-terraconstructs-pointer",
+        "path": "tasks/anchor/iam-managed-policy-exclusive-vs-attachment-terraconstructs-pointer"
       },
       {
         "name": "lambda-alias-tracks-unpublished-latest-awscdk",
@@ -203,6 +239,10 @@
         "path": "tasks/anchor-2/lambda-alias-tracks-unpublished-latest-terraconstructs"
       },
       {
+        "name": "lambda-alias-tracks-unpublished-latest-terraconstructs-pointer",
+        "path": "tasks/anchor-2/lambda-alias-tracks-unpublished-latest-terraconstructs-pointer"
+      },
+      {
         "name": "lambda-log-group-ownership-and-retention-awscdk",
         "path": "tasks/anchor/lambda-log-group-ownership-and-retention-awscdk"
       },
@@ -217,6 +257,10 @@
       {
         "name": "lambda-log-group-ownership-and-retention-terraconstructs",
         "path": "tasks/anchor/lambda-log-group-ownership-and-retention-terraconstructs"
+      },
+      {
+        "name": "lambda-log-group-ownership-and-retention-terraconstructs-pointer",
+        "path": "tasks/anchor/lambda-log-group-ownership-and-retention-terraconstructs-pointer"
       },
       {
         "name": "named-resource-replacement-awscdk",
@@ -235,6 +279,10 @@
         "path": "tasks/anchor-1/named-resource-replacement-terraconstructs"
       },
       {
+        "name": "named-resource-replacement-terraconstructs-pointer",
+        "path": "tasks/anchor-1/named-resource-replacement-terraconstructs-pointer"
+      },
+      {
         "name": "s3-acl-vs-object-ownership-log-delivery-awscdk",
         "path": "tasks/anchor-1/s3-acl-vs-object-ownership-log-delivery-awscdk"
       },
@@ -249,6 +297,10 @@
       {
         "name": "s3-acl-vs-object-ownership-log-delivery-terraconstructs",
         "path": "tasks/anchor-3/s3-acl-vs-object-ownership-log-delivery-terraconstructs"
+      },
+      {
+        "name": "s3-acl-vs-object-ownership-log-delivery-terraconstructs-pointer",
+        "path": "tasks/anchor-3/s3-acl-vs-object-ownership-log-delivery-terraconstructs-pointer"
       },
       {
         "name": "s3-bucket-hardening-decomposition-awscdk",
@@ -291,6 +343,10 @@
         "path": "tasks/anchor/s3-bucket-hardening-decomposition-terraconstructs"
       },
       {
+        "name": "s3-bucket-hardening-decomposition-terraconstructs-pointer",
+        "path": "tasks/anchor/s3-bucket-hardening-decomposition-terraconstructs-pointer"
+      },
+      {
         "name": "s3-lambda-log-retention-awscdk",
         "path": "tasks/anchor/s3-lambda-log-retention-awscdk"
       },
@@ -305,6 +361,10 @@
       {
         "name": "s3-lambda-log-retention-terraconstructs",
         "path": "tasks/anchor/s3-lambda-log-retention-terraconstructs"
+      },
+      {
+        "name": "s3-lambda-log-retention-terraconstructs-pointer",
+        "path": "tasks/anchor/s3-lambda-log-retention-terraconstructs-pointer"
       },
       {
         "name": "s3-notification-authoritative-singleton-awscdk",
@@ -323,6 +383,10 @@
         "path": "tasks/anchor/s3-notification-authoritative-singleton-terraconstructs"
       },
       {
+        "name": "s3-notification-authoritative-singleton-terraconstructs-pointer",
+        "path": "tasks/anchor/s3-notification-authoritative-singleton-terraconstructs-pointer"
+      },
+      {
         "name": "s3-notification-custom-resource-tax-awscdk",
         "path": "tasks/anchor/s3-notification-custom-resource-tax-awscdk"
       },
@@ -339,6 +403,10 @@
         "path": "tasks/anchor/s3-notification-custom-resource-tax-terraconstructs"
       },
       {
+        "name": "s3-notification-custom-resource-tax-terraconstructs-pointer",
+        "path": "tasks/anchor/s3-notification-custom-resource-tax-terraconstructs-pointer"
+      },
+      {
         "name": "s3-notification-on-unowned-bucket-awscdk",
         "path": "tasks/anchor-3/s3-notification-on-unowned-bucket-awscdk"
       },
@@ -353,6 +421,10 @@
       {
         "name": "s3-notification-on-unowned-bucket-terraconstructs",
         "path": "tasks/anchor-1/s3-notification-on-unowned-bucket-terraconstructs"
+      },
+      {
+        "name": "s3-notification-on-unowned-bucket-terraconstructs-pointer",
+        "path": "tasks/anchor-1/s3-notification-on-unowned-bucket-terraconstructs-pointer"
       },
       {
         "name": "sfn-jsonata-awscdk",
@@ -383,6 +455,10 @@
         "path": "tasks/anchor-3/sg-inline-vs-standalone-rules-terraconstructs"
       },
       {
+        "name": "sg-inline-vs-standalone-rules-terraconstructs-pointer",
+        "path": "tasks/anchor-3/sg-inline-vs-standalone-rules-terraconstructs-pointer"
+      },
+      {
         "name": "singleton-child-resource-clobber-awscdk",
         "path": "tasks/anchor-3/singleton-child-resource-clobber-awscdk"
       },
@@ -397,6 +473,10 @@
       {
         "name": "singleton-child-resource-clobber-terraconstructs",
         "path": "tasks/anchor-1/singleton-child-resource-clobber-terraconstructs"
+      },
+      {
+        "name": "singleton-child-resource-clobber-terraconstructs-pointer",
+        "path": "tasks/anchor-1/singleton-child-resource-clobber-terraconstructs-pointer"
       }
     ]
   }

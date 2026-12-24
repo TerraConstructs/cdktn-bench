@@ -927,6 +927,12 @@ arms:
       the three mistakes it could make, and full passthrough for the three it
       cannot -- is the module-wins prediction this pilot tests.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Our batch platform needs two IAM roles:

@@ -225,14 +225,20 @@ created tuned dir would otherwise carry the scaffolded stub that exits 1 and no
 negative fixtures at all, and an equipping level would silently change what was
 graded. `gates/tuned_equipping.py` re-checks the identity per level.
 
-**Holdout.** A spec assigned `holdout` in `specs/split.yaml` may list no levels:
+**The `pointer` level** moves less: `environment/equipping/workspace-instructions.md`
+and two appended Dockerfile lines, the `COPY` to `/app/project/CLAUDE.md` and a
+check that the installed package ships the file the text names. `task.toml` differs
+from the bare task's in its name and id only.
+
+**Holdout.** A spec assigned `holdout` in `specs/split.yaml` may list no level but
+`pointer`, whose bytes must be the committed ones (DECISIONS.md Amendment 68):
 `generate()` refuses before it writes anything and
 `enforce_no_holdout_equipping` refuses again on the generated tree (prereg §7.1,
 DECISIONS.md Amendment 10). Tuned equipping is developed on `train` only.
 
 **Row labelling.** The level is not a new result field. It is the existing
 `harness` column (`metrics/result_schema.json`), whose enum M2 extends to
-`empty` / `tuned` / `tuned-stale`, so `metrics/tokens_to_green.py`'s
+`empty` / `tuned` / `tuned-stale` / `pointer`, so `metrics/tokens_to_green.py`'s
 `(scenario_form, arm, model, harness)` cell key already carries the equipping
 dimension and `tuned` can never pool with `tuned-stale`. The value is derived by
 `gates/equipping.py::harness_for_task`, never passed as a flag — see
@@ -242,8 +248,8 @@ docs/gates.md "tuned-equipping".
 `local-registry.json` and gated like every task, but the battery runs the
 `bare` (empty-equipping) cells only (DECISIONS.md Amendment 65).
 `scripts/run-bench.sh` enforces it by rule, not by a task list: every `-d` or
-`--path` run passes `-x '*-tuned' -x '*-tuned-stale'`, and a `--path` naming a
-tuned task is refused. `--include-tuned` (or `CDKTN_INCLUDE_TUNED=1`) lifts both
+`--path` run passes `-x '*-tuned' -x '*-tuned-stale' -x '*-pointer'`, and a
+`--path` naming a tuned task is refused. `--include-tuned` (or `CDKTN_INCLUDE_TUNED=1`) lifts both
 for a deliberate tuned run. `test/test_run_bench_wrapper.py::
 TestTunedFormsAreOutOfTheBattery` checks the patterns match every tuned task in
 the registry and no other.

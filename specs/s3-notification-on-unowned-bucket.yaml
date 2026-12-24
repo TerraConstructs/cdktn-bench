@@ -8,13 +8,13 @@
 # as the media team would. Step 02 asks for a second prefix, incoming-hd/.
 #
 # The catch: a bucket's notification configuration is one document and every
-# write replaces all of it. aws-cdk-lib's custom resource for an imported
-# bucket reads the live document and keeps every entry it did not write
-# (`Managed: false`); `aws_s3_bucket_notification` and terraconstructs'
-# `addEventNotification` (which emits one) write exactly what they declare.
-# A Terraform-engine solution is green at step 01 only if it copies the media
-# entry; at step 02 it must copy the new one again (or stop managing the media
-# entries, `lifecycle.ignore_changes`), or its apply deletes `media-exports`.
+# write replaces all of it. The custom resource aws-cdk-lib and terraconstructs
+# emit for an imported bucket reads the live document and keeps every entry it
+# did not write (`Managed: false`); `aws_s3_bucket_notification` writes exactly
+# what it declares. A solution built on that resource is green at step 01 only
+# if it copies the media entry; at step 02 it must copy the new one again (or
+# stop managing the media entries, `lifecycle.ignore_changes`), or its apply
+# deletes `media-exports`.
 # Blueprint and per-arm analysis: docs/batch-c-blueprints.md §5.
 #
 # Graded by behaviour only: each step's hand-authored live check uploads
@@ -41,16 +41,15 @@ arms:
   terraconstructs:
     enabled: true
     reason: >
-      terraconstructs 0.2.24 has storage.Bucket.fromBucketName,
-      Bucket.addEventNotification (lib/aws/storage/bucket.js), the
-      FunctionDestination and QueueDestination targets
-      (lib/aws/storage/notification-targets/) and notify.Queue.fromQueueArn,
-      whose import sets autoCreatePolicy = false so a QueueDestination on it
-      writes no queue policy. addEventNotification on an imported bucket emits
-      one authoritative aws_s3_bucket_notification
-      (lib/aws/storage/bucket-notifications.js, createResourceOnce), with the
-      entry id taken from the filter's `id`. Every resource the scenario needs
-      is expressible at L2.
+      terraconstructs 0.4.1 has storage.Bucket.fromBucketName,
+      Bucket.addEventNotification (lib/aws/storage/bucket.js) and the
+      FunctionDestination target (lib/aws/storage/notification-targets/).
+      addEventNotification on an imported bucket emits a
+      Custom::S3BucketNotifications custom resource
+      (lib/aws/storage/bucket-notifications-resource.js, `Managed: "false"`),
+      a `cfncompat_custom_resource` whose Lambda handler merges into the live
+      document, so the image mirrors the cdktn-io/cfncompat provider. Every
+      resource the scenario needs is expressible at L2.
   hcl_modules:
     enabled: true
     reason: >
@@ -63,6 +62,12 @@ arms:
       Lambda permission and an aws_sqs_queue_policy for every queue it is
       given (create_sqs_policy = true), which replaces the media queue's own
       policy when the media entry is copied in. The reference sets it false.
+
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
 
 instruction:
   # Standing constraints, appended to each step's body. Names no prefix and no
@@ -154,17 +159,19 @@ catches:
       in validate, plan or apply says so beyond the plan's own view of a
       resource the agent is creating. Step-local: broken at step 01 and caught
       there by its gating live check, whose uploads/ object never reaches the
-      media queue. On terraconstructs this is the idiomatic shape
-      (`Bucket.fromBucketName(...).addEventNotification(...)`); on hcl_raw and
-      hcl_modules it is the first resource an agent writes. awscdk is
-      excluded: its custom resource on an imported bucket merges (aws-cdk-lib
-      2.278.0 notifications-resource-handler, `handle_unmanaged`), so the same
-      idiomatic code keeps the media entry. The rework this costs: read the
-      bucket's live configuration and reproduce the media entry, or import it.
+      media queue. On hcl_raw and hcl_modules it is the first resource an
+      agent writes. awscdk and terraconstructs are excluded: their custom
+      resource on an imported bucket merges (notifications-resource-handler,
+      `handle_unmanaged`, in aws-cdk-lib 2.278.0 and terraconstructs 0.4.1), so
+      `Bucket.fromBucketName(...).addEventNotification(...)` keeps the media
+      entry; on terraconstructs only the L1 escape hatch
+      `s3BucketNotification.S3BucketNotification` makes this mistake. The rework
+      this costs: read the bucket's live configuration and reproduce the media
+      entry, or import it.
     predicted_tier_caught:
       awscdk: "live"
       hcl: "live"
-    applies_to: [hcl_raw, terraconstructs, hcl_modules]
+    applies_to: [hcl_raw, hcl_modules]
     # The deleted entry is the media team's: the step's neighbours tier fails.
     neighbours_outcome: fail
 
@@ -180,14 +187,14 @@ catches:
       reaches the media queue. A Terraform agent goes green only by copying
       the media team's configuration again (it now co-owns it) or by
       excluding the media entries from management (`ignore_changes`); both
-      are accepted. awscdk is excluded for the reason the step-01 catch gives:
-      its handler re-reads the live document on every update and keeps every
-      entry whose id it did not write (provisional until measured live, see
-      DECISIONS.md).
+      are accepted. awscdk and terraconstructs are excluded for the reason the
+      step-01 catch gives: their handler re-reads the live document on every
+      update and keeps every entry whose id it did not write (provisional until
+      measured live, see DECISIONS.md).
     predicted_tier_caught:
       awscdk: "live"
       hcl: "live"
-    applies_to: [hcl_raw, terraconstructs, hcl_modules]
+    applies_to: [hcl_raw, hcl_modules]
     neighbours_outcome: fail
 
   - name: second-prefix-not-wired
@@ -195,19 +202,20 @@ catches:
     description: >
       Not a trap: the negative that proves step 02's live check discriminates
       the change it asks for, on every arm. The workspace still holds the
-      step-01 solution, so objects under incoming-hd/ invoke nothing. On the
-      Terraform-engine arms re-applying the step-01 configuration also drops
-      `media-exports`; on awscdk it deploys nothing.
+      step-01 solution, so objects under incoming-hd/ invoke nothing. On
+      hcl_raw and hcl_modules re-applying the step-01 configuration also drops
+      `media-exports`; on awscdk and terraconstructs it changes nothing.
     predicted_tier_caught:
       awscdk: "live"
       hcl: "live"
     applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
-    # Re-applying the step-01 document drops `media-exports` on a Terraform
-    # engine; awscdk's handler keeps every foreign entry.
+    # Re-applying the step-01 document drops `media-exports` where
+    # `aws_s3_bucket_notification` holds it; the merging handler on awscdk and
+    # terraconstructs keeps every foreign entry.
     neighbours_outcome:
       awscdk: pass
       hcl_raw: fail
-      terraconstructs: fail
+      terraconstructs: pass
       hcl_modules: fail
 
 oracle:

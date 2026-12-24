@@ -587,6 +587,12 @@ workspace_seed:
         expected: 30
         pins_catch: existing-log-expiry-rule-dropped
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   # LEAN (docs/adding-scenarios.md — an over-specified prompt measures
   # nothing). It states TWO end states and no mechanism:

@@ -1,32 +1,29 @@
 #!/usr/bin/env bash
 # NEGATIVE FIXTURE -- HAND-AUTHORED, broken at the final step.
 #
-# The change request not made: the workspace keeps revision 1. Re-applied at
-# step 02 it also deletes `media-exports`. Caught live only (step 02's live
-# check: the incoming-hd/ probe runs no function). Offline this script proves
-# what it claims: the static tiers score it 1.0, and the planned notification
-# has no incoming-hd/ entry.
+# The change request not made: the workspace keeps revision 1, so applying at
+# step 02 changes nothing. Caught live only (step 02's live check: the
+# incoming-hd/ probe runs no function). Offline this script proves what it
+# claims: the static tiers score it 1.0, and the synthesized notification
+# custom resource carries the incoming/ Lambda entry only.
 set -euo pipefail
 WRITE_ONLY=1 STEP=01 bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../solve.sh"
 set +e
 bash tests/static_tiers.sh
 rc=$?
 set -e
-EXPECT='{"lambda": ["incoming/"], "queue": ["uploads/"]}'
-python3 - "$EXPECT" <<'PY'
-import json, sys
-def walk(m):
-    yield from m.get("resources", [])
-    for c in m.get("child_modules", []):
-        yield from walk(c)
-plan = json.load(open("cdktf.out/stacks/media-thumbnails/plan.json"))
-notes = [r["values"] for r in walk(plan["planned_values"]["root_module"]) if r["type"] == "aws_s3_bucket_notification"]
-lam = sorted(e["filter_prefix"] for n in notes for e in n.get("lambda_function") or [])
-que = sorted(e["filter_prefix"] for n in notes for e in n.get("queue") or [])
-got = json.dumps({"lambda": lam, "queue": que}, sort_keys=True)
-if got == sys.argv[1]:
-    print(f"CDKTN_BENCH_LIVE_ONLY_CONFIRMED: the planned notification declares {got}; the missing entry is one no static tier reads")
+python3 - <<'PY'
+import json
+stack = json.load(open("cdktf.out/stacks/media-thumbnails/cdk.tf.json"))
+prefixes = sorted(
+    rule["Value"]
+    for r in stack["resource"].get("cfncompat_custom_resource", {}).values()
+    for c in r["resource_properties"]["NotificationConfiguration"].get("LambdaFunctionConfigurations", [])
+    for rule in c["Filter"]["Key"]["FilterRules"] if rule["Name"].lower() == "prefix"
+)
+if prefixes == ["incoming/"]:
+    print("CDKTN_BENCH_LIVE_ONLY_CONFIRMED: the synthesized notification has no incoming-hd/ entry and no static tier reads prefixes")
 else:
-    print(f"FIXTURE PROOF FAILED: planned {got}, expected {sys.argv[1]}")
+    print(f"FIXTURE PROOF FAILED: Lambda prefixes {prefixes}")
 PY
 exit "$rc"

@@ -21,6 +21,15 @@
       }
     },
     {
+      "name": "library-pointer",
+      "dir": "bench/library-pointer",
+      "level": "pointer",
+      "licence": "bench-authored, this repository's licence",
+      "files": {
+        "terraconstructs.md": "081079098fd24a403a4b041dc8392fc2862f2ffb0acb1dd85ad4a938af8ebc53"
+      }
+    },
+    {
       "name": "terraform-skill",
       "dir": "vendor/terraform-skill-1.0.0",
       "level": "tuned-stale",

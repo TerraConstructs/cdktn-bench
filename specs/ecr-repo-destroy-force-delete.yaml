@@ -93,6 +93,12 @@ arms:
       header refuses. Tier 0 plus the gating teardown tier is this arm's whole
       oracle, deliberately.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     The service needs its own ECR repository. Images are scanned on push, and

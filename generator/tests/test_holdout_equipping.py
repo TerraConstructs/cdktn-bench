@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import equipping as equipping_material
 import pytest
 from gen import (
     HoldoutEquippingViolation,
@@ -91,6 +92,54 @@ class TestHoldoutBlocksEquipping:
         with pytest.raises(HoldoutEquippingViolation) as exc:
             enforce_no_holdout_equipping(spec, {"awscdk": awscdk_dir, "hcl_raw": hcl_dir})
         assert "hcl_raw:" in str(exc.value)
+
+
+class TestHoldoutPointer:
+    """The one level a holdout spec may carry, and only with the committed text."""
+
+    REL = "environment/equipping/workspace-instructions.md"
+
+    def _arm_dir(self, root, name: str, text: bytes):
+        d = _make_arm_dir(root, name)
+        (d / self.REL).parent.mkdir(parents=True)
+        (d / self.REL).write_bytes(text)
+        return d
+
+    def _committed(self) -> bytes:
+        return equipping_material.workspace_instructions_text("terraconstructs", "pointer")
+
+    def test_the_committed_text_is_allowed(self, tmp_path):
+        d = self._arm_dir(tmp_path, "apigw-redeploy-terraconstructs-pointer", self._committed())
+        enforce_no_holdout_equipping(_FakeSpec(id="apigw-redeploy"), {"terraconstructs": d})
+
+    def test_an_edited_text_raises(self, tmp_path):
+        d = self._arm_dir(
+            tmp_path, "apigw-redeploy-terraconstructs-pointer", self._committed() + b"x"
+        )
+        with pytest.raises(HoldoutEquippingViolation, match="workspace-instructions.md"):
+            enforce_no_holdout_equipping(_FakeSpec(id="apigw-redeploy"), {"terraconstructs": d})
+
+    def test_the_text_in_a_bare_task_raises(self, tmp_path):
+        d = self._arm_dir(tmp_path, "apigw-redeploy-terraconstructs", self._committed())
+        with pytest.raises(HoldoutEquippingViolation):
+            enforce_no_holdout_equipping(_FakeSpec(id="apigw-redeploy"), {"terraconstructs": d})
+
+    def test_a_skill_beside_it_still_raises(self, tmp_path):
+        d = self._arm_dir(tmp_path, "apigw-redeploy-terraconstructs-pointer", self._committed())
+        (d / "environment/equipping/mcp.json").write_text("{}")
+        with pytest.raises(HoldoutEquippingViolation, match="mcp.json"):
+            enforce_no_holdout_equipping(_FakeSpec(id="apigw-redeploy"), {"terraconstructs": d})
+
+    def test_opt_in(self):
+        refuse_holdout_equipping_optin(
+            _FakeOptInSpec(id="apigw-redeploy", equipping=_FakeEquipping(levels=["pointer"]))
+        )
+        with pytest.raises(HoldoutEquippingViolation, match="'tuned'"):
+            refuse_holdout_equipping_optin(
+                _FakeOptInSpec(
+                    id="apigw-redeploy", equipping=_FakeEquipping(levels=["pointer", "tuned"])
+                )
+            )
 
 
 class TestTrainAndUnknownAreSilent:

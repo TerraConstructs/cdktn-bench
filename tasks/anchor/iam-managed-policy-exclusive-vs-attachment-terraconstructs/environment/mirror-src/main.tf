@@ -10,6 +10,9 @@
 // hashicorp/archive is here because `compute.Code.fromInline(...)` synthesizes
 // a `@cdktn/provider-archive` DataArchiveFile (15.0.0 emits 2.8.1). Without it
 // `terraform init` fails offline for any stack using inline function code.
+//
+// cdktn-io/cfncompat is here because every custom resource synthesizes a
+// `@cdktn/provider-cfncompat` resource (2.1.0 emits 0.4.0).
 terraform {
   required_providers {
     aws = {
@@ -19,6 +22,10 @@ terraform {
     archive = {
       source  = "hashicorp/archive"
       version = "2.8.1"
+    }
+    cfncompat = {
+      source  = "cdktn-io/cfncompat"
+      version = "0.4.0"
     }
   }
 }

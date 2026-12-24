@@ -672,6 +672,12 @@ workspace_seed:
         expected: "app-data/"
         pins_catch: access-logging-turned-off-instead-of-migrated
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   # THE TICKET TEST (docs/adding-scenarios.md §1 item 3a). What this says: the
   # business requirement (stop relying on ACLs), which bucket, and what must

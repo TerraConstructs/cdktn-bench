@@ -399,7 +399,7 @@ arms:
 # assigned `train` in specs/split.yaml, which is the only place tuned equipping
 # may be developed (prereg §7.1, DECISIONS.md Amendment 10).
 equipping:
-  levels: [tuned, tuned-stale]
+  levels: [tuned, tuned-stale, pointer]
   reason: >
     train-split scenario carrying four independent hardening controls on one
     resource, so H1's read-before-write signal has several chances to show per

@@ -15,6 +15,10 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
+
+from gates.tuned_equipping import strip_level  # noqa: E402
+
 LIVE_CHECK_COPIES = sorted(REPO_ROOT.glob("tasks/*/apigw-openapi-*/tests/live_check.py"))
 ENABLED_ARMS = ("awscdk", "hcl-modules", "hcl-raw", "terraconstructs")
 
@@ -41,7 +45,9 @@ PER_ROUTE_SUMMARY = {
 
 
 def test_every_arm_carries_the_same_bytes():
-    arms = {p.parent.parent.name.removeprefix("apigw-openapi-") for p in LIVE_CHECK_COPIES}
+    arms = {
+        strip_level(p.parent.parent.name).removeprefix("apigw-openapi-") for p in LIVE_CHECK_COPIES
+    }
     assert arms == set(ENABLED_ARMS)
     assert len({p.read_bytes() for p in LIVE_CHECK_COPIES}) == 1
 

@@ -248,6 +248,12 @@ arms:
       notification submodule is equally correct and is graded as the second
       reference under solution/reference-alt-module-default-permission/.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Claims documents land in an S3 bucket and must be handed to the claims

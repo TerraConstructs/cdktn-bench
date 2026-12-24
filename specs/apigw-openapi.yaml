@@ -66,6 +66,12 @@ arms:
       composition traps has to be measured on a composition trap the modules
       do not cover, not only on ones they do.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     The Widgets service needs a REST API on Amazon API Gateway. The

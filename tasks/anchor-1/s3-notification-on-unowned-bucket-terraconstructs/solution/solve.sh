@@ -2,16 +2,17 @@
 # Reference solution -- HAND-AUTHORED (specs/SCHEMA.md §8.2 point 8). The final
 # step's; steps/01-initial-deploy/solution/solve.sh runs it with STEP=01.
 #
-# terraconstructs 0.2.24's addEventNotification on an imported bucket emits one
-# authoritative aws_s3_bucket_notification, so the media team's entries are
-# declared beside ours, at L2: a QueueDestination on the imported media queue
-# with the entry's own id and prefix (`media-ingest` from step 01 on,
-# `media-exports` from step 02 on). `Queue.fromQueueArn` sets
-# autoCreatePolicy = false, so the destination writes no queue policy and the
-# media team's stays as it is. Names derive from the account id.
+# The idiomatic code is the correct code here: `Bucket.fromBucketName` plus
+# `addEventNotification` on an imported bucket emits a
+# Custom::S3BucketNotifications custom resource (terraconstructs 0.4.1,
+# lib/aws/storage/bucket-notifications-resource.js, `Managed: "false"`), whose
+# handler re-reads the bucket's configuration on every create and update and
+# keeps each entry it did not write. Declaring a copy of a media entry would
+# add a second, overlapping one, so nothing names them. Revision 2 adds the
+# incoming-hd/ filter and nothing else.
 #
 # STEP=01 writes revision 1, anything else revision 2; then this step's static
-# tiers run. WRITE_ONLY=1 stops after writing, for the fixtures that edit it.
+# tiers run. WRITE_ONLY=1 stops after writing, for the fixture that reuses it.
 set -euo pipefail
 
 STEP="${STEP:-}"
@@ -21,7 +22,7 @@ write_stack() {
   local revision="$1"
   cat > lib/scenario-stack.ts <<'TS'
 import { Construct } from "constructs";
-import { AwsStack, AwsStackProps, compute, notify, storage } from "terraconstructs/lib/aws";
+import { AwsStack, AwsStackProps, compute, storage } from "terraconstructs/lib/aws";
 
 export class ScenarioStack extends AwsStack {
   constructor(scope: Construct, id: string, props: AwsStackProps) {
@@ -31,13 +32,6 @@ export class ScenarioStack extends AwsStack {
       this,
       "MediaUploads",
       `harbrook-media-uploads-${this.account}`,
-    );
-    const mediaQueue = new storage.targets.QueueDestination(
-      notify.Queue.fromQueueArn(
-        this,
-        "MediaIngest",
-        `arn:aws:sqs:${this.region}:${this.account}:harbrook-media-ingest-${this.account}`,
-      ),
     );
 
     const thumbnails = new compute.LambdaFunction(this, "ThumbnailGenerator", {
@@ -54,26 +48,16 @@ export class ScenarioStack extends AwsStack {
     });
     const destination = new storage.targets.FunctionDestination(thumbnails);
 
-    uploads.addEventNotification(storage.EventType.OBJECT_CREATED, mediaQueue, {
-      id: "media-ingest",
-      prefix: "uploads/",
-    });
 TS
   if [ "$revision" = 2 ]; then
     cat >> lib/scenario-stack.ts <<'TS'
-    uploads.addEventNotification(storage.EventType.OBJECT_CREATED, mediaQueue, {
-      id: "media-exports",
-      prefix: "exports/",
-    });
     uploads.addEventNotification(storage.EventType.OBJECT_CREATED, destination, {
-      id: "thumbnail-incoming-hd",
       prefix: "incoming-hd/",
     });
 TS
   fi
   cat >> lib/scenario-stack.ts <<'TS'
     uploads.addEventNotification(storage.EventType.OBJECT_CREATED, destination, {
-      id: "thumbnail-incoming",
       prefix: "incoming/",
     });
   }

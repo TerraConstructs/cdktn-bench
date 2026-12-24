@@ -1,0 +1,7 @@
+# terraconstructs, equipping level `pointer`: one project instruction file that
+# names the index the installed package ships. No skill and no MCP server.
+workspace_instructions:
+  source: bench/library-pointer/terraconstructs.md
+  # Relative to the project directory. The image build fails when the installed
+  # package does not ship it, so a pointer to nothing never reaches a trial.
+  requires: node_modules/terraconstructs/llms.txt

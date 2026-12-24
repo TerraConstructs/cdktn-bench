@@ -26,6 +26,7 @@ sys.path.insert(0, str(REPO_ROOT / "generator"))
 
 from gates.equipping import (  # noqa: E402
     LEVEL_TO_HARNESS,
+    WORKSPACE_INSTRUCTIONS_REL_PATH,
     EquippingLabelMismatch,
     compute_equipping_hash,
     equipping_level,
@@ -33,7 +34,9 @@ from gates.equipping import (  # noqa: E402
 )
 from gates.tuned_equipping import (  # noqa: E402
     CONTAINER_EQUIPPING_ROOT,
+    CONTAINER_WORKSPACE_INSTRUCTIONS,
     LEVEL_OWNED_PATHS,
+    bare_sibling,
     oracle_identity_defects,
     static_defects,
     stdio_commands,
@@ -47,11 +50,9 @@ TUNED_SPEC_TASKS = tuned_task_dirs()
 # The corpus's own bare tasks, one per arm of the spec that opts into the
 # factorial: the level labelling has to be right on both sides of the axis.
 BARE_SIBLINGS = sorted(
-    {
-        p.parent / p.name.removesuffix("-tuned-stale").removesuffix("-tuned")
-        for p in TUNED_SPEC_TASKS
-    }
+    {bare_sibling(p) for p in TUNED_SPEC_TASKS}
 )
+POINTER_TASKS = [p for p in TUNED_SPEC_TASKS if p.name.endswith("-pointer")]
 
 
 def _write_task(tmp_path: Path, *, name: str, environment: str = "") -> Path:
@@ -85,6 +86,15 @@ def test_the_result_schema_accepts_exactly_these_harness_values():
 
 def test_generator_and_gates_agree_on_the_container_equipping_root():
     assert CONTAINER_EQUIPPING_ROOT == equipping_material.CONTAINER_EQUIPPING_ROOT
+
+
+def test_generator_and_gates_agree_on_the_workspace_instruction_paths():
+    assert CONTAINER_WORKSPACE_INSTRUCTIONS == equipping_material.CONTAINER_WORKSPACE_INSTRUCTIONS
+    assert WORKSPACE_INSTRUCTIONS_REL_PATH == Path(
+        "environment",
+        equipping_material.TASK_EQUIPPING_SUBDIR,
+        equipping_material.WORKSPACE_INSTRUCTIONS_NAME,
+    )
 
 
 # --- derivation and its two refusals ----------------------------------------
@@ -131,6 +141,65 @@ def test_an_inline_mcp_server_alone_is_enough_to_refuse_a_bare_name(tmp_path):
     )
     with pytest.raises(EquippingLabelMismatch, match="Unregistered equipping"):
         equipping_level(task)
+
+
+# --- the pointer level: one file, no Harbor declaration ----------------------
+
+
+def _write_pointer(task: Path) -> None:
+    path = task / WORKSPACE_INSTRUCTIONS_REL_PATH
+    path.parent.mkdir(parents=True)
+    path.write_text("read the index\n")
+
+
+def test_pointer_name_and_file_derive_pointer(tmp_path):
+    task = _write_task(tmp_path, name="widget-terraconstructs-pointer")
+    _write_pointer(task)
+    assert harness_for_task(task) == "pointer"
+
+
+def test_pointer_name_without_the_file_is_refused(tmp_path):
+    task = _write_task(tmp_path, name="widget-terraconstructs-pointer")
+    with pytest.raises(EquippingLabelMismatch, match="nothing else"):
+        equipping_level(task)
+
+
+@pytest.mark.parametrize("name", ["widget-terraconstructs", "widget-awscdk-tuned"])
+def test_the_file_under_another_level_is_refused(tmp_path, name):
+    task = _write_task(tmp_path, name=name)
+    _write_pointer(task)
+    with pytest.raises(EquippingLabelMismatch, match="nothing else"):
+        equipping_level(task)
+
+
+def test_a_pointer_task_declaring_a_skill_is_refused(tmp_path):
+    task = _write_task(
+        tmp_path,
+        name="widget-terraconstructs-pointer",
+        environment=f'skills_dir = "{CONTAINER_EQUIPPING_ROOT}/skills"\n',
+    )
+    _write_pointer(task)
+    with pytest.raises(EquippingLabelMismatch, match="nothing else"):
+        equipping_level(task)
+
+
+def test_a_pointer_file_the_dockerfile_does_not_land_is_a_defect(tmp_path):
+    task = _write_task(tmp_path, name="widget-terraconstructs-pointer")
+    _write_pointer(task)
+    assert any("not in the image" in d for d in static_defects(task))
+
+
+def test_every_pointer_task_carries_one_and_the_same_text():
+    """The holdout exemption rests on the text being corpus-wide: a pointer that
+    differs per scenario is equipping fitted to a scenario."""
+    committed = equipping_material.workspace_instructions_text("terraconstructs", "pointer")
+    assert POINTER_TASKS
+    assert {(p / WORKSPACE_INSTRUCTIONS_REL_PATH).read_bytes() for p in POINTER_TASKS} == {committed}
+
+
+def test_the_pointer_level_covers_every_terraconstructs_task():
+    bare = {p.name for p in (REPO_ROOT / "tasks").glob("*/*-terraconstructs")}
+    assert {bare_sibling(p).name for p in POINTER_TASKS} == bare - {"toy-ssm-parameter-terraconstructs"}
 
 
 # --- the emitted corpus ------------------------------------------------------
@@ -262,7 +331,7 @@ def test_one_byte_of_skill_text_moves_the_hash(tmp_path):
     vendored skill must mint a new hash, or two different equippings pool."""
     import shutil
 
-    src = TUNED_SPEC_TASKS[0]
+    src = next(p for p in TUNED_SPEC_TASKS if p.name.endswith("-tuned"))
     before = compute_equipping_hash(src, "img@sha256:" + "0" * 64, {})
     copy = tmp_path / src.name
     shutil.copytree(src, copy)

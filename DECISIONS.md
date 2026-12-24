@@ -10813,3 +10813,217 @@ creates the role. Arm images are unaffected; regenerated task trees change
 **Promotion.** DRAFT until `env setup` has created the role on every shard and
 one live trial each of a seed-deploy spec, a neighbours spec and a step-mutation
 spec seeds under it, records `seeded_by`, and scores its reference 1.0.
+
+## Amendment 67 — the terraconstructs arm moves from terraconstructs 0.2.24 to 0.4.1, and an imported bucket's notifications merge on that arm — DRAFT
+
+**Decision.** The terraconstructs arm pins `terraconstructs` 0.4.1. Everything
+else in Amendment 60's pin set stays, on every arm.
+
+| Component | Arm | Old | New |
+|---|---|---|---|
+| terraconstructs | terraconstructs | 0.2.24 | 0.4.1 |
+| @cdktn/bundler-docker (new peer) | terraconstructs | absent | 0.2.1 |
+| @cdktn/provider-cfncompat (new peer) | terraconstructs | absent | 2.1.0 |
+| `cdktn-io/cfncompat` (mirror) | terraconstructs | absent | 0.4.0 |
+
+**Why.** The tuned-package comparison needs an untuned baseline on the current
+release, so that the two sides differ in tuning and not in version. 0.4.1 is
+0.4.0 plus one fix to the nested install of `NodejsFunction` bundling
+(terraconstructs/base#199). Their registry metadata declares the same
+dependencies, peers and bundled packages, and no spec, solution or workspace uses
+that construct, so statements below about 0.4.0 hold for 0.4.1.
+
+**One `hashicorp/aws` still holds.** 0.4.1 peers on `@cdktn/provider-aws`
+`^26.0.0`, as 0.2.24 did, so 26.1.0 stays and synth still emits `hashicorp/aws`
+6.74.0, the version hcl-raw and hcl-modules pin. No per-arm provider split. The
+newest `@cdktn/provider-aws`, 27.0.0, is outside the range. cdktn stays at 0.25.2
+(`^0.25.1` required), which is why cfncompat's bindings are 2.1.0: 2.1.1 needs
+cdktn `^0.25.3`, and both bind provider 0.4.0.
+
+**Why the mirror gains a provider.** The arm image installs providers from its
+mirror only. In 0.4.0 every custom resource, and so `addEventNotification` on an
+imported bucket, synthesizes `cfncompat_custom_resource`; without the provider
+that idiomatic code fails `terraform init` in the container. `hashicorp/time`,
+`hashicorp/cloudinit` and `kreuzwerker/docker` stay unmirrored, as before.
+
+**What changes in the corpus: one scenario.** Every terraconstructs reference,
+alternate reference and broken fixture was synthesized on both versions. The
+`cdk.tf.json` is identical on all of them except those of
+`s3-notification-on-unowned-bucket`, so no reference needed an API fix, and no
+logical id, resource name or asset path an oracle reads has moved. The md5 asset
+hash (0.3.0) and the move of asset staging onto cdktn's `TerraformAsset` (0.4.0)
+reach no fixture: none uses a file asset.
+
+**`s3-notification-on-unowned-bucket` on this arm.** In 0.2.24
+`Bucket.fromBucketName(...).addEventNotification(...)` wrote one authoritative
+`aws_s3_bucket_notification`. In 0.4.0 it writes a `Custom::S3BucketNotifications`
+custom resource with `Managed: "false"`, whose handler keeps every entry it did
+not write: the mechanism aws-cdk-lib uses, except that it leaves foreign entries'
+ids alone. This amends Amendment 64 for the terraconstructs arm:
+
+- The reference no longer declares the media team's entries. A declared copy
+  would now be added beside the live entry with the same event and prefix, which
+  S3 refuses as overlapping. It is the awscdk reference's shape.
+- `media-feed-dropped-on-first-deploy` and `stale-copy-of-media-feeds` no longer
+  apply to this arm and their two fixtures are removed. The idiomatic code is
+  now correct, and making the mistake takes the L1 `S3BucketNotification`
+  escape hatch, the case `specs/SCHEMA.md` §3 excludes through `applies_to`.
+  hcl_raw and hcl_modules keep both catches.
+- `second-prefix-not-wired` stays; its `neighbours_outcome` on this arm is
+  `pass`, because re-applying the step-01 configuration keeps `media-exports`.
+- The tier-0 assert, a declared Lambda function, is also met by the handler
+  function, as it already is on awscdk. The live check grades delivery.
+
+A bucket the stack owns still gets the native resource, so
+`s3-notification-custom-resource-tax`, `s3-notification-authoritative-singleton`
+and `s3-lambda-log-retention` are unchanged.
+
+**Exclusions re-checked on the 0.4.0 package.** `sfn-jsonata` (no JSONata or
+`QueryLanguage`) and `apigwv2-route-settings-zero-vs-unset` (no apigatewayv2 L2)
+still hold; both reasons now name 0.4.1. Other `0.2.13` mentions in specs and
+policies cite what was read when they were authored and are left alone.
+
+**What it invalidates.** Battery 1's terraconstructs rows stay a separate 0.2.24
+stratum, never pooled with rows at 0.4.x. The equipping hash separates them only
+when the image digest was resolved: the hash reads the Dockerfile and lockfile
+through that digest alone, and rows emitted on a host without the task's image
+hash the tag instead. The other arms' images and hashes do not move.
+
+**Gate evidence.** Offline, terraform 1.17.3, opa 1.23.1, jq 1.8.2, node 22.23.4.
+The build host cannot install 0.4.1 yet (its npm refuses packages below an age
+limit), so every check that installs the package ran on 0.4.0: check-paths,
+seed-parity, falsifiability, grading-proof, the synth comparison and the offline
+preflight. The lockfile's 0.4.1 version, URL and integrity were copied from the
+registry's version metadata; the first `npm ci` in an image build validates them.
+
+- On the terraconstructs arm, for all 20 specs that enable it and the toy spec:
+  check-paths, seed-parity and falsifiability pass wherever a fixture or seed
+  exists, and every catch fires at its predicted tier. grading-proof passes on
+  that arm alone for 19 of the 21. `ecs-swappiness` and
+  `lambda-alias-tracks-unpublished-latest` have only tier-0 negatives on it, so
+  their proof comes from another arm; the unfiltered gate passes on both.
+- `s3-notification-on-unowned-bucket` passes falsifiability and grading-proof on
+  all four arms. `make gen-all` is a fixed point; `make parity-all`, tier-1
+  coverage and `make check` pass.
+- `make ci` was not run end to end: the per-spec gates of the other arms were
+  not repeated, their inputs being unchanged.
+- The arm image was not built. The build host's network re-signs TLS for the
+  provider download hosts with a CA the image does not trust. Mirror coverage and
+  the offline preflight ran on a local stand-in: the previous image with this
+  lockfile installed and `cdktn-io/cfncompat` 0.4.0 added to its mirror.
+- terraconstructs' notification handler, run against an in-memory S3
+  configuration, kept `media-ingest` and `media-exports` through create, update
+  and delete.
+
+**Open.**
+1. `make build-arms` for this arm, then `make preflight` on the built image.
+2. Nothing has run live on 0.4.x. Unmeasured on this arm: the custom resource's
+   create and update through cfncompat, the merge at step 02, and a clean
+   idempotence plan afterwards.
+
+**What promotes this.** The image built from the committed Dockerfile, and one
+live trial on it, its `npm ci` log or `package.json` showing 0.4.1; plus the
+`s3-notification-on-unowned-bucket` reference scoring 1.0 live on this arm.
+
+## Amendment 68 — agent-facing documentation in terraconstructs is priced by five runs on one arm, and a `pointer` equipping level names the package's index — DRAFT
+
+**Question.** Does documentation written for coding agents, shipped inside the
+terraconstructs npm package, lower what a trial costs on this arm, and does the
+agent find it unaided? Registered before any of the runs below.
+
+**Runs.** The terraconstructs arm only. Each run is its own commit, its own arm
+image and its own job directory.
+
+| Run | Package | Equipping level | Row `harness` |
+|---|---|---|---|
+| R0 | 0.4.1 | `bare` | `empty` |
+| R1 | 0.4.2 | `bare` | `empty` |
+| R2 | 0.4.2 | `pointer` | `pointer` |
+| R3 | a local build, documentation variant A | `pointer` | `pointer` |
+| R4 | a local build, documentation variant B | `pointer` | `pointer` |
+
+0.4.2 is 0.4.1 plus `llms.txt` at the package root, `docs/aws-cdk-differences.md`,
+`@example` blocks and service-named namespace aliases; its dependencies are
+unchanged. What R3 and R4 change is written here before either starts.
+
+**Sample.** The 20 specs whose terraconstructs arm is enabled, the same 20 as
+battery 1, n=3 per spec: 60 trials per run. claude-sonnet-5, effort medium, the
+pinned Claude Code version, `--max-turns` 100, as battery 1.
+
+**Primary metrics.** Mean cost (`cost_usd`) and mean tokens (output, uncached
+input, cached input, each reported) per valid trial, per scenario form. Failed
+trials are valid and are counted. Forms are never pooled.
+
+**Secondary metrics.** Pass rate with its Wilson interval, turns, and from the
+activity breakdown the `lib-read` calls and `lib-read` characters per trial.
+
+**Comparisons.** Per scenario, the ratio of the two runs' mean per valid trial;
+per form, the median ratio and the number of scenarios where it is below 1.
+
+1. R1 against R0: the package alone.
+2. R2 against R0: package and pointer.
+3. R2 against R1: the pointer alone.
+4. R3 against R2, and R4 against R2: the variants.
+
+**Rules fixed now.**
+
+- A void trial is re-run until its spec has three valid trials; a failed trial is
+  not re-run. No spec is dropped, or reported apart, because of its result.
+- Rows are never pooled across runs, or with battery 1. Each run's rows go to
+  their own directory, because R0 and R1 share arm, model, `harness` and effort,
+  the whole cell key, and can share an equipping hash (Amendment 67).
+- The hcl-raw reference is battery 1's hcl-raw rows, and every table that uses it
+  says so. It was measured at another time and is not a concurrent control.
+- `s3-notification-on-unowned-bucket` is not like-for-like with battery 1 on this
+  arm, whose reference and catches changed in Amendment 67. It is like-for-like
+  among R0 to R4.
+- Results are reported for train and holdout specs separately as well as together
+  (13 and 7 of the 20).
+
+**The `pointer` level.** One file, `/app/project/CLAUDE.md`, which Claude Code
+loads from its working directory. It has the same bytes in all 20 tasks: the
+project uses terraconstructs, and `node_modules/terraconstructs/llms.txt` is to be
+read before the typings. No skill, no MCP server. `tuned` was not reused: it means
+the skill and MCP recipe of prereg §2.2, it is refused on holdout specs, and its
+channel does not put a file in the workspace. The level is a new `harness` value,
+so its rows never share a cell with `empty` or `tuned`. The file is in the
+equipping hash; no existing task's hash moves, because no existing task ships it.
+The task image build fails when the installed package has no `llms.txt`, so the
+level cannot be built on 0.4.1.
+
+**A change to the holdout rule.** Amendment 10 refuses any equipping on a holdout
+spec. This amendment lets a holdout spec opt into `pointer`, and only `pointer`,
+and only while the file is byte-identical to the one committed under
+`equipping/bench/library-pointer/`. The rule exists to stop equipping being fitted
+to the scenarios it is measured on; this text names no service or scenario and is
+one file for the corpus. `generator/gen.py::enforce_no_holdout_equipping` refuses
+an edited copy, a copy in a bare task, and anything shipped beside it.
+
+**Known limits.**
+
+- n=3, one model, one effort. Per-scenario ratios are noisy, and a form with one
+  spec has three trials.
+- The runs are sequential, not interleaved, so a drift of the model service over
+  time is confounded with the run.
+- The exemption above covers the pointer, not the package. The upstream change
+  added `@example` blocks to "the 30 most looked-up types". If those were counted
+  on battery 1's trajectories, the documentation was informed by holdout specs,
+  and an R1 gain may not carry to other tasks. The examples cover constructs these
+  specs use (bucket notifications, DNS-validated certificates, ECS Linux
+  parameters). The list did come from battery 1: it is the 30 most-read
+  terraconstructs types over the 60 valid terraconstructs trials of all 20 specs,
+  holdout included. The index, the differences guide and the namespace aliases
+  were generated from the whole library and took nothing from the trajectories.
+  R1 and R2 are therefore reported split by train and holdout, and a gain on
+  these specs is an upper bound for tasks whose constructs got no example.
+- The report's cost table compares within one `harness` value, so it prints no
+  hcl-raw ratio for `pointer` rows; that ratio is computed from the per-scenario
+  means in `benchmark.json`.
+
+**Gate evidence.** `make gen-all` emits 20 `pointer` tasks and changes no byte of
+any task that existed before; each differs from its bare sibling in `task.toml`
+and `environment/` only. `equipping-check` and the unit suite pass. No image was
+built and no trial has run.
+
+**What promotes this.** One valid R2 trial whose trajectory shows the instruction
+file in the agent's context, and whose row carries `harness: pointer`.

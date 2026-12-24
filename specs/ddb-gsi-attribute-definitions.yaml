@@ -600,6 +600,12 @@ arms:
       as representable as on hcl_raw and no catch moves tier
       (`hcl_modules_override` is null on all six).
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Create the DynamoDB table for the orders service.

@@ -662,6 +662,12 @@ workspace_seed:
         expected: ["$LATEST", "1"]
         pins_catch: alias-still-serves-the-previous-version
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   # THE TICKET (docs/adding-scenarios.md §3a). It states the business need, the
   # concrete change, and what "done" looks like. It names no mechanism: not

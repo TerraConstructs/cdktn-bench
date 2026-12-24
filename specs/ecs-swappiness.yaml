@@ -57,6 +57,12 @@ arms:
       not -- see swappiness-nested-attribute's own description for the
       measured drop.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Create a new Amazon ECS task definition compatible with the EC2 launch

@@ -35,7 +35,7 @@ from metrics.validate_result import validate_result  # noqa: E402
 _ARM_SUFFIX = re.compile(
     r"^(?P<spec>.+)-(?P<arm>"
     + "|".join(sorted(map(re.escape, KNOWN_ARMS), key=len, reverse=True))
-    + r")(?:-tuned(?:-stale)?)?$"
+    + r")(?:-tuned(?:-stale)?|-pointer)?$"
 )
 
 

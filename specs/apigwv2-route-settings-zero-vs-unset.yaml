@@ -81,13 +81,13 @@ arms:
   terraconstructs:
     enabled: false
     reason: >
-      terraconstructs 0.2.13 (the version
+      terraconstructs 0.4.1 (the version
       arms/terraconstructs/environment/app/package.json pins) has no
       apigatewayv2 L2 surface at all, so this scenario's subject — an HTTP
       API stage's route settings — has no typed construct to exist in on
       this arm. Checkable against the pinned package itself rather than
       against a vendored tree, because node_modules is not committed here:
-      `npm pack terraconstructs@0.2.13` and read the tarball. `lib/aws/`
+      `npm pack terraconstructs@0.4.1` and read the tarball. `lib/aws/`
       carries cloudwatch, compute, edge, encryption, iam, network, notify
       and storage; `lib/aws/compute/` carries restapi, stage, deployment,
       method, methodresponse, api-definition, api-key and apigateway-util —

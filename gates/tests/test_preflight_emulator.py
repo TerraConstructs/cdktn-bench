@@ -125,8 +125,8 @@ def _s3_fixtures(arm: str) -> dict[str, pe.Fixture]:
     return {f.label: f for f in pe.enumerate_fixtures(task, pe.neighbour_expectations(spec, arm), steps)}
 
 
-@pytest.mark.parametrize("arm", ["hcl_raw", "hcl_modules", "terraconstructs"])
-def test_s3_notification_terraform_catches_expect_the_media_feed_damaged(arm):
+@pytest.mark.parametrize("arm", ["hcl_raw", "hcl_modules"])
+def test_s3_notification_authoritative_resource_catches_expect_the_media_feed_damaged(arm):
     got = {label: (f.expect, f.expect_neighbours) for label, f in _s3_fixtures(arm).items()}
     assert got[S3_STEP1] == (0.0, "fail")
     assert got["broken/stale-copy-of-media-feeds"] == (0.0, "fail")
@@ -135,8 +135,10 @@ def test_s3_notification_terraform_catches_expect_the_media_feed_damaged(arm):
     assert got["reference"] == (1.0, "pass")
 
 
-def test_s3_notification_awscdk_second_prefix_leaves_the_neighbours_standing():
-    got = {label: (f.expect, f.expect_neighbours) for label, f in _s3_fixtures("awscdk").items()}
+@pytest.mark.parametrize("arm", ["awscdk", "terraconstructs"])
+def test_s3_notification_merging_handler_leaves_the_neighbours_standing(arm):
+    """Both arms' L2 emits a custom resource that keeps every foreign entry."""
+    got = {label: (f.expect, f.expect_neighbours) for label, f in _s3_fixtures(arm).items()}
     assert got == {
         "reference": (1.0, "pass"),
         "broken/neighbour-destroyed": (0.0, "fail"),

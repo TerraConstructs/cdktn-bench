@@ -391,6 +391,12 @@ arms:
       produces it -- that catch is excluded on this arm and the shape that
       would have been its fixture is a second, CORRECT reference instead.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Add the event-processor Lambda to the platform stack.

@@ -343,7 +343,7 @@ arms:
 
 ```yaml
 equipping:
-  levels: [tuned, tuned-stale]   # `bare` is never listed; it is always emitted
+  levels: [tuned, tuned-stale]   # or `pointer`; `bare` is never listed, it is always emitted
   reason: >
     why this scenario is (or is not) part of the equipping factorial
 ```
@@ -365,8 +365,8 @@ emitted only for the arms whose material is defined
 (`equipping/levels/<arm dirname>.<level>.yaml`); `make gen` prints a WARNING for
 every pair it therefore does not emit, so a ragged grid is stated, never silent.
 
-**Holdout discipline.** A spec assigned `holdout` in `specs/split.yaml` must list
-no levels: `generator/gen.py::generate` refuses before it writes anything, and
+**Holdout discipline.** A spec assigned `holdout` in `specs/split.yaml` may list
+no level but `pointer` (one corpus-wide text, DECISIONS.md Amendment 68): `generator/gen.py::generate` refuses before it writes anything, and
 `enforce_no_holdout_equipping` refuses again on the generated tree — tuned
 equipping is developed on the TRAIN split only (prereg §7.1, DECISIONS.md
 Amendment 10).

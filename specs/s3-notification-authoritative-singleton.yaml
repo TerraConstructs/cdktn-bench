@@ -1469,6 +1469,12 @@ arms:
       `aws_sns_topic`, and `addToResourcePolicy` provisions a real
       `snsTopicPolicy.SnsTopicPolicy` -> `aws_sns_topic_policy`).
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     The media bucket needs two things wired up.

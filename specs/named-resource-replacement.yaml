@@ -623,6 +623,12 @@ workspace_seed:
         expected: "internal-services-ssm-endpoint"
         pins_catch: rename-replaces-an-in-use-security-group
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Our security-group naming convention changed: every security group must now

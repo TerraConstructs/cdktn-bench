@@ -266,13 +266,13 @@ class Equipping(BaseModel):
 
     `bare` is never listed -- it is always emitted, and a spec listing nothing
     stays byte-identical to one written before this field existed. A HOLDOUT
-    spec must list nothing: `gen.py::enforce_no_holdout_equipping` refuses a
-    tuned task for it (prereg §7.1, DECISIONS.md Amendment 10), and the check
+    spec may list only `pointer`: `gen.py::enforce_no_holdout_equipping` refuses any
+    other level for it (prereg §7.1, DECISIONS.md Amendment 10), and the check
     runs on the generated tree rather than here so the rule has exactly one
     enforcement point.
     """
 
-    levels: list[Literal["tuned", "tuned-stale"]] = Field(default_factory=list)
+    levels: list[Literal["tuned", "tuned-stale", "pointer"]] = Field(default_factory=list)
     reason: str = EQUIPPING_DEFAULT_REASON
 
     @model_validator(mode="after")

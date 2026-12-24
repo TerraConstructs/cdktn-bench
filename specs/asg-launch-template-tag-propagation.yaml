@@ -389,6 +389,12 @@ arms:
       detour through `tag` blocks to plan green as a half-tagged fleet. Verified against real plans through the
       loopback registry, not read off the module source.
 
+equipping:
+  levels: [pointer]
+  reason: >
+    the `pointer` level is run on every spec the terraconstructs arm enables,
+    to price one instruction file that names the library's own index
+
 instruction:
   shared_body: |
     Stand up an Auto Scaling group of worker instances for the batch

@@ -25,6 +25,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from gates import aws_stub  # noqa: E402
 from gates.aws_stub import running_stub  # noqa: E402
+from gates.tuned_equipping import strip_level  # noqa: E402
 
 
 def _post(env: dict[str, str], body: bytes, headers: dict[str, str] | None = None):
@@ -204,6 +205,11 @@ class TestLifecycle:
             assert sock.connect_ex(("127.0.0.1", port)) != 0
 
 
+def _is_bare(path: Path) -> bool:
+    name = path.relative_to(REPO_ROOT).parts[2]
+    return strip_level(name) == name
+
+
 def test_reference_role_lookups_name_the_stub_role():
     """The `caller-identity-arn-as-principal` references that look the deploying
     role up by name hardcode the stub's role: renaming one without the other
@@ -215,6 +221,7 @@ def test_reference_role_lookups_name_the_stub_role():
         if "broken" not in p.parts and any(x in p.read_text() for x in lookups)
         and "cfn-exec-role" not in p.read_text()
     ]
-    assert len(refs) == 4, refs
+    # An equipping-level task mirrors its bare sibling's references.
+    assert len([p for p in refs if _is_bare(p)]) == 4, refs
     for path in refs:
         assert f'"{aws_stub.GATE_ROLE}"' in path.read_text(), path

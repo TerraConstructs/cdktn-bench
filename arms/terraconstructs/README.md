@@ -43,8 +43,9 @@ What this means and doesn't mean:
 
 ## 1. What it is, how synth works
 
-- **Package**: `terraconstructs` on npm, pinned at `0.2.24`. Peer-depends on `cdktn` (not `cdktf` — see below),
-  `constructs`, `@cdktn/provider-{aws,tls,time,docker,cloudinit,archive}`,
+- **Package**: `terraconstructs` on npm, pinned at `0.4.1`. Peer-depends on `cdktn` (not `cdktf` — see below),
+  `constructs`, `@cdktn/provider-{aws,tls,time,docker,cloudinit,archive,cfncompat}`,
+  `@cdktn/bundler-docker`,
   and two small `@aws-cdk/*` metadata packages (`cloud-assembly-schema`,
   `region-info` — reused as-is from upstream AWS CDK, unforked).
 - **`cdktn` is a rebrand/fork of `cdktf`**, not a different tool: same CLI
@@ -86,18 +87,21 @@ What this means and doesn't mean:
 
 ## 2. Version pins (and why these exact ones)
 
-Every pin is the newest release that satisfies `terraconstructs@0.2.24`'s
-`peerDependencies` (checked against npm on 2026-12-09). The pin set is recorded in
-`../../DECISIONS.md` Amendment 60.
+Every pin satisfies `terraconstructs@0.4.1`'s `peerDependencies` (checked
+against npm on 2026-12-24). The toolchain set is `../../DECISIONS.md` Amendment
+60's; Amendment 67 moves terraconstructs and adds the two peers 0.4.x introduces.
+`@cdktn/provider-aws` stays on 26.x: 0.4.x does not accept 27.
 
 | Package | Pinned | Peer range required |
 |---|---|---|
-| `terraconstructs` | `0.2.24` | — (engines: node `>=22.23.4`) |
-| `cdktn` | `0.25.2` | `^0.25.0` |
+| `terraconstructs` | `0.4.1` | — (engines: node `>=22.23.4`) |
+| `cdktn` | `0.25.2` | `^0.25.1` |
 | `cdktn-cli` | `0.25.2` | (devDep; peers `cdktn` exactly `0.25.2`, `jsii ~6.0.0`; engines node `>=22.23.4`) |
 | `constructs` | `10.8.1` | `^10.7.2` |
 | `@cdktn/provider-aws` | `26.1.0` | `^26.0.0` |
+| `@cdktn/bundler-docker` | `0.2.1` | `^0.2.1` |
 | `@cdktn/provider-archive` | `15.0.0` | `^15.0.0` |
+| `@cdktn/provider-cfncompat` | `2.1.0` | `^2.0.0` (2.1.1 needs `cdktn ^0.25.3`; both bind provider 0.4.0) |
 | `@cdktn/provider-cloudinit` | `15.0.0` | `^15.0.0` |
 | `@cdktn/provider-docker` | `17.0.1` | `^17.0.0` |
 | `@cdktn/provider-time` | `15.0.0` | `^15.0.0` |
@@ -110,6 +114,7 @@ Every pin is the newest release that satisfies `terraconstructs@0.2.24`'s
 | `terraform` (CLI, apt) | `1.17.3` | — |
 | `hashicorp/aws` (TF provider, mirrored) | `6.74.0` | fixed by `@cdktn/provider-aws@26.1.0`'s bindings: the synthesized `cdk.tf.json` pins `required_providers.aws.version` to exactly this. `arms/hcl-raw` and `arms/hcl-modules` pin the same version |
 | `hashicorp/archive` (TF provider, mirrored) | `2.8.1` | fixed by `@cdktn/provider-archive@15.0.0` |
+| `cdktn-io/cfncompat` (TF provider, mirrored) | `0.4.0` | fixed by `@cdktn/provider-cfncompat@2.1.0`; every `CustomResource` synthesizes it, and so does `addEventNotification` on an imported bucket |
 | `node` | `22.23.5` (base image `node:22.23.5-bookworm-slim`, digest-pinned) | `>=22.23.4` |
 
 `cdktf.json` sets `"sendUsageTelemetry": false`: cdktn-cli 0.25 sends usage
@@ -141,7 +146,8 @@ marketing copy):
 `QueryLanguage` support at all.** Grepped every file under
 `src/aws/compute/{state-machine.ts,state-machine-fragment.ts,
 stepfunctions-api.ts,states/*.ts,task-*.ts}` for `jsonata`/`QueryLanguage` —
-zero matches. Only classic JSONPath-mode ASL (`ResultPath`, `Parameters`,
+zero matches; the 0.4.x package has one, a comment in `tasks/batch/submit-job`
+saying the library has no JSONata support. Only classic JSONPath-mode ASL (`ResultPath`, `Parameters`,
 `InputPath` etc.) is portable. Confirmed via GitHub code search there's no
 open PR adding it either (one unrelated open PR, `#137`, ports a
 `BatchSubmitJob` SFN task — nothing about query language). This is a real,
@@ -189,7 +195,7 @@ arms/terraconstructs/
     ├── Dockerfile                node:22.23.5-bookworm-slim (digest-pinned) + pinned toolchain (§2)
     ├── preflight.sh              versions + offline `cdktn synth` + output assertions + offline `terraform init`/`validate`
     ├── terraformrc                filesystem_mirror-only CLI config (byte-for-byte same contract as arms/hcl-raw)
-    ├── mirror-src/main.tf         build-time-only: `terraform providers mirror` input (hashicorp/aws 6.74.0, hashicorp/archive 2.8.1)
+    ├── mirror-src/main.tf         build-time-only: `terraform providers mirror` input (hashicorp/aws 6.74.0, hashicorp/archive 2.8.1, cdktn-io/cfncompat 0.4.0)
     └── app/                      minimal preflight app (not a scenario task)
         ├── package.json
         ├── package-lock.json      committed — `npm ci` in the Dockerfile is reproducible
@@ -269,13 +275,16 @@ npm:             10.9.9
 typescript:      Version 6.0.3
 cdktn (cli):     0.25.2
 terraform:       1.17.3
-terraconstructs: 0.2.24
+terraconstructs: 0.4.1
 
 Generated Terraform code for the stacks: cdktn-bench-preflight
 resource types found: aws_cloudwatch_log_group, aws_s3_bucket
 OK: aws_s3_bucket + aws_cloudwatch_log_group present, retention_in_days=14
 
 === provider filesystem mirror contents ===
+/opt/terraform-plugin-mirror/registry.terraform.io/cdktn-io/cfncompat/0.4.0.json
+/opt/terraform-plugin-mirror/registry.terraform.io/cdktn-io/cfncompat/index.json
+/opt/terraform-plugin-mirror/registry.terraform.io/cdktn-io/cfncompat/terraform-provider-cfncompat_0.4.0_linux_arm64.zip
 /opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/archive/2.8.1.json
 /opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/archive/index.json
 /opt/terraform-plugin-mirror/registry.terraform.io/hashicorp/archive/terraform-provider-archive_2.8.1_linux_arm64.zip
@@ -388,20 +397,24 @@ Amendment 2.
 
 The `arm x equipping` factorial's material is corpus-wide, not per arm: it lives
 under `equipping/`, keyed `levels/terraconstructs.<level>.yaml`, and a spec opts in with
-`equipping.levels` (`../../specs/SCHEMA.md` §1.1). Three levels — `bare` (what
-this arm emits today), `tuned` (prereg §2.2's row), `tuned-stale` (H2's staleness
-cost: the same material at a pin whose version-specific facts no longer hold).
+`equipping.levels` (`../../specs/SCHEMA.md` §1.1). This arm has two levels: `bare`
+and `pointer`.
+
+- **`pointer`** is one project instruction file, `/app/project/CLAUDE.md`, that
+  sends the agent to `node_modules/terraconstructs/llms.txt` before the typings
+  (`../../DECISIONS.md` Amendment 68). terraconstructs ships that file from 0.4.2;
+  the task image build fails on a version without it.
 
 - **No tuned cell.** prereg §2.2 names tuned material for the three arms it
   defines and none for this one (added later, `../../DECISIONS.md` Amendments 2 and
   46). Inventing a cell here would be unregistered equipping, so
-  `equipping/levels/terraconstructs.*.yaml` does not exist, the grid is left
+  `equipping/levels/terraconstructs.tuned.yaml` does not exist, the grid is left
   ragged, and `make gen` prints a WARNING naming the omitted pair for every spec
   that opts in — the blank cell is stated, never silent.
 
-A tuned task of this arm differs from its bare sibling in exactly two paths —
-`task.toml` (`skills_dir` + `[[environment.mcp_servers]]`) and `environment/`
-(`equipping/` plus one appended `COPY equipping/ /opt/equipping/`). Nothing else
+A `pointer` task differs from its bare sibling in exactly two paths: `task.toml`
+(name and id) and `environment/` (`equipping/workspace-instructions.md` plus the
+appended `COPY` and package check in the Dockerfile). Nothing else
 moves: `instruction.md`, `tests/` and `solution/` are byte-identical, so the two
 levels are graded by the same oracle. `make equipping-check` /
 `make equipping-preflight` check that the declaration matches the artifact

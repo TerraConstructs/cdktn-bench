@@ -16,6 +16,7 @@ from metrics.emit_job_rows import REPO_ROOT, split_task_name
         ("apigw-openapi-hcl-modules", ("apigw-openapi", "hcl-modules")),
         ("sfn-jsonata-awscdk-tuned", ("sfn-jsonata", "awscdk")),
         ("sfn-jsonata-terraconstructs-tuned-stale", ("sfn-jsonata", "terraconstructs")),
+        ("ecs-swappiness-terraconstructs-pointer", ("ecs-swappiness", "terraconstructs")),
         ("smoke", None),
         ("no-such-spec-awscdk", None),
     ],

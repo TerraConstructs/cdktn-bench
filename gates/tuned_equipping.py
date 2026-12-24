@@ -27,6 +27,8 @@ import sys
 from pathlib import Path
 
 from gates.equipping import (
+    _LEVEL_SUFFIXES,
+    WORKSPACE_INSTRUCTIONS_REL_PATH,
     EquippingLabelMismatch,
     _discover_equipping_files,
     equipping_level,
@@ -40,6 +42,7 @@ TASKS_DIR = REPO_ROOT / "tasks"
 # rather than imported: `generator/` is host-only tooling and `gates/` must not
 # depend on it, so the two are held equal by test instead.
 CONTAINER_EQUIPPING_ROOT = "/opt/equipping"
+CONTAINER_WORKSPACE_INSTRUCTIONS = "/app/project/CLAUDE.md"
 
 
 def static_defects(task_dir: str | Path) -> list[str]:
@@ -61,6 +64,23 @@ def static_defects(task_dir: str | Path) -> list[str]:
             defects.append(
                 f"bare task ships equipping files: {sorted(files)} — a bare row's "
                 f"container must hold no skill or MCP config"
+            )
+        return defects
+
+    if level == "pointer":
+        if files != {WORKSPACE_INSTRUCTIONS_REL_PATH.as_posix()}:
+            defects.append(f"a pointer task ships more than its one file: {sorted(files)}")
+        if not (task_dir / WORKSPACE_INSTRUCTIONS_REL_PATH).read_text().strip():
+            defects.append(f"{WORKSPACE_INSTRUCTIONS_REL_PATH} is empty")
+        dockerfile = task_dir / "environment" / "Dockerfile"
+        copy_line = (
+            f"COPY {WORKSPACE_INSTRUCTIONS_REL_PATH.relative_to('environment')} "
+            f"{CONTAINER_WORKSPACE_INSTRUCTIONS}"
+        )
+        if not dockerfile.is_file() or copy_line not in dockerfile.read_text():
+            defects.append(
+                f"environment/Dockerfile does not carry `{copy_line}`, so the "
+                f"instruction file is in the build context and not in the image"
             )
         return defects
 
@@ -122,11 +142,18 @@ def static_defects(task_dir: str | Path) -> list[str]:
 LEVEL_OWNED_PATHS = ("task.toml", "environment")
 
 
+def strip_level(name: str) -> str:
+    """A task directory name without its equipping-level suffix."""
+    for suffix in _LEVEL_SUFFIXES:
+        if name.endswith(suffix):
+            return name.removesuffix(suffix)
+    return name
+
+
 def bare_sibling(task_dir: str | Path) -> Path:
     """The `bare` task this tuned task is a level of."""
     task_dir = Path(task_dir)
-    name = task_dir.name.removesuffix("-tuned-stale").removesuffix("-tuned")
-    return task_dir.parent / name
+    return task_dir.parent / strip_level(task_dir.name)
 
 
 def oracle_identity_defects(task_dir: str | Path) -> list[str]:
@@ -197,11 +224,11 @@ def image_defects(task_dir: str | Path, image_ref: str) -> list[str]:
 
 
 def tuned_task_dirs() -> list[Path]:
-    """Every generated task at a tuned level, by directory name."""
+    """Every generated task at a level above `bare`, by directory name."""
     return sorted(
         p
         for p in TASKS_DIR.glob("*/*")
-        if p.is_dir() and (p.name.endswith("-tuned") or p.name.endswith("-tuned-stale"))
+        if p.is_dir() and p.name.endswith(_LEVEL_SUFFIXES)
     )
 
 
@@ -210,9 +237,7 @@ def _arm_image(task_dir: Path) -> str:
 
     Read off the directory name, longest arm first so `hcl-raw` cannot shadow a
     future arm whose name ends in it."""
-    name = task_dir.name
-    for suffix in ("-tuned-stale", "-tuned"):
-        name = name.removesuffix(suffix)
+    name = strip_level(task_dir.name)
     for arm in sorted(("awscdk", "hcl-raw", "hcl-modules", "terraconstructs"), key=len, reverse=True):
         if name.endswith("-" + arm):
             return f"cdktn-bench/{arm}:dev"

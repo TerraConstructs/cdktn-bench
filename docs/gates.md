@@ -391,6 +391,7 @@ What it checks, per generated task:
 | check | catches |
 |---|---|
 | `equipping_level` / `harness_for_task` | a `-tuned` dir declaring no equipping (a bare trial published as tuned), and a bare dir carrying equipping nobody registered |
+| `static_defects` (`pointer`) | a Dockerfile that does not land the instruction file, an empty file, any skill or MCP file beside it |
 | `static_defects` | `skills_dir` resolving to nothing, a `skills_dir` outside `/opt/equipping/`, a missing Dockerfile COPY, a `stdio` server with no command, `mcp.json` disagreeing with `task.toml` |
 | `oracle_identity_defects` | any byte outside `task.toml`/`environment/` differing from the bare sibling — equipping changes the prompt surface, never the oracle |
 | `image_defects` | a declared `stdio` MCP command that is not on PATH in `cdktn-bench/<arm>:dev` |
@@ -410,7 +411,9 @@ same frontmatter `name`, same MCP list — so no in-container channel can tell t
 apart and inventing one would make the level an observable the agent could
 condition on. Whether the task is equipped AT ALL is read off `task.toml
 [environment]`, the same channel the hash folds in (scheme 2, Amendment 47) and
-the same one the holdout gate reads. `to_result_row` refuses a `harness=` argument
+the same one the holdout gate reads. `pointer` declares nothing to Harbor: its one
+file, `environment/equipping/workspace-instructions.md`, is the channel, and a
+name and a file that disagree are refused the same way. `to_result_row` refuses a `harness=` argument
 that disagrees, and refuses a record with no `task_dir` rather than defaulting.
 
 ## emit-result

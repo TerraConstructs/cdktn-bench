@@ -19,7 +19,7 @@ terraconstructs 0.2.13 has no equivalent, so the reference solution needs an
 escape hatch to reach the underlying `aws_s3_bucket_public_access_block`.
 **Benchmark impact:** recorded as a pre-registered escape-hatch tax on that arm —
 a legitimate measured cost, not a defect to hide.
-**Status:** unverified against a newer release. Re-check before filing.
+**Status:** still absent in 0.4.1 (`lib/aws/storage/bucket.d.ts`).
 
 ### T2 — UserData renders through `hashicorp/cloudinit`, making the ASG L2 unusable offline — *design constraint, possibly worth an upstream discussion*
 **Observed while:** authoring `asg-launch-template-tag-propagation`. Every
