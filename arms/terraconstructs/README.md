@@ -43,7 +43,9 @@ What this means and doesn't mean:
 
 ## 1. What it is, how synth works
 
-- **Package**: `terraconstructs` on npm, pinned at `0.4.2`. Peer-depends on `cdktn` (not `cdktf` — see below),
+- **Package**: `terraconstructs` `0.4.2-digests.1`, a local build vendored at
+  `environment/app/vendor/`: released `0.4.2` plus one props digest per
+  construct under `docs/api/`, linked from `llms.txt` (`../../DECISIONS.md` Amendment 68). Peer-depends on `cdktn` (not `cdktf` — see below),
   `constructs`, `@cdktn/provider-{aws,tls,time,docker,cloudinit,archive,cfncompat}`,
   `@cdktn/bundler-docker`,
   and two small `@aws-cdk/*` metadata packages (`cloud-assembly-schema`,
@@ -87,14 +89,14 @@ What this means and doesn't mean:
 
 ## 2. Version pins (and why these exact ones)
 
-Every pin satisfies `terraconstructs@0.4.2`'s `peerDependencies` (checked
+Every pin satisfies `terraconstructs@0.4.2-digests.1`'s `peerDependencies` (checked
 against npm on 2026-12-24). The toolchain set is `../../DECISIONS.md` Amendment
 60's; Amendment 67 moves terraconstructs and adds the two peers 0.4.x introduces.
 `@cdktn/provider-aws` stays on 26.x: 0.4.x does not accept 27.
 
 | Package | Pinned | Peer range required |
 |---|---|---|
-| `terraconstructs` | `0.4.2` | — (engines: node `>=22.23.4`) |
+| `terraconstructs` | `0.4.2-digests.1` (vendored tarball) | — (engines: node `>=22.23.4`) |
 | `cdktn` | `0.25.2` | `^0.25.1` |
 | `cdktn-cli` | `0.25.2` | (devDep; peers `cdktn` exactly `0.25.2`, `jsii ~6.0.0`; engines node `>=22.23.4`) |
 | `constructs` | `10.8.1` | `^10.7.2` |
@@ -275,7 +277,7 @@ npm:             10.9.9
 typescript:      Version 6.0.3
 cdktn (cli):     0.25.2
 terraform:       1.17.3
-terraconstructs: 0.4.2
+terraconstructs: 0.4.2-digests.1
 
 Generated Terraform code for the stacks: cdktn-bench-preflight
 resource types found: aws_cloudwatch_log_group, aws_s3_bucket

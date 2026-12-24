@@ -7,7 +7,11 @@
 # mirror for the arm's validate/plan gate (no apply, no credentials — see
 # ../README.md and docs/aws-bench-guide.md §7c).
 #
-# Versions satisfy terraconstructs@0.4.2's peerDependencies (and node
+# terraconstructs is a local build, released 0.4.2 plus one props digest per
+# construct under docs/api, linked from its llms.txt
+# (DECISIONS.md Amendment 68); npm installs it from app/vendor.
+#
+# Versions satisfy terraconstructs@0.4.2-digests.1's peerDependencies (and node
 # >=22.23.4, its and cdktn-cli's engines floor); see ../README.md
 # "Version pins".
 #
@@ -29,7 +33,7 @@ ARG TARGETARCH
 
 # The npm pins below are documentation: app/package-lock.json is what
 # `npm ci` installs, and the two must agree.
-ARG TERRACONSTRUCTS_VERSION=0.4.2
+ARG TERRACONSTRUCTS_VERSION=0.4.2-digests.1
 ARG CDKTN_VERSION=0.25.2
 ARG CDKTN_CLI_VERSION=0.25.2
 ARG CONSTRUCTS_VERSION=10.8.1
@@ -161,8 +165,14 @@ RUN ARCH=$(uname -m) && \
 WORKDIR /app/project
 
 # --- minimal preflight app: proves offline `cdktn synth` -> Terraform JSON ---
+# terraconstructs is a `file:` tarball. npm unpacks it into node_modules, so the
+# tarball is deleted from the project directory the agent works in. The last
+# command fails the build when the installed package has no digests.
 COPY app/package.json app/package-lock.json ./
-RUN npm ci
+COPY app/vendor ./vendor
+RUN npm ci \
+    && rm -rf vendor \
+    && test -s node_modules/terraconstructs/docs/api/aws/compute/LambdaFunction.md
 
 COPY app/cdktf.json ./cdktf.json
 COPY app/tsconfig.json ./tsconfig.json

@@ -7,7 +7,7 @@
     "synth": "cdktn synth"
   },
   "dependencies": {
-    "terraconstructs": "0.4.2",
+    "terraconstructs": "file:vendor/terraconstructs-0.4.2-digests.1.tgz",
     "cdktn": "0.25.2",
     "constructs": "10.8.1",
     "@aws-cdk/cloud-assembly-schema": "55.7.0",
