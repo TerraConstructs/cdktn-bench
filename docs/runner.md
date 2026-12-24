@@ -106,6 +106,15 @@ captured:
 | `AWS::ElastiCache::UserGroup` | `default.iam-user-group` | `default.*` |
 | `AWS::SSM::PatchBaseline` | AWS-provided baselines | ARN owned by the AWS baseline account for us-east-1 |
 | `AWS::SecurityHub::Standard` | published standards | ARN with an empty account |
+| `AWS::SSO::Instance` | the organization's IAM Identity Center instance | ARN listed in `CDKTN_BENCH_ORG_IDENTITY_CENTER_INSTANCES` |
+
+The Identity Center rule is the one not owned by AWS: an organization instance
+belongs to the management account, is listed in every member account and can be
+deleted from none, and its ARN has no account in it. The operator names it in
+the variable (comma-separated ARNs, read from `sso-admin list-instances` in the
+management account); unset, every instance counts as new, so an account-level
+instance created in a shard still surfaces. A reset must never be the fix for
+it. Re-capturing the baselines with `env setup` makes the rule unnecessary.
 
 The GameLift lister carries no CloudFormation type, so its locations land in
 the service's synthetic bucket, which upstream's `AWS::GameLift::Location` rule

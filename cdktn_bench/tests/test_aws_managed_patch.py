@@ -15,6 +15,14 @@ from aws_bench.resource_management.verify import comparators
 from cdktn_bench import aws_managed_patch
 from cdktn_bench import cli  # noqa: F401 - importing the CLI installs the patch
 
+_ORG_INSTANCE = "arn:aws:sso:::instance/ssoins-1111aaaa2222bbbb"
+
+
+@pytest.fixture(autouse=True)
+def _org_instance_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(aws_managed_patch.ORG_IDENTITY_CENTER_ENV, f" {_ORG_INSTANCE} ,")
+
+
 AWS_OWNED = {
     "AWS::gamelift::*": ["us-east-1", "ap-northeast-3", "us-east-1-atl-2", "us-west-2-phx-2"],
     "AWS::ElastiCache::User": ["default", "default.iam-user"],
@@ -25,6 +33,7 @@ AWS_OWNED = {
     "AWS::SecurityHub::Standard": [
         "arn:aws:securityhub:us-east-1::standards/cri-profile/v/2.2.0"
     ],
+    "AWS::SSO::Instance": [_ORG_INSTANCE],
 }
 
 CUSTOMER_OWNED = {
@@ -41,6 +50,7 @@ CUSTOMER_OWNED = {
     "AWS::SecurityHub::Standard": [
         "arn:aws:securityhub:us-east-1:111122223333:standards/custom/v/1.0.0"
     ],
+    "AWS::SSO::Instance": ["arn:aws:sso:::instance/ssoins-2222bbbb3333cccc"],
 }
 
 
@@ -82,3 +92,9 @@ def test_install_refuses_a_registry_of_another_shape(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(comparators, "AWS_MANAGED_FILTERS", frozenset())
     with pytest.raises(RuntimeError, match="AWS_MANAGED_FILTERS"):
         aws_managed_patch.install()
+
+
+def test_an_unnamed_identity_center_instance_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(aws_managed_patch.ORG_IDENTITY_CENTER_ENV)
+    scan = _scan({"AWS::SSO::Instance": [_ORG_INSTANCE]})
+    assert comparators.filter_aws_managed_resources(scan) == scan
