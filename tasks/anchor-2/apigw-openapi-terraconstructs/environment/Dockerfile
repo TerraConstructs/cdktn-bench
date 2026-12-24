@@ -7,7 +7,7 @@
 # mirror for the arm's validate/plan gate (no apply, no credentials — see
 # ../README.md and docs/aws-bench-guide.md §7c).
 #
-# Versions satisfy terraconstructs@0.4.1's peerDependencies (and node
+# Versions satisfy terraconstructs@0.4.2's peerDependencies (and node
 # >=22.23.4, its and cdktn-cli's engines floor); see ../README.md
 # "Version pins".
 #
@@ -29,7 +29,7 @@ ARG TARGETARCH
 
 # The npm pins below are documentation: app/package-lock.json is what
 # `npm ci` installs, and the two must agree.
-ARG TERRACONSTRUCTS_VERSION=0.4.1
+ARG TERRACONSTRUCTS_VERSION=0.4.2
 ARG CDKTN_VERSION=0.25.2
 ARG CDKTN_CLI_VERSION=0.25.2
 ARG CONSTRUCTS_VERSION=10.8.1
