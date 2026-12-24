@@ -10946,6 +10946,9 @@ image and its own job directory.
 `@example` blocks and service-named namespace aliases; its dependencies are
 unchanged. What R3 and R4 change is written here before either starts.
 
+- R3 is `terraconstructs` `0.4.2-digests.1`, 0.4.2 plus one props digest per construct under `docs/api/`, linked from `llms.txt`: upstream branch `feat/agent-docs-digests`, commit `54aa05f5af0fba4111e3d075ff8658ac41003e9a`, tarball sha256 `021c844e0cfe355e8c662fc45a90db40cba14308e5ca97170a4852808b3c7439`.
+- R4 is `terraconstructs` `0.4.2-cli.1`, 0.4.2 plus the offline `terraconstructs-api` lookup command, named in `llms.txt`: upstream branch `feat/agent-docs-cli`, commit `8cd93a0bd149bed24e7dc62650750449530fa885`, tarball sha256 `ce87599b3d5e89d5da5c87332fa39836d29dcb248c5a8c4be3ffc40661bcc986`.
+
 **Sample.** The 20 specs whose terraconstructs arm is enabled, the same 20 as
 battery 1, n=3 per spec: 60 trials per run. claude-sonnet-5, effort medium, the
 pinned Claude Code version, `--max-turns` 100, as battery 1.
