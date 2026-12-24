@@ -5,7 +5,8 @@ pre-setup baselines were captured, in-process.
 baseline as an orphan and, on any orphan, keeps the account's contamination
 flag. A default AWS creates later in every account is absent from that
 baseline, so cleanup fails closed on it forever. Each rule below matches only an
-identifier a customer cannot create or delete, so none can hide a real orphan.
+identifier that cannot be created or deleted from a shard account, so none can
+hide a real orphan.
 
 One seam: ``comparators.AWS_MANAGED_FILTERS``, the module global
 ``filter_aws_managed_resources`` reads per call. Held to that shape by
@@ -16,6 +17,7 @@ Why, evidence and removal condition: docs/runner.md "AWS-managed filter patch".
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
 
@@ -34,6 +36,18 @@ _GAMELIFT_AWS_LOCATION = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d+(-[a-z]{3}-\d+[a-z]
 # The account that owns the AWS-provided patch baselines in us-east-1.
 _AWS_PATCH_BASELINE_OWNER = "075727635805"
 
+# An organization's IAM Identity Center instance is listed in every member
+# account and can be deleted from none of them. Its ARN carries no account, so
+# the operator names it: comma-separated ARNs in this variable. Unset, every
+# instance surfaces, an account-level one created in a shard included.
+ORG_IDENTITY_CENTER_ENV = "CDKTN_BENCH_ORG_IDENTITY_CENTER_INSTANCES"
+
+
+def _is_org_identity_center_instance(identifier: str) -> bool:
+    named = os.environ.get(ORG_IDENTITY_CENTER_ENV, "")
+    return identifier in {arn.strip() for arn in named.split(",") if arn.strip()}
+
+
 #: Resource type -> predicate true for an AWS-owned identifier of that type.
 RULES: dict[str, Predicate] = {
     "AWS::gamelift::*": lambda id, _: bool(_GAMELIFT_AWS_LOCATION.match(id)),
@@ -45,6 +59,7 @@ RULES: dict[str, Predicate] = {
     "AWS::SecurityHub::Standard": lambda id, _: bool(
         re.match(r"^arn:aws:securityhub:[a-z0-9-]*::standards/", id)
     ),
+    "AWS::SSO::Instance": lambda id, _: _is_org_identity_center_instance(id),
 }
 
 _MARK = "_cdktn_aws_managed_rule"
