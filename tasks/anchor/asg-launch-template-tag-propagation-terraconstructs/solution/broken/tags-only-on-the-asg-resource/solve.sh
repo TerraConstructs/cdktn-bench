@@ -19,9 +19,8 @@ cat > lib/scenario-stack.ts <<'TS'
 import { Construct } from "constructs";
 import { AwsStack, AwsStackProps, Tags, compute } from "terraconstructs/lib/aws";
 
-// See this scenario's own reference solve.sh header comment
-// ("NoOpUserData") for why this exists -- unrelated to this fixture's own
-// mistake, just required to synth+plan offline at all.
+// Empty on purpose: the ticket asks for no instance bootstrap content.
+// Unrelated to this fixture's mistake.
 class NoOpUserData extends compute.UserData {
   readonly content = "";
   readonly contentType = undefined;

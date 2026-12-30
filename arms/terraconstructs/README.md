@@ -195,7 +195,7 @@ arms/terraconstructs/
     ├── Dockerfile                node:22.23.5-bookworm-slim (digest-pinned) + pinned toolchain (§2)
     ├── preflight.sh              versions + offline `cdktn synth` + output assertions + offline `terraform init`/`validate`
     ├── terraformrc                filesystem_mirror-only CLI config (byte-for-byte same contract as arms/hcl-raw)
-    ├── mirror-src/main.tf         build-time-only: `terraform providers mirror` input (hashicorp/aws 6.74.0, hashicorp/archive 2.8.1, cdktn-io/cfncompat 0.4.0)
+    ├── mirror-src/main.tf         build-time-only: `terraform providers mirror` input (one entry per `@cdktn/provider-*` peer of terraconstructs, except docker)
     └── app/                      minimal preflight app (not a scenario task)
         ├── package.json
         ├── package-lock.json      committed — `npm ci` in the Dockerfile is reproducible
@@ -323,7 +323,15 @@ container-run time — verified above with `docker run --network none`.
 `terraform.required_providers.aws.version = "6.74.0"` in every synthesized
 stack (verified by running this arm's own `cdktn synth` and reading the
 emitted `cdk.tf.json`'s `terraform{}` block); mirroring any other version
-makes `terraform init` fail to find a matching package. `arms/hcl-raw` and
+makes `terraform init` fail to find a matching package. The mirror carries
+every provider the pinned library can emit, one per `@cdktn/provider-*` peer
+dependency (`environment/mirror-src/main.tf`), and deliberately omits one,
+`kreuzwerker/docker`: only Docker image assets synthesize it, and building one
+needs a Docker daemon, which no arm's agent container has. A stack with an image
+asset fails `init` on the missing provider.
+`generator/tests/test_terraconstructs_image.py` holds the list to the lockfile,
+with the exclusion as one named entry, and preflight holds the versions to the
+installed bindings. `arms/hcl-raw` and
 `arms/hcl-modules` pin the same 6.74.0, so all three Terraform-shaped arms
 resolve one provider schema (`../../DECISIONS.md` Amendment 60).
 

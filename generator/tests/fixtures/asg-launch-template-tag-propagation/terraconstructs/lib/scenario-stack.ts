@@ -1,11 +1,7 @@
 import { Construct } from "constructs";
 import { AwsStack, AwsStackProps, Tags, compute } from "terraconstructs/lib/aws";
 
-// See this file's own header comment ("NoOpUserData") for why this exists:
-// every built-in UserData implementation renders through an offline-
-// unmirrored Terraform provider (hashicorp/cloudinit). This scenario's own
-// prompt never asks for instance bootstrap content, so an empty render()
-// is a correct answer, not a stand-in for one.
+// Empty on purpose: the ticket asks for no instance bootstrap content.
 class NoOpUserData extends compute.UserData {
   readonly content = "";
   readonly contentType = undefined;

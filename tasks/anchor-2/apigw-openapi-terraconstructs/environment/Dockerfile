@@ -3,9 +3,8 @@
 #
 # Toolchain: Node 22 + TypeScript + terraconstructs + cdktn/cdktn-cli + the
 # @cdktn/provider-* prebuilt bindings terraconstructs' peerDependencies require,
-# plus the `terraform` CLI + a pre-warmed hashicorp/aws provider filesystem
-# mirror for the arm's validate/plan gate (no apply, no credentials — see
-# ../README.md and docs/aws-bench-guide.md §7c).
+# plus the `terraform` CLI + a pre-warmed provider filesystem mirror for the
+# arm's validate/plan gate (no apply, no credentials — see ../README.md and docs/aws-bench-guide.md §7c).
 #
 # Versions satisfy terraconstructs@0.4.2's peerDependencies (and node
 # >=22.23.4, its and cdktn-cli's engines floor); see ../README.md
@@ -196,10 +195,12 @@ COPY app/lib ./lib
 # reward-0.0 "agent failure" in every trial of that scenario.
 RUN npx --no-install tsc -p tsconfig.json
 
-# --- pre-warm the hashicorp/aws provider filesystem mirror at the exact
-# --- version this arm's own synth output pins. Build-time network only;
-# --- nothing after this layer needs network (mirrors arms/hcl-raw's pattern
-# --- exactly — see arms/hcl-raw/environment/Dockerfile). ---
+# --- pre-warm the provider filesystem mirror with every provider the pinned
+# --- terraconstructs can synthesize except `kreuzwerker/docker`, each at the
+# --- exact version its binding emits (mirror-src/main.tf,
+# --- generator/tests/test_terraconstructs_image.py). Build-time network only;
+# --- nothing after this layer needs network. docker is out because no arm's
+# --- agent container has a Docker daemon to build an image asset with. ---
 # --- hashicorp/aws is the same version arms/hcl-raw and arms/hcl-modules mirror
 # --- (Amendment 60: one provider version across the Terraform-shaped arms).
 WORKDIR /opt/mirror-src

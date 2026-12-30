@@ -21,13 +21,14 @@ escape hatch to reach the underlying `aws_s3_bucket_public_access_block`.
 a legitimate measured cost, not a defect to hide.
 **Status:** still absent in 0.4.1 (`lib/aws/storage/bucket.d.ts`).
 
-### T2 — UserData renders through `hashicorp/cloudinit`, making the ASG L2 unusable offline — *design constraint, possibly worth an upstream discussion*
+### T2 — UserData renders through `hashicorp/cloudinit`, making the ASG L2 depend on a mirrored provider offline — *design constraint, possibly worth an upstream discussion*
 **Observed while:** authoring `asg-launch-template-tag-propagation`. Every
 built-in UserData path renders via the `hashicorp/cloudinit` provider. In a
-hermetic (offline mirror) environment that provider is absent, so no idiomatic
-terraconstructs solution can synth.
-**Benchmark impact:** blocked that arm offline. Either the provider joins the
-mirror, or the arm is disabled for the scenario with a checkable reason.
+hermetic environment whose mirror lacks that provider, an idiomatic
+terraconstructs solution synthesizes and then fails `terraform init`.
+**Benchmark impact:** a mirror without it scores a correct solution 0.0, so the
+arm's mirror carries every provider the library can emit except
+`kreuzwerker/docker` (`DECISIONS.md` Amendment 69).
 **Worth raising upstream:** a pure-string UserData path with no provider
 dependency would make the construct usable in air-gapped/hermetic pipelines —
 a real-world constraint, not just ours.

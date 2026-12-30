@@ -317,54 +317,18 @@ arms:
       `data "aws_availability_zones"` lookup (aws-stack.js:418) -- the
       reference solution passes `availabilityZones` explicitly (see this
       file's header comment).
-      PRE-REGISTERED ARM-LEVEL CONFOUND, added 2026-08-22 (repair round):
-      every built-in `compute.UserData` subclass's `render()`
-      (lib/aws/compute/user-data.js, all four implementations --
-      `LinuxUserData`, `WindowsUserData`, `CustomUserData`,
-      `MultipartUserData`) unconditionally constructs a
-      `dataCloudinitConfig.DataCloudinitConfig` (the `hashicorp/cloudinit`
-      provider). `compute.MachineImage.genericLinux()` -- the literal-AMI
-      image factory this scenario's own reference solution must use per D2
-      -- does NOT avoid this: `GenericLinuxImage.getImage()`
-      (machine-image.js) defaults `userData: this.props.userData ??
-      UserData.forLinux()`, so unless a solution passes its own `userData`
-      explicitly, the synthesized stack always names `hashicorp/cloudinit`
-      in `required_providers`. That provider is NOT in this arm's offline
-      mirror (arms/terraconstructs/environment/mirror-src/main.tf mirrors
-      only `hashicorp/aws` and `hashicorp/archive`; adding a fourth
-      provider is a batch-wide mirror-delta decision per this batch's own
-      §0.3, out of this single spec's authoring scope, and is not made
-      here). Confirmed directly: a draft reference solution that let
-      `genericLinux()`'s default stand synthesized cleanly (cdktn's own
-      "matching provider construct" validation is satisfied by registering
-      the construct) but the subsequent offline `terraform init`
-      `static_tiers.sh` runs failed mirror coverage with
-      `provider(s) required by this artifact are MISSING from the arm
-      image's own offline mirror: registry.terraform.io/hashicorp/
-      cloudinit@2.4.0 (mirror has: nothing)`. The oracle-correct fix (see
-      this scenario's own terraconstructs solve.sh) is a minimal
-      `UserData` subclass whose `render()` returns a plain empty string,
-      passed explicitly via `GenericLinuxImageProps.userData` -- checked
-      before the library default. This is a REAL, PRE-REGISTERED CONFOUND
-      on this arm, stated honestly rather than papered over: this
-      scenario's prompt never asks for instance bootstrap content, so nothing
-      about the trap this scenario is designed to measure (tag
-      propagation to launched instances and volumes) requires it, but an
-      agent that never discovers the empty-`UserData` workaround scores
-      below 1.0 here for a reason that is orthogonal to the tag-propagation
-      trap -- i.e., on the terraconstructs arm, a sub-1.0 reward on this
-      scenario is NOT interpretable as evidence about tag-propagation
-      alone; it may instead (or additionally) reflect this arm's
-      `hashicorp/cloudinit` mirror gap. This does not depend on anything
-      in the agent-visible prompt or environment naming the pitfall: no
-      seeded file, comment, or instruction text discloses the cloudinit gap
-      or the empty-`UserData` shape anywhere the agent can see it (verified
-      by re-reading `tasks/anchor/asg-launch-template-tag-propagation-
-      terraconstructs/instruction.md` and every file under that task's
-      `environment/` in full); the confound is disclosed here, operator-
-      side, precisely so a reader of results does not misattribute a
-      terraconstructs miss to the tag-propagation trap without checking
-      which failure actually occurred.
+      PROVIDER NOTE: every built-in `compute.UserData` subclass's `render()`
+      (lib/aws/compute/user-data.js) constructs a `DataCloudinitConfig`, and
+      `compute.MachineImage.genericLinux()` defaults its user data to
+      `UserData.forLinux()`, so an idiomatic solution names
+      `hashicorp/cloudinit` in `required_providers`. The arm's offline mirror
+      must carry it at the version `@cdktn/provider-cloudinit` emits
+      (arms/terraconstructs/environment/mirror-src/main.tf); on an image
+      without it, a correct solution fails `terraform init` and its 0.0 is a
+      harness failure, not evidence about tag propagation (DECISIONS.md
+      Amendment 69). The reference solution passes an empty `UserData`
+      subclass, which is equally correct: the prompt asks for no instance
+      bootstrap content.
 
   hcl_modules:
     enabled: true

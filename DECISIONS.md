@@ -11027,3 +11027,83 @@ built and no trial has run.
 
 **What promotes this.** One valid R2 trial whose trajectory shows the instruction
 file in the agent's context, and whose row carries `harness: pointer`.
+
+## Amendment 69 — the terraconstructs arm's mirror carries every provider the pinned library can emit except docker, and `asg-launch-template-tag-propagation` rows from before that are harness failures — DRAFT
+
+**Rule.** The terraconstructs image's provider mirror holds one Terraform
+provider for each `@cdktn/provider-*` package the pinned terraconstructs
+peer-depends on, at the exact version the installed binding emits, except the one
+named exclusion, `kreuzwerker/docker`. Whether a scenario is expected to need a
+provider is not a criterion. This replaces Amendment 67's statement that
+`hashicorp/time` and `hashicorp/cloudinit` stay unmirrored; docker still does.
+
+**Why.** The image installs providers from its mirror only. A provider the library
+emits and the mirror lacks fails `terraform init` for a correct solution, and the
+0.0 looks like a wrong answer. Every built-in `compute.UserData` renders through
+`hashicorp/cloudinit`, so the idiomatic Auto Scaling group could not pass.
+
+| Binding (lockfile) | Provider it emits | Mirror |
+|---|---|---|
+| @cdktn/provider-aws 26.1.0 | `hashicorp/aws` 6.74.0 | unchanged |
+| @cdktn/provider-archive 15.0.0 | `hashicorp/archive` 2.8.1 | unchanged |
+| @cdktn/provider-cfncompat 2.1.0 | `cdktn-io/cfncompat` 0.4.0 | unchanged |
+| @cdktn/provider-cloudinit 15.0.0 | `hashicorp/cloudinit` 2.4.1 | added |
+| @cdktn/provider-docker 17.0.1 | `kreuzwerker/docker` 4.7.0 | excluded |
+| @cdktn/provider-time 15.0.0 | `hashicorp/time` 0.14.2 | added |
+| @cdktn/provider-tls 15.0.0 | `hashicorp/tls` 4.4.2 | added |
+
+No binding was added: the lockfile already installs all seven.
+
+**Why docker is excluded.** Only Docker image assets synthesize it, and building
+one needs a Docker daemon. No arm's agent container has one, and aws-cdk's Docker
+image assets need one too, so no arm can build an image asset. Mirroring the
+provider would only move the failure from `init` to a later step, and it is slow to
+mirror (370 s of a 415 s mirror step when measured on hcl-modules).
+arms/hcl-modules excludes the same provider for the same reason.
+
+**Rows.** In the terraconstructs battery of Amendment 68, every row of
+`asg-launch-template-tag-propagation` in R0 to R4 is a harness failure, whatever
+its reward. The ground is arm parity: aws-cdk-lib renders user data as a plain
+string with no extra provider, and the two HCL arms need none, so only the
+terraconstructs agent was graded on working around a provider missing from the
+bench image. The rows are listed as harness failures, with their count, and are not
+evidence about the library, its documentation or the scenario's trap. They enter no
+pass rate and no cost or token comparison: the tokens were partly spent on the
+missing provider. This is an exception to Amendment 68's rule that no spec is
+dropped, or reported apart, because of its result: the ground is the missing
+provider, which is a property of the image and the same in all five runs, not the
+reward.
+
+Battery 1's three terraconstructs rows for this scenario get the same treatment:
+all three verifier logs show the `hashicorp/cloudinit` lookup failure.
+
+**Re-run.** The scenario is re-run on the new image for the untuned 0.4.2
+configuration (R1's: `bare`), three trials, which is also the promotion run. The
+rows are reported separately and are not pooled with R0 to R4. Re-running the other
+configurations is optional.
+
+**Enforcement.**
+
+- `generator/tests/test_terraconstructs_image.py` fails when a provider binding in
+  the lockfile's terraconstructs entry has no mirror entry, or when a binding's
+  installed version is not the one its mirror entry was read from. The exclusion is
+  one named entry in the test.
+- The arm's `preflight.sh` reads each installed binding's own metadata and fails
+  when the mirror lacks that provider at that version, docker excepted.
+
+**What it invalidates.** The Dockerfile's mirror layer changes, so the arm image
+and the equipping hash of every terraconstructs task move. Rows from the new image
+are not pooled with R0 to R4. The other arms are untouched.
+
+**Open.**
+1. `make build-arms` for this arm, then `make preflight` on the built image. No
+   image was built for this amendment.
+2. `metrics/tokens_to_green.py` drops only rows that are not `valid`, and these
+   rows are `valid`. A report over battery 1 or R0 to R4 must filter them by
+   scenario until the metrics code carries the exclusion.
+
+**What promotes this.** The image built from the committed Dockerfile with
+preflight green, and one live terraconstructs trial of
+`asg-launch-template-tag-propagation` whose `terraform init` installs
+`hashicorp/cloudinit` from the mirror.
+

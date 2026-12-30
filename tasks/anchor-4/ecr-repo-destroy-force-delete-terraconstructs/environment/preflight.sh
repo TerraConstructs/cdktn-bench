@@ -7,7 +7,10 @@
 #    bindings are prebuilt npm packages).
 # 3. Checks the synthesized output is valid Terraform JSON containing the
 #    expected resource types, so a no-op synth cannot pass.
-# 4. Runs `terraform init` + `terraform validate` on the synthesized
+# 4. Checks the local provider mirror holds, for every provider binding
+#    terraconstructs peer-depends on, the exact version that binding emits.
+#    kreuzwerker/docker is the one exclusion (see mirror-src/main.tf).
+# 5. Runs `terraform init` + `terraform validate` on the synthesized
 #    cdk.tf.json from the local provider mirror (see
 #    /etc/terraform.d/cli.tfrc). `terraform plan` needs AWS credentials and is
 #    not run here.
@@ -63,6 +66,43 @@ NODE
 echo
 echo "=== provider filesystem mirror contents ==="
 find /opt/terraform-plugin-mirror -type f | sort
+
+echo
+echo "=== provider filesystem mirror covers every installed binding but the excluded one ==="
+node <<'NODE'
+const fs = require("fs");
+// Image assets need a Docker daemon, which this container does not have.
+const NOT_MIRRORED = ["kreuzwerker/docker"];
+const manifest = (name) =>
+  JSON.parse(fs.readFileSync(`node_modules/${name}/package.json`, "utf8"));
+
+const bindings = Object.keys(manifest("terraconstructs").peerDependencies || {})
+  .filter((name) => name.startsWith("@cdktn/provider-"));
+if (bindings.length === 0) {
+  console.error("FAIL: terraconstructs declares no @cdktn/provider-* peer dependency");
+  process.exit(1);
+}
+
+let missing = 0;
+for (const binding of bindings) {
+  const { name, version } = manifest(binding).cdktn.provider;
+  if (NOT_MIRRORED.some((source) => name.endsWith(`/${source}`))) {
+    console.log(`SKIP: ${binding} emits ${name} ${version}, excluded from the mirror`);
+    continue;
+  }
+  const index = `/opt/terraform-plugin-mirror/${name}/index.json`;
+  const mirrored = fs.existsSync(index)
+    ? Object.keys(JSON.parse(fs.readFileSync(index, "utf8")).versions)
+    : [];
+  const ok = mirrored.includes(version);
+  if (!ok) missing += 1;
+  console.log(
+    `${ok ? "OK" : "FAIL"}: ${binding} emits ${name} ${version}` +
+      (ok ? "" : `, mirror has: ${mirrored.join(", ") || "nothing"}`),
+  );
+}
+process.exit(missing === 0 ? 0 : 1);
+NODE
 
 STACK_DIR="cdktf.out/stacks/service-image-registry"
 echo
