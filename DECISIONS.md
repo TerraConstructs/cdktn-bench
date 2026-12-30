@@ -11107,3 +11107,40 @@ preflight green, and one live terraconstructs trial of
 `asg-launch-template-tag-propagation` whose `terraform init` installs
 `hashicorp/cloudinit` from the mirror.
 
+## Amendment 70 — one battery on a smaller model asks whether the awscdk advantage over terraconstructs comes from the model knowing aws-cdk-lib — DRAFT
+
+**Question.** On claude-sonnet-5 the terraconstructs arm costs about 2.5 times the
+awscdk arm at a similar pass rate. One explanation is training familiarity: the
+model writes aws-cdk-lib from memory and has to read terraconstructs. A smaller
+model remembers less of both. Registered before the run.
+
+**Hypothesis.** The ratio of terraconstructs to awscdk mean cost per valid trial is
+lower on the smaller model than on claude-sonnet-5, per scenario form. If it is the
+same or higher, familiarity is not the explanation this battery supports. A lower
+pass rate on awscdk and hcl-raw than on claude-sonnet-5 is expected and is not the
+test.
+
+**Run.** claude-haiku-5-5, three arms at `bare`: hcl-raw, awscdk, terraconstructs
+0.4.2 on the image of Amendment 69. The 20 specs of battery 1, n=3 per cell: 180
+trials. The pinned Claude Code version and `--max-turns` 100 as battery 1. Effort
+medium when the model accepts it; when it does not, the default, and the rows say
+which.
+
+**Reference.** The claude-sonnet-5 rows of battery 1 (hcl-raw, awscdk) and of R1
+(terraconstructs 0.4.2), less the rows Amendment 69 excludes. They are from other
+days and, for terraconstructs, from the image before Amendment 69; the report says
+so beside every ratio.
+
+**Metrics.** Amendment 68's: mean cost and mean tokens (output, uncached input,
+cached input) per valid trial and pass rate with its Wilson interval, per scenario
+form, plus turns. Model is a pooling dimension like effort: no row of this battery
+is pooled with a claude-sonnet-5 row. Dollar cost follows the model's price, so the
+cross-model comparison is the ratio between arms and the token counts, never
+dollars against dollars.
+
+**Limits.** n=3 per cell and one model. A trial that ends because the model could
+not drive the tools is counted apart from a wrong answer when the trajectory shows
+it. The battery cannot separate familiarity from the two libraries' differences in
+documentation and size; it can only fail to support it.
+
+**What promotes this.** The battery finishing with rows emitted for all three arms.
