@@ -73,7 +73,7 @@
     "model": {
       "type": "string",
       "minLength": 1,
-      "description": "Bare Anthropic-API model name passed to the agent harness, e.g. \"claude-sonnet-5\" or \"claude-haiku-4-5-20251001\" (not a Bedrock ARN/us.anthropic.* id)."
+      "description": "Model name passed to the agent harness. A bare Anthropic-API name, e.g. \"claude-sonnet-5\" or \"claude-haiku-4-5-20251001\" (not a Bedrock ARN/us.anthropic.* id); on a `custom_endpoint` row, the id the endpoint serves the model under, unchanged."
     },
     "harness": {
       "type": "string",
@@ -222,7 +222,26 @@
     "cost_usd": {
       "type": "number",
       "minimum": 0,
-      "description": "Claude Code's own total_cost_usd from the session's terminal result event (harbor AgentContext.cost_usd, or gates/emit_result.py's stream-transcript fallback when harbor recorded none), summed over steps for a multi-step trial (TrialResult.compute_token_cost_totals()). Absent when no cost was reported; metrics/tokens_to_green.py never imputes it and reports a cell holding such a valid row with a null cost-to-green."
+      "description": "Claude Code's own total_cost_usd from the session's terminal result event (harbor AgentContext.cost_usd, or gates/emit_result.py's stream-transcript fallback when harbor recorded none), summed over steps for a multi-step trial (TrialResult.compute_token_cost_totals()). Absent when no cost was reported, and always absent on a `custom_endpoint` row (metrics/validate_result.py refuses one that carries it): Claude Code prices from its own table of Anthropic models, which says nothing about another model on another server. metrics/tokens_to_green.py never imputes it and reports a cell holding such a valid row with a null cost-to-green."
+    },
+    "custom_endpoint": {
+      "const": true,
+      "description": "OPTIONAL, ABSENT on every trial that ran against Anthropic. Present (true) when scripts/run-bench.sh --model-endpoint pointed Claude Code at an operator-supplied Anthropic-compatible endpoint, read by gates/emit_result.py::read_model_endpoint from the trial's config.json. The endpoint's URL and token are recorded nowhere. Such a row always carries `endpoint_label` and `context_limit_tokens` and never `cost_usd` (metrics/validate_result.py). DECISIONS.md Amendment 74, the local-model comparison."
+    },
+    "endpoint_label": {
+      "type": "string",
+      "pattern": "^(?!.*://)[A-Za-z0-9][A-Za-z0-9._/:+-]{0,119}$",
+      "description": "Only on a `custom_endpoint` row. The operator's name for the served configuration (server version, model, quantisation, slots and context per slot, e.g. \"server-1.2.3/model-35b/q8/5x204800\"), never a hostname. A pooling dimension together with `model`: metrics/tokens_to_green.py::row_model keys cells on both, so two configurations of one model id never share a cell."
+    },
+    "context_limit_tokens": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Only on a `custom_endpoint` row. The tokens of context the endpoint serves per request, as the operator declared it (--context-limit); also the value Claude Code ran with as CLAUDE_CODE_MAX_CONTEXT_TOKENS. A trial with a call whose prompt reached it is emitted invalid-infra (`endpoint-truncation`)."
+    },
+    "max_prompt_tokens": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Only on a `custom_endpoint` row, ABSENT when no call reported usage. The largest prompt any one model call reported (uncached, cache-read and cache-written input together), from the stream transcript. Read against `context_limit_tokens` it is the trial's headroom before truncation."
     },
     "n_llm_calls": {
       "type": "integer",

@@ -114,6 +114,14 @@ def row_effort(row: dict[str, Any]) -> str:
     return row.get("effort") or DEFAULT_EFFORT
 
 
+def row_model(row: dict[str, Any]) -> str:
+    """The model as a pooling dimension. A row from an operator-supplied
+    endpoint is keyed on its served configuration too, so one model id at two
+    quantisations or context sizes never shares a cell (Amendment 74)."""
+    label = row.get("endpoint_label")
+    return f"{row['model']} @ {label}" if label else row["model"]
+
+
 # A row without `cli_version` ran a CLI nobody recorded: rows emitted before
 # the field existed, and trials whose agent never started.
 UNKNOWN_CLI_VERSION = "unknown"
@@ -388,7 +396,7 @@ def cell_key(row: dict[str, Any]) -> tuple[str, str, str, str, str]:
             "cell_key: row carries no scenario_form -- refusing to pool it "
             "into any cell"
         )
-    return row["scenario_form"], row["arm"], row["model"], row["harness"], row_effort(row)
+    return row["scenario_form"], row["arm"], row_model(row), row["harness"], row_effort(row)
 
 
 def _order_stats(values: list[float]) -> dict[str, float | int] | None:
@@ -1122,7 +1130,7 @@ def build_effort_frontier(scenario_form: str, rows: list[dict[str, Any]]) -> lis
     for scope in FRONTIER_SCOPES:
         grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
         for row in scoped[scope]:
-            key = (row["arm"], row["model"], row["harness"], row_effort(row))
+            key = (row["arm"], row_model(row), row["harness"], row_effort(row))
             grouped.setdefault(key, []).append(row)
         for (arm, model, harness, effort), cell_rows in sorted(grouped.items()):
             valid = [r for r in cell_rows if r["validity_class"] == "valid"]
@@ -1212,7 +1220,7 @@ def build_cost_ratio(rows: list[dict[str, Any]]) -> dict[str, Any]:
     for r in rows:
         if r.get("validity_class") != "valid":
             continue
-        key = (r["model"], r["harness"], row_effort(r), _scenario_identity(r), r["arm"])
+        key = (row_model(r), r["harness"], row_effort(r), _scenario_identity(r), r["arm"])
         groups.setdefault(key, []).append(r)
 
     per_scenario: list[dict[str, Any]] = []
@@ -1263,6 +1271,111 @@ def build_cost_ratio(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "n_cheaper": sum(1 for x in s["ratios"] if x < 1.0),
                 "n_scenarios_no_baseline": s["n_no_baseline"],
                 "n_scenarios_missing_cost": s["n_missing_cost"],
+            }
+            for (arm, model, harness, effort), s in sorted(summary.items())
+        ],
+        "per_scenario": per_scenario,
+    }
+
+
+# The arm the token and call ratios are read against: the local-model
+# comparison registers terraconstructs over awscdk and hcl-raw over awscdk
+# (Amendment 74).
+ARM_RATIO_BASELINE_ARM = "awscdk"
+
+ARM_RATIO_MEASURES: dict[str, Any] = {
+    "tokens_output": lambda r: r.get("tokens_output"),
+    "tokens_input_uncached": lambda r: (
+        None if r.get("tokens_input") is None else r["tokens_input"] - _row_tokens_cached(r)
+    ),
+    "tokens_input_cached": lambda r: None if r.get("tokens_input") is None else _row_tokens_cached(r),
+    "tokens_input": lambda r: r.get("tokens_input"),
+    "n_llm_calls": lambda r: r.get("n_llm_calls"),
+}
+
+VOID_CLASS = "invalid-infra"
+
+
+def _mean_measure(rows: list[dict[str, Any]], measure: str) -> float | None:
+    """Mean of one measure over the valid rows, or None when any lacks it."""
+    values = [ARM_RATIO_MEASURES[measure](r) for r in rows]
+    if not values or any(v is None for v in values):
+        return None
+    return statistics.fmean(float(v) for v in values)
+
+
+def build_arm_ratio(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per scenario, an arm's mean tokens and LLM calls per valid trial over
+    awscdk's, within one form and one (model, harness, effort) stratum;
+    summarized per arm as the median ratio of each measure. These ratios, not
+    dollars and not absolute token counts, are what compares across models
+    (Amendment 74, the local-model comparison).
+
+    A scenario without a valid awscdk trial contributes no ratio and is
+    counted. A measure a valid row lacks on either side, or whose awscdk mean
+    is 0, has no ratio for that scenario. Each summary line carries the valid
+    and invalid-infra row counts of the arm and of awscdk: a void rate that
+    differs between the two biases the ratio beside it."""
+    groups: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = {}
+    counts: dict[tuple[str, str, str, str], dict[str, int]] = {}
+    for r in rows:
+        stratum = (r["arm"], row_model(r), r["harness"], row_effort(r))
+        c = counts.setdefault(stratum, {"n_valid": 0, "n_void": 0})
+        if r.get("validity_class") == VOID_CLASS:
+            c["n_void"] += 1
+        if r.get("validity_class") != "valid":
+            continue
+        c["n_valid"] += 1
+        groups.setdefault((*stratum[1:], _scenario_identity(r), r["arm"]), []).append(r)
+
+    per_scenario: list[dict[str, Any]] = []
+    summary: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for (model, harness, effort, scenario, arm), arm_rows in sorted(groups.items()):
+        if arm == ARM_RATIO_BASELINE_ARM:
+            continue
+        s = summary.setdefault(
+            (arm, model, harness, effort),
+            {"ratios": {m: [] for m in ARM_RATIO_MEASURES}, "n_no_baseline": 0, "n_scenarios": 0},
+        )
+        base_rows = groups.get((model, harness, effort, scenario, ARM_RATIO_BASELINE_ARM))
+        if not base_rows:
+            s["n_no_baseline"] += 1
+            continue
+        s["n_scenarios"] += 1
+        ratios: dict[str, float | None] = {}
+        for measure in ARM_RATIO_MEASURES:
+            mean, base = _mean_measure(arm_rows, measure), _mean_measure(base_rows, measure)
+            ratios[measure] = mean / base if mean is not None and base else None
+            if ratios[measure] is not None:
+                s["ratios"][measure].append(ratios[measure])
+        per_scenario.append(
+            {
+                "scenario": scenario,
+                "arm": arm,
+                "model": model,
+                "harness": harness,
+                "effort": effort,
+                "n_valid": len(arm_rows),
+                "n_valid_baseline": len(base_rows),
+                "ratios": ratios,
+            }
+        )
+    no_rows = {"n_valid": 0, "n_void": 0}
+    return {
+        "baseline_arm": ARM_RATIO_BASELINE_ARM,
+        "summary": [
+            {
+                "arm": arm,
+                "model": model,
+                "harness": harness,
+                "effort": effort,
+                "n_scenarios_compared": s["n_scenarios"],
+                "n_scenarios_no_baseline": s["n_no_baseline"],
+                "median_ratio": {m: statistics.median(v) if v else None for m, v in s["ratios"].items()},
+                "n_ratios": {m: len(v) for m, v in s["ratios"].items()},
+                **counts[(arm, model, harness, effort)],
+                "n_valid_baseline": counts.get((ARM_RATIO_BASELINE_ARM, model, harness, effort), no_rows)["n_valid"],
+                "n_void_baseline": counts.get((ARM_RATIO_BASELINE_ARM, model, harness, effort), no_rows)["n_void"],
             }
             for (arm, model, harness, effort), s in sorted(summary.items())
         ],
@@ -1332,6 +1445,9 @@ def build_report(
                 [r for r in rows if r["scenario_form"] == form]
             ),
             "cost_vs_hcl_raw": build_cost_ratio(
+                [r for r in rows if r["scenario_form"] == form]
+            ),
+            "arm_ratio_vs_awscdk": build_arm_ratio(
                 [r for r in rows if r["scenario_form"] == form]
             ),
         }
@@ -1635,6 +1751,8 @@ def _render_form_section(lines: list[str], form: str, block: dict[str, Any]) -> 
     lines.append("")
     _render_cost_ratio(lines, form, block["cost_vs_hcl_raw"])
     lines.append("")
+    _render_arm_ratio(lines, form, block["arm_ratio_vs_awscdk"])
+    lines.append("")
     if "activity_breakdown" in block:
         render_activity_breakdown(lines, form, block["activity_breakdown"])
         lines.append("")
@@ -1664,6 +1782,39 @@ def _render_cost_ratio(lines: list[str], form: str, ratio: dict[str, Any]) -> No
             f"{s['n_scenarios_compared']} | {_fmt(s['median_ratio'], 2)} | "
             f"{s['n_cheaper']}/{s['n_scenarios_compared']} | "
             f"{s['n_scenarios_no_baseline']} | {s['n_scenarios_missing_cost']} |"
+        )
+
+
+def _render_arm_ratio(lines: list[str], form: str, ratio: dict[str, Any]) -> None:
+    base = ratio["baseline_arm"]
+    lines.append(f"### Tokens and calls against {base} ({form})")
+    lines.append("")
+    lines.append(
+        f"Per scenario, the arm's mean per valid trial over {base}'s on the same "
+        "scenario; each cell is the median of those ratios with the number of "
+        "scenarios it rests on. Ratios compare across models; token counts do not. "
+        "`valid/void` counts the arm's valid and invalid-infra rows: a void rate that "
+        f"differs from {base}'s biases the ratio. Per-scenario ratios are in benchmark.json."
+    )
+    lines.append("")
+    if not ratio["summary"]:
+        lines.append(f"_(no valid rows on an arm other than {base})_")
+        return
+    lines.append(
+        "| Arm | Model | Harness | Effort | Scenarios compared | Output tokens | Uncached input | "
+        f"Cached input | Input total | LLM calls | valid/void | {base} valid/void | No valid {base} trial |"
+    )
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for s in ratio["summary"]:
+        cells = [
+            "n/a" if s["median_ratio"][m] is None else f"{s['median_ratio'][m]:.2f} ({s['n_ratios'][m]})"
+            for m in ARM_RATIO_MEASURES
+        ]
+        lines.append(
+            f"| {s['arm']} | {s['model']} | {s['harness']} | {s['effort']} | "
+            f"{s['n_scenarios_compared']} | {' | '.join(cells)} | "
+            f"{s['n_valid']}/{s['n_void']} | {s['n_valid_baseline']}/{s['n_void_baseline']} | "
+            f"{s['n_scenarios_no_baseline']} |"
         )
 
 
@@ -1759,6 +1910,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         "without `tokens_cached` counts as 0 cached, so its whole input lands in "
         "the uncached column. A cell holding any valid row without `cost_usd` "
         "shows no cost (`n/a`, with the count of such rows); cost is never imputed. "
+        "A row from an operator-supplied model endpoint never carries `cost_usd`, "
+        "and its cell's model is named with its served configuration; token "
+        "counts of different models come from different tokenizers, so only the "
+        "ratios between arms within one model compare across models. "
         "The total-token median (`tokens_to_green_km`, input + output) stays in "
         "benchmark.json for continuity and is not the headline."
     )

@@ -303,3 +303,75 @@ planned ones do not, and upstream refuses the mismatch. Run the missing tasks as
 a new job. Two jobs must not share a pool account; nothing locks across processes.
 
 Asserted by `cdktn_bench/tests/test_scheduling.py`, on a virtual clock.
+
+## Model endpoint
+
+`scripts/run-bench.sh --model-endpoint URL` runs the same pinned Claude Code CLI
+against an Anthropic-compatible endpoint that serves another model (DECISIONS.md
+Amendment 74, the local-model comparison). It is off by default, and without it
+the runner's argv is unchanged.
+
+| Flag | Environment | Meaning |
+| --- | --- | --- |
+| `--model-endpoint URL` | `CDKTN_MODEL_ENDPOINT` | The endpoint's `https://` base URL. |
+| none | `CDKTN_MODEL_ENDPOINT_TOKEN` | Its bearer token. Environment only. |
+| `-m ID` | `MODEL` | The id the endpoint serves the model under, passed through unchanged. Required: the default is a Claude model id. |
+| `--context-limit N` | `CDKTN_MODEL_CONTEXT_LIMIT` | Tokens of context the endpoint serves per request. Required, no default. |
+| `--endpoint-label LABEL` | `CDKTN_MODEL_ENDPOINT_LABEL` | Name of the served configuration, written to every row. Required; never a hostname. |
+
+**What the trial receives.** `ANTHROPIC_BASE_URL`; the token as
+`ANTHROPIC_AUTH_TOKEN` (and, by Harbor, as `ANTHROPIC_API_KEY`);
+`ANTHROPIC_MODEL`, the sonnet, opus and haiku aliases, the subagent model and
+`ANTHROPIC_SMALL_FAST_MODEL` all set to `-m`; `CLAUDE_CODE_MAX_CONTEXT_TOKENS`
+from `--context-limit`; and `CLAUDE_CODE_ATTRIBUTION_HEADER=0`.
+
+**Why the URL is exported, not passed with `--ae`.** Harbor's Claude Code agent
+keeps the model id whole and sets the aliases only when `ANTHROPIC_BASE_URL` is in
+the runner's own environment. A literal `--ae` would also be written into every
+`config.json`. The token goes as the `--ae` template
+`ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN}`, which Harbor resolves from the
+runner's environment and stores unresolved. `--dry-run` prints `<redacted>` for
+both.
+
+**No Claude credential travels.** Harbor forwards `CLAUDE_CODE_OAUTH_TOKEN` and
+`ANTHROPIC_API_KEY` wherever the base URL points, so in this mode the wrapper
+unsets both and skips the token file.
+
+**Refused.** A missing model id, token, limit or label; a URL that is not
+`https://` or that carries credentials (`user:pass@host`); a label containing the
+endpoint's host, compared without case; another agent than `claude-code`; Bedrock
+variables in the shell; a pass-through `--ae` of any `ANTHROPIC_*` variable,
+`CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_SUBAGENT_MODEL` or
+`CLAUDE_CODE_ATTRIBUTION_HEADER`, which Harbor would apply over the wrapper's own
+and so send a Claude credential to the endpoint or run another model than the row
+names; and, in every mode, a pass-through `--ae` of
+`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`,
+`CDKTN_BENCH_ENDPOINT_LABEL` or `CDKTN_BENCH_CONTEXT_LIMIT`. Without the flag, an
+`ANTHROPIC_BASE_URL` left in the shell is refused too, because Harbor would use it
+and the rows would not say so.
+
+**What is recorded.** `CDKTN_BENCH_ENDPOINT_LABEL` and
+`CDKTN_BENCH_CONTEXT_LIMIT` in `config.json` `agent.env`, from which
+`gates/emit_result.py::read_model_endpoint` fills the row's `custom_endpoint`,
+`endpoint_label` and `context_limit_tokens`. The limit has its own variable
+because Harbor redacts any variable whose name contains `TOKEN`. The agent can
+read its own environment, so the URL and token may appear in a transcript under
+`jobs/`, which is git-ignored; do not publish transcripts of such a run unread.
+
+**Shell tracing.** Under `bash -x` the wrapper suspends the trace while it reads
+its arguments and leaves it off for an endpoint run, since a trace prints the URL
+and token wherever they are read.
+
+**Jobs dir.** The default replaces `/` and `:` in the model id with `-`, since a
+colon in the path would be read as a separator in the trial's bind mounts.
+
+**Operator checks the transcript cannot make.** A server that truncates a long
+prompt and reports the shortened size is invisible to the truncation void
+(`docs/gates.md`, "Validity classes"). Count the server's truncation log lines
+for the run; the smoke protocol in Amendment 74 requires none. A session that
+ended on HTTP 500 is scored, because a server answers 500 for a tool call it
+cannot parse; a server crash answers 500 as well, so also check the server's log
+for a crash or restart during the run.
+
+Asserted by `test/test_run_bench_wrapper.py` (`TestModelEndpoint`,
+`TestWithoutModelEndpoint`) and `gates/tests/test_emit_result_endpoint.py`.

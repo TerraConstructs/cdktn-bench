@@ -521,6 +521,19 @@ one where either side has a valid trial without `cost_usd` (or `hcl-raw`'s mean
 is 0) in `n_scenarios_missing_cost`. Neither contributes a ratio. Rendered as
 "Cost against hcl-raw" in each form's section.
 
+## Tokens and calls against awscdk
+
+`by_scenario_form.<form>.arm_ratio_vs_awscdk` (DECISIONS.md Amendment 74, the
+local-model comparison): the same grouping as the cost ratio, read against
+`awscdk`, for `tokens_output`, uncached input, cached input, `tokens_input` and
+`n_llm_calls`. `summary` holds, per arm, the median ratio of each measure with the
+number of scenarios behind it (`n_ratios`), and the valid and `invalid-infra` row
+counts of the arm and of `awscdk`. A measure that a valid row lacks on either
+side, or whose `awscdk` mean is 0, has no ratio for that scenario. The stratum's
+model is `row_model`, so a served configuration is never compared with another.
+These ratios are what compares across models; dollars and absolute token counts
+do not. Rendered as "Tokens and calls against awscdk" in each form's section.
+
 ## Activity breakdown
 
 `metrics/activity_breakdown.py`, rendered per form when `--jobs-dir` is given,

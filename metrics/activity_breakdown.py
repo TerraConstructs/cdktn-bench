@@ -377,7 +377,10 @@ def summarize_traces(traces: list[AgentTrace], arm: str, rules: Rules) -> dict[s
 
 
 def _cell(row: dict[str, Any]) -> tuple[str, str, str, str]:
-    return row["arm"], row["model"], row["harness"], row.get("effort") or "default"
+    # Imported here because metrics.tokens_to_green imports this module.
+    from metrics.tokens_to_green import row_model
+
+    return row["arm"], row_model(row), row["harness"], row.get("effort") or "default"
 
 
 def build_activity_breakdown(

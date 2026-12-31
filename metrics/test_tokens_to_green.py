@@ -33,6 +33,7 @@ from tokens_to_green import (
     build_effort_frontier,
     build_report,
     build_catch_attribution,
+    build_arm_ratio,
     build_cost_ratio,
     build_tier_attribution,
     cell_key,
@@ -1572,3 +1573,102 @@ class TestActivityBreakdownSection:
         (cell,) = report["by_scenario_form"]["greenfield"]["activity_breakdown"]["cells"]
         assert (cell["n_traced"], cell["mean_turns"]) == (1, 1)
         assert "### Activity breakdown (greenfield" in (rows_dir / "benchmark.md").read_text()
+
+
+# ---------------------------------------------------------------------------
+# Rows from an operator-supplied model endpoint (DECISIONS.md Amendment 74)
+# ---------------------------------------------------------------------------
+
+
+def _endpoint_row(label: str, **overrides) -> dict:
+    row = make_row(
+        model="fam-35b:q8-5x200k",
+        custom_endpoint=True,
+        endpoint_label=label,
+        context_limit_tokens=204800,
+        **overrides,
+    )
+    row.pop("cost_usd", None)
+    return row
+
+
+def test_served_configuration_is_part_of_the_cell():
+    q8 = _endpoint_row("server-1.2.3/fam-35b/q8/5x204800")
+    q4 = _endpoint_row("server-1.2.3/fam-35b/q4/5x204800")
+    assert cell_key(q8) != cell_key(q4)
+    assert cell_key(q8)[2] == "fam-35b:q8-5x200k @ server-1.2.3/fam-35b/q8/5x204800"
+    assert cell_key(make_row())[2] == make_row()["model"]
+
+
+def test_endpoint_rows_report_tokens_and_no_dollars_and_never_join_a_priced_baseline():
+    rows = [
+        make_row(arm="hcl-raw", spec_id="s1", cost_usd=1.0),
+        make_row(arm="awscdk", spec_id="s1", cost_usd=2.0),
+        _endpoint_row("cfg", arm="hcl-raw", spec_id="s1"),
+        _endpoint_row("cfg", arm="awscdk", spec_id="s1"),
+    ]
+    report = build_report(rows, [])
+    cells = [c for block in report["by_scenario_form"].values() for c in block["cells"]]
+    endpoint_cells = [c for c in cells if "@ cfg" in c["model"]]
+    priced_cells = [c for c in cells if "@" not in c["model"]]
+    assert len(endpoint_cells) == 2 and len(priced_cells) == 2
+    for c in endpoint_cells:
+        assert c["cost_to_green_km_usd"] is None and c["n_missing_cost"] == 1
+        assert c["output_tokens_to_green_km"] is not None
+    for c in priced_cells:
+        assert c["n_missing_cost"] == 0
+
+    ratio = build_cost_ratio(rows)
+    priced = [p for p in ratio["per_scenario"] if p["ratio"] is not None]
+    assert [p["ratio"] for p in priced] == [2.0]
+    assert "n/a" in render_markdown(report)
+
+
+def test_arm_ratios_are_tokens_and_calls_against_awscdk_within_one_served_configuration():
+    def trio(maker, **common):
+        return [
+            maker(arm="awscdk", spec_id="s1", tokens_input=1000, tokens_cached=600, tokens_output=100, n_llm_calls=10, **common),
+            maker(arm="awscdk", spec_id="s1", tokens_input=3000, tokens_cached=1000, tokens_output=300, n_llm_calls=30, **common),
+            maker(arm="hcl-raw", spec_id="s1", tokens_input=1000, tokens_cached=400, tokens_output=100, n_llm_calls=5, **common),
+            maker(arm="terraconstructs", spec_id="s1", tokens_input=4000, tokens_cached=0, tokens_output=600, **common),
+            maker(arm="hcl-raw", spec_id="s2", tokens_input=1, tokens_output=1, **common),
+            maker(arm="hcl-raw", spec_id="s1", validity_class="invalid-infra", validity_reason="x", **common),
+            maker(arm="awscdk", spec_id="s9", validity_class="invalid-infra", validity_reason="x", **common),
+            maker(arm="awscdk", spec_id="s9", validity_class="invalid-bypass", validity_reason="x", **common),
+        ]
+
+    rows = trio(lambda **kw: _endpoint_row("cfg", **kw)) + trio(make_row)
+    ratio = build_arm_ratio(rows)
+    assert ratio["baseline_arm"] == "awscdk"
+    by_key = {(s["arm"], s["model"]): s for s in ratio["summary"]}
+    assert set(by_key) == {
+        ("hcl-raw", "fam-35b:q8-5x200k @ cfg"),
+        ("terraconstructs", "fam-35b:q8-5x200k @ cfg"),
+        ("hcl-raw", make_row()["model"]),
+        ("terraconstructs", make_row()["model"]),
+    }
+    for model in ("fam-35b:q8-5x200k @ cfg", make_row()["model"]):
+        hcl = by_key[("hcl-raw", model)]
+        assert hcl["median_ratio"] == {
+            "tokens_output": 0.5,
+            "tokens_input_uncached": 0.5,
+            "tokens_input_cached": 0.5,
+            "tokens_input": 0.5,
+            "n_llm_calls": 0.25,
+        }
+        assert (hcl["n_scenarios_compared"], hcl["n_scenarios_no_baseline"]) == (1, 1)
+        assert (hcl["n_valid"], hcl["n_void"]) == (2, 1)
+        assert (hcl["n_valid_baseline"], hcl["n_void_baseline"]) == (2, 1)
+        tc = by_key[("terraconstructs", model)]
+        assert tc["median_ratio"]["tokens_output"] == 3.0
+        assert tc["median_ratio"]["tokens_input"] == 2.0
+        # A valid row without the measure leaves no ratio; it is never imputed.
+        assert tc["median_ratio"]["n_llm_calls"] is None and tc["n_ratios"]["n_llm_calls"] == 0
+        assert (tc["n_valid"], tc["n_void"]) == (1, 0)
+
+    report = build_report(rows, [])
+    block = next(iter(report["by_scenario_form"].values()))
+    assert block["arm_ratio_vs_awscdk"]["summary"] == ratio["summary"]
+    markdown = render_markdown(report)
+    assert "### Tokens and calls against awscdk" in markdown
+    assert "| hcl-raw | fam-35b:q8-5x200k @ cfg | empty | default | 1 | 0.50 (1) | 0.50 (1) | 0.50 (1) | 0.50 (1) | 0.25 (1) | 2/1 | 2/1 | 1 |" in markdown

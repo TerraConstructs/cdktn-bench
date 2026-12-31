@@ -160,6 +160,11 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
   the `zip` CLI), aws-cdk 2.1149.0 / aws-cdk-lib 2.278.0, terraconstructs 0.4.2 on cdktn
   0.25.2 (its image mirrors every provider the library can emit except `kreuzwerker/docker`, Amendment 69, DRAFT), node 22.23.5, opa 1.23.1, jq 1.8.2. The arm Dockerfiles are the
   source of truth; a bump is a new amendment and `make build-arms`.
+- **Another model (Amendment 74, DRAFT):** `scripts/run-bench.sh --model-endpoint
+  URL --context-limit N --endpoint-label LABEL -m <served id>`, token in
+  `CDKTN_MODEL_ENDPOINT_TOKEN` only. No Claude credential is forwarded, rows carry
+  no `cost_usd`, and the URL, host and token never go into the repo, a label or a
+  commit (`docs/runner.md`, "Model endpoint").
 - Mutating scenarios run the agent as **`QALocalInvocationApplicationAdmin`**
   (`AdministratorAccess`) — aws-bench's own mutation-task model (Amendment 24).
   Both arms deploy with equal (admin) authority: hcl-raw via terraform, awscdk

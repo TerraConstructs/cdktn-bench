@@ -82,6 +82,33 @@ def validate_result(
 
     if not errors:
         errors.extend(_void_errors(row))
+        errors.extend(_endpoint_errors(row))
+    return errors
+
+
+_ENDPOINT_ONLY_FIELDS = ("endpoint_label", "context_limit_tokens", "max_prompt_tokens")
+
+
+def _endpoint_errors(row: dict[str, Any]) -> list[str]:
+    """A row from an operator-supplied model endpoint names its served
+    configuration and carries no dollars; no other row carries its fields
+    (DECISIONS.md Amendment 74, the local-model comparison)."""
+    if not row.get("custom_endpoint"):
+        return [
+            f"$[{field!r}]: only a custom_endpoint row carries this field"
+            for field in _ENDPOINT_ONLY_FIELDS
+            if field in row
+        ]
+    errors = [
+        f"$[{field!r}]: required on a custom_endpoint row"
+        for field in ("endpoint_label", "context_limit_tokens")
+        if field not in row
+    ]
+    if "cost_usd" in row:
+        errors.append(
+            "$['cost_usd']: a custom_endpoint row carries no cost: Claude Code's "
+            "figure is not a price for a model it has no price for"
+        )
     return errors
 
 
