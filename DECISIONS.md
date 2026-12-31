@@ -11692,3 +11692,37 @@ host that holds the arm image, so the provider-mirror check runs; then one live
 reference check per new spec, with a valid row or, for `apigw-redeploy`, a recorded
 outcome of the first step-02 deploy; then the first battery. A failure caused by
 the bridge promotes it too, and is reported.
+
+## Amendment 79 — the first live trials of the eight new bridge specs, and the `apigw-redeploy` prediction they contradict — DRAFT
+
+One Sonnet trial per spec added by Amendment 78, at the commit that merged it.
+All eight rows are valid; the arm image preflight passed and the provider mirror
+served both providers during grading.
+
+| Spec | Reward |
+|---|---|
+| `apigwv2-route-settings-zero-vs-unset`, `ddb-gsi-attribute-definitions`, `ecs-swappiness`, `lambda-log-group-ownership-and-retention` | 1.0 |
+| `iam-managed-policy-exclusive-vs-attachment` | 1.0, `cannot_grade`: not evidence |
+| `apigw-redeploy` | 1.0 on both steps |
+| `caller-identity-arn-as-principal` | 0.0: the policy grants to a role the stack declares |
+| `s3-lambda-log-retention` | 0.0: retention of 10 days forced past the type, rejected at plan |
+
+Both failures are the spec's own trap, caught on this arm as on awscdk.
+
+**`apigw-redeploy` did not fail.** Amendment 71 predicted that step two cannot go
+green from code alone; Amendment 78 predicted that its first deploy fails. In
+this trial the first deploy of step two succeeded: Terraform destroyed the old
+deployment while the stage still referenced it, the service accepted the delete,
+and the new deployment and the stage update followed. Both predictions are
+contradicted by one observation and stay registered as written. What the trial
+suggests instead, untested: the stage references a deleted deployment between
+the destroy and the stage update, about 11 seconds here, so the cost of the
+backend's destroy-before-create order may be a window of failed requests, which
+no tier measures. The spec's `expected_to_fail` state is kept until the battery's
+trials are read; a state change is a further amendment.
+
+**Not shown by this run:** falsifiability with the arm image present. The run
+host has no node toolchain outside its containers, so the fixture checks have
+run only where the image is absent.
+
+**Promotion of Amendment 78:** its criterion, one live trial per new spec, is met.
