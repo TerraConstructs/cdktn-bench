@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import shlex
 import sys
@@ -80,54 +81,53 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-# Per-arm evidence: (pattern_name, required_argv0_basename, required_subcommand
-# tokens-or-None). A segment counts as evidence iff, after wrapper-peeling
-# (see _peel_wrappers), its argv[0] basename equals required_argv0_basename
-# and — when required_subcommands is not None — at least one of argv[1:]
-# is in that set. `tsc` has no subcommand requirement (argv[0] alone is the
-# tool). Word-for-word argv[0] equality (not substring/regex search) is what
-# makes "cdktn synth" (terraconstructs) never satisfy awscdk's "cdk synth"
-# pattern, and makes "cdk-synth-notes.txt" (a filename, not a command) never
-# satisfy it either.
-#
-# Deploying is evidence too: `cdk deploy`, `terraform apply` and `cdktn deploy`
-# synthesize or plan on the way, so a mutating trial whose agent goes straight
-# to deploy has exercised the arm's toolchain. So has a run of the arm's own
-# package.json scripts (`npm run build` is tsc, `npm run synth` is the arm's
-# synth), which the task instruction names; `_peel_wrappers` exposes them as
-# an `npm-run:<script>` argv[0] so a script is never mistaken for a binary.
+# Per-arm evidence: (pattern_name, required argv[0] basename, required subcommands
+# or None). A segment counts iff its argv[0], after `_peel_wrappers`, equals the
+# required name and, when subcommands are given, one of them is a later token.
+# Whole-word equality keeps `cdktn synth` from satisfying awscdk's `cdk synth`.
+Pattern = tuple[str, str, frozenset[str] | None]
+
+# argv[0] stand-ins, so neither an npm script nor an app entry can be mistaken
+# for a binary of the same name (`_peel_wrappers`, `_app_entry_token`).
 _NPM_SCRIPT_PREFIX = "npm-run:"
-ARM_TOKEN_PATTERNS: dict[str, list[tuple[str, str, frozenset[str] | None]]] = {
-    "awscdk": [
+_APP_ENTRY_PREFIX = "app-entry:"
+
+# Every arm image's WORKDIR: an absolute path to the app entry is under it.
+_WORKSPACE_DIR = "/app/project/"
+
+
+def _cdk_shaped(*, cli: str, app_entry: str, scripts: tuple[str, ...]) -> list[Pattern]:
+    """The one evidence rule of every CDK-shaped arm: the arm's program was
+    compiled or synthesized by the arm's own toolchain.
+
+    The arguments are the arm's own files and nothing else: ``cli`` its CLI's
+    binary, ``app_entry`` the script its cdk.json/cdktf.json ``app`` command hands
+    to node, ``scripts`` the compile and synth scripts of its package.json.
+    ``gates/tests/test_audit.py`` compares them with those files.
+    """
+    return [
         ("tsc", "tsc", None),
-        ("cdk synth", "cdk", frozenset({"synth", "deploy", "diff"})),
-        ("npm run build", _NPM_SCRIPT_PREFIX + "build", None),
-        ("npm run synth", _NPM_SCRIPT_PREFIX + "synth", None),
-    ],
-    # The awscdk commands: this arm's `cdk` is another binary under the same name.
-    # A bare `terraform` run is not evidence, because the ticket's toolchain is cdk.
-    "bridge": [
-        ("tsc", "tsc", None),
-        ("cdk synth", "cdk", frozenset({"synth", "deploy", "diff"})),
-        ("npm run build", _NPM_SCRIPT_PREFIX + "build", None),
-        ("npm run synth", _NPM_SCRIPT_PREFIX + "synth", None),
-    ],
-    "hcl-raw": [
-        ("terraform validate", "terraform", frozenset({"validate"})),
-        ("terraform plan", "terraform", frozenset({"plan", "apply"})),
-    ],
-    "terraconstructs": [
-        ("cdktn synth", "cdktn", frozenset({"synth", "deploy", "diff"})),
-        ("npm run synth", _NPM_SCRIPT_PREFIX + "synth", None),
-    ],
-    # Same toolchain as hcl-raw: the modules arm writes .tf files and runs the
-    # same terraform binary, so the same argv proves it ran. Composing from a
-    # registry module is not separate evidence -- `terraform init` downloading a
-    # module is a side effect of the same commands.
-    "hcl-modules": [
-        ("terraform validate", "terraform", frozenset({"validate"})),
-        ("terraform plan", "terraform", frozenset({"plan", "apply"})),
-    ],
+        (f"{cli} synth", cli, frozenset({"synth", "deploy", "diff"})),
+        (f"node {app_entry}", _APP_ENTRY_PREFIX + app_entry, None),
+        *((f"npm run {script}", _NPM_SCRIPT_PREFIX + script, None) for script in scripts),
+    ]
+
+
+# `terraform fmt` and `terraform init` read no resource against a provider schema,
+# so neither is evidence. Both HCL arms run the same binary and share the rule.
+_HCL_PATTERNS: list[Pattern] = [
+    ("terraform validate", "terraform", frozenset({"validate"})),
+    ("terraform plan", "terraform", frozenset({"plan", "apply"})),
+]
+
+ARM_TOKEN_PATTERNS: dict[str, list[Pattern]] = {
+    "awscdk": _cdk_shaped(cli="cdk", app_entry="bin/app.js", scripts=("build", "synth")),
+    # This arm's `cdk` is another binary under the same name. A bare `terraform`
+    # run is not evidence, because the ticket's toolchain is cdk.
+    "bridge": _cdk_shaped(cli="cdk", app_entry="bin/app.js", scripts=("build", "synth")),
+    "terraconstructs": _cdk_shaped(cli="cdktn", app_entry="main.js", scripts=("synth",)),
+    "hcl-raw": _HCL_PATTERNS,
+    "hcl-modules": _HCL_PATTERNS,
 }
 
 KNOWN_ARMS = sorted(ARM_TOKEN_PATTERNS)
@@ -168,13 +168,15 @@ _SHELL_C_INVOKERS = {"bash", "sh", "zsh", "ksh", "dash"}
 # keyword once `_segments` has split on the surrounding `;`.
 _LEADING_STRIP_TOKENS = {"(", "then", "do", "else"}
 
-# npm package name -> the CLI binary name npx/`pnpm|yarn dlx` actually
-# resolve and exec, for the (rare) cases where they differ. Most packages'
-# bin name equals the package name (`npx tsc`, `npx cdktn`, ...) and need
-# no entry here; `aws-cdk` -> `cdk` is the one that matters for the awscdk
-# arm (arms/awscdk/README.md: `npm install -g aws-cdk@...` installs a `cdk`
-# binary), so `npx -y aws-cdk@2 synth` must still credit `cdk`.
-_NPM_PACKAGE_BIN_ALIASES = {"aws-cdk": "cdk"}
+# npm package name -> the CLI binary npx/`pnpm|yarn dlx` execs for it, for the
+# arm CLIs whose package and binary names differ. Without an entry, a trial that
+# deployed with `npx cdktn-cli deploy` or `npx aws-cdk@2 deploy` reads as a bypass.
+_NPM_PACKAGE_BIN_ALIASES = {"aws-cdk": "cdk", "cdktn-cli": "cdktn"}
+
+# node options that run no script file (inline code, syntax check), and options
+# whose value is the next token.
+_NODE_NO_SCRIPT_FLAGS = {"-e", "--eval", "-p", "--print", "-pe", "-c", "--check"}
+_NODE_VALUE_FLAGS = {"-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions"}
 
 
 def _strip_npm_version_spec(token: str) -> str:
@@ -455,11 +457,33 @@ def _tool_argv(seg: str) -> list[str]:
     return _peel_wrappers(tokens)
 
 
+def _app_entry_token(argv: list[str]) -> str | None:
+    """``app-entry:<path>`` when ``argv`` is node running a script file, with the
+    path relative to the workspace; ``None`` for anything else.
+
+    Only node: it is the runtime every CDK-shaped arm's ``app`` command uses.
+    The caller compares the path with the arm's declared entry, so ``node -e``,
+    ``node script.js`` and an entry-named file in another directory never match.
+    """
+    if Path(argv[0]).name != "node":
+        return None
+    args = iter(argv[1:])
+    for arg in args:
+        if arg.split("=", 1)[0] in _NODE_NO_SCRIPT_FLAGS:
+            return None
+        if arg in _NODE_VALUE_FLAGS:
+            next(args, None)
+        elif not arg.startswith("-"):
+            script = posixpath.normpath(arg).removeprefix(_WORKSPACE_DIR)
+            return _APP_ENTRY_PREFIX + (script if posixpath.splitext(script)[1] else script + ".js")
+    return None
+
+
 _MAX_SHELL_C_RECURSION_DEPTH = 5
 
 
 def _matches(
-    patterns: list[tuple[str, str, frozenset[str] | None]], command: str, _depth: int = 0
+    patterns: list[Pattern], command: str, _depth: int = 0
 ) -> list[tuple[str, str, str]]:
     """Returns ``(pattern_name, segment_text, matched_tool_basename)``
     triples — the tool basename is threaded through to
@@ -488,8 +512,9 @@ def _matches(
             if c_idx + 1 < len(rest):
                 inner_command = rest[c_idx + 1]
                 hits.extend(_matches(patterns, inner_command, _depth=_depth + 1))
+        app_entry = _app_entry_token(argv)
         for name, tool_name, subcommands in patterns:
-            if tool != tool_name:
+            if tool_name not in (tool, app_entry):
                 continue
             if subcommands is not None and not (subcommands & set(rest)):
                 continue

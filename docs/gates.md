@@ -323,8 +323,37 @@ keeps a static assert and a tier-1 fixture.
 `gates/audit.py` — Gate 2: did the trial actually invoke its arm's toolchain,
 or did it grep/cat its way to a green reward? Evidence is positional
 (`ARM_TOKEN_PATTERNS`, argv[0] after wrapper-peeling); `gates/README.md` has
-the matching rules. This section covers only where the tool calls are read
-from.
+the matching rules.
+
+### What counts as evidence
+
+**CDK-shaped arms (`awscdk`, `bridge`, `terraconstructs`): the arm's program was
+compiled or synthesized by the arm's own toolchain.** One rule, built by one
+function (`_cdk_shaped`) from the arm's own files:
+
+| Evidence | Read from | `awscdk`, `bridge` | `terraconstructs` |
+|---|---|---|---|
+| the compiler | the `app` command | `tsc` | `tsc` |
+| the arm's CLI with `synth`, `deploy` or `diff` | the arm's CLI | `cdk` | `cdktn` |
+| node on the declared app entry | the `app` command in `cdk.json` / `cdktf.json` | `node bin/app.js` | `node main.js` |
+| the compile and synth package scripts | `package.json` | `npm run build`, `npm run synth` | `npm run synth` (it has no `build`) |
+
+`test_cdk_shaped_rule_matches_the_arm_files` compares the table with those files.
+
+Running the entry counts because it is what the CLI's synth runs. Only node, and
+only that path (relative, or absolute under `/app/project`), counts. `node -e`,
+`node --check`, `node script.js` and an entry compiled to another directory do not.
+Neither do `ts-node` and `tsx`: only one arm ships `ts-node` and none ships `tsx`,
+so counting them would make the rule differ between arms again. The gate reads
+commands, not the working directory: `cd /elsewhere && node main.js` counts.
+
+**HCL arms (`hcl-raw`, `hcl-modules`):** `terraform validate`, `plan` or `apply`.
+`terraform fmt` and `terraform init` alone are a bypass: neither checks a resource
+against a provider's schema.
+
+A command that ran and failed is still evidence; whether the program is right is
+the reward's job. A CLI called by its npm package name (`npx aws-cdk`,
+`npx cdktn-cli`) counts as the binary it runs.
 
 ### Transcript fallback and its provenance field
 
@@ -429,11 +458,12 @@ trial with a validity class and refuse to emit a score row for an invalid one
 * `valid` — the audit gate (`gates/audit.py`) found toolchain evidence and no
   infra-failure signal was detected.
 * `invalid-bypass` — the trial completed but never invoked the arm's toolchain.
-  Not a scored failure of the arm; the trial never really tested it. Evidence
-  is a synth, plan, diff or deploy of the arm's own tool (`tsc`, `cdk`,
-  `terraform`, `cdktn`) or one of the arm's package.json scripts (`npm run
-  build`, `npm run synth`); the table is `ARM_TOKEN_PATTERNS` in
-  `gates/audit.py`.
+  Not a scored failure of the arm; the trial never really tested it. The rule is
+  "What counts as evidence" under [audit](#audit). The row's `tokens_input`,
+  `tokens_output`, `tokens_total` and `reward` are 0 and `cost_usd` is absent:
+  placeholders `to_result_row` writes because `build_result_record` emits no score
+  field for an invalid trial. The real values stay in the trial's `result.json`,
+  so a row whose class changes must be re-emitted, never relabelled.
 * `invalid-infra` — an infrastructure failure (OOM, Docker daemon unreachable,
   missing/invalid model-auth env var) was found in the trial's own
   harness-owned logs, OR the audit gate found the toolchain was invoked but
