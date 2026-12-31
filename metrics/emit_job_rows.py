@@ -76,7 +76,9 @@ def emit_trial(trial_dir: Path, *, oracle_version: str, jobs_dir: Path) -> dict 
         oracle_version=oracle_version,
         max_iters=max_iters,
         max_tokens=max_tokens,
-        scenario=task_dir.parent.name,
+        # The account the trial ran on; under an account pool
+        # (docs/runner.md#scheduling) that is not always the task's own shard.
+        scenario=cfg.get("scenario_id") or task_dir.parent.name,
         trial_id=trial_dir.name,
         job_id=jobs_dir.name,
         spec_id=spec_id,
