@@ -11578,3 +11578,31 @@ accepted levels registers its own.
 the smoke protocol.
 
 **Promotion:** with Amendment 74, on its first valid endpoint trial.
+
+## Amendment 77 — what the first endpoint smoke showed about token evidence on a local server — DRAFT
+
+Three limits on Amendment 74, found on its first valid trials and confirmed
+against the server's own per-request log.
+
+**The per-call prompt size is an estimate on this server.** Its Messages layer
+fills the opening stream event's `input_tokens` from text length divided by 4,
+and Claude Code's transcript keeps that event. Summed, it was up to 32% below the
+real input; the largest single value was 7% above the real largest context. So
+`max_prompt_tokens` is approximate, and the `endpoint-truncation` void can miss
+or misfire. For an endpoint run the evidence of no truncation is the server's
+per-request truncation count, which must be zero, and its largest real context
+against the limit. Session totals come from the closing event and matched the
+server's counters exactly; they stay the source for tokens.
+
+**The server's prompt cache is shared across trials.** A later trial reuses an
+earlier trial's prefix, so its uncached input and its wall time depend on trial
+order and concurrency. Total input, output and calls do not. Arm ratios for a
+local model are therefore taken on total input, output and calls; the weighted
+measure of Amendment 74 is not reported for a server with a shared cache.
+
+**The first request after idle is slow.** The operator sends a warm-up prompt
+before a run; no timing from a run without one is reported.
+
+**Does not change:** the void rules, the row schema, any first-party row.
+
+**Promotion:** with Amendment 74.

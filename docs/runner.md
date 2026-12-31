@@ -365,7 +365,11 @@ and token wherever they are read.
 **Jobs dir.** The default replaces `/` and `:` in the model id with `-`, since a
 colon in the path would be read as a separator in the trial's bind mounts.
 
-**Operator checks the transcript cannot make.** A server that truncates a long
+**Operator checks the transcript cannot make.** On a server whose stream reports an
+estimated prompt size (Ollama does), `max_prompt_tokens` and the truncation void are approximate;
+the server's per-request truncation count and largest real context are the evidence (DECISIONS.md
+Amendment 77). Send a warm-up prompt before a run, and compare arms on total input, output and
+calls, since a prompt cache shared across trials makes uncached input depend on trial order. A server that truncates a long
 prompt and reports the shortened size is invisible to the truncation void
 (`docs/gates.md`, "Validity classes"). Count the server's truncation log lines
 for the run; the smoke protocol in Amendment 74 requires none. A session that
