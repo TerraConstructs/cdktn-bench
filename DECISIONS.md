@@ -11307,3 +11307,47 @@ raised without setting upstream's flag, which today's path does not.
 every mutating trial's `config.json` account had a successful reset, or the pre-run
 verification, as its last event; no two trials overlap on an account; container
 count never exceeds `-n`; and rows emit with `scenario` naming the account used.
+
+## Amendment 73 — the bench moves from five scenario shards to seven, so mutating trials have six accounts — DRAFT
+
+**Change.** `shard_count` in `generator/shards.toml` goes from 5 to 7. `anchor-5`
+and `anchor-6` are name-rewritten copies of `scenarios/anchor`, bound to two new
+member accounts. Read-only tasks stay on `anchor`. Mutating tasks are dealt over
+`anchor-1..6` by Amendment 33's rule, which is unchanged.
+
+**Why.** Battery wall time is the serial chain of the busiest account (Amendment
+72), and the organization's account quota allowed two more now. Six mutating shards
+also give each arm of the two five-arm specs its own account.
+
+**What the dealing does and does not buy.** The rule offsets each spec by a digest
+of its id, and at six mutating shards those offsets cluster. Tasks over the nine
+mutating specs, untuned:
+
+| tasks | total | busiest account, N = 5 | busiest account, N = 7 | even split, N = 7 |
+| --- | ---: | ---: | ---: | ---: |
+| terraconstructs only | 9 | 3 | 4 | 2 |
+| awscdk, hcl_raw, terraconstructs | 27 | 8 | 7 | 5 |
+| the four arms without bridge | 36 | 9 | 8 | 6 |
+| all five arms | 38 | 11 | 9 | 7 |
+
+By task count, fixed shards therefore gain little on a multi-arm battery, and the
+terraconstructs arm alone gets a longer busiest chain. The gain needs Amendment
+72's account pool over `anchor-1..6`, which ignores the dealing. The rule is not
+re-tuned here: a new one would move every mutating task again for something the
+pool already does.
+
+**Generator fix.** A shard move carried only the untuned task. Its `pointer` form
+stayed on the old shard, and a copy with a new `[metadata].id` was written on the
+new one. The sweep now moves every equipping level, and `make check-shard-drift`
+reports a level left behind.
+
+**What it does not change.** Prompts, oracles, arm images, agent roles and budgets.
+In a moved task only `scenario_id` differs; its id is kept. No task's equipping hash
+moves. Rows from before and after may be pooled when their equipping hashes match:
+shards differ in name and account id only, which already differed between the arms of
+one spec. The five existing scenario trees are the same bytes, so their baselines
+stay valid and they need no new `env setup`.
+
+**What promotes this.** `env init` adopts both tagged accounts and creates none;
+`env setup` succeeds on both; and one live mutating trial on each of `anchor-5` and
+`anchor-6` emits a valid row and is followed by a successful reset.

@@ -82,11 +82,10 @@ def shard_for(spec, arm: str) -> str:
     spec's arm->shard mapping to even out mutating load; two specs' same-arm
     trials may still share a shard.
 
-    With `hcl_modules` enabled a spec runs FOUR arms, so N = 4 (three mutating
-    shards) now puts two of one mutating spec's arms on the same account. No
-    spec is in that position today — every scenario that enables the arm is
-    read-only and lands on shard 0 — and raising `shard_count` to 5 is the fix
-    when one is, an owner action with real AWS consequences (shards.toml).
+    Arms never share a shard while N-1 >= the number of arms the spec runs
+    (generator/tests/test_shards.py). The digest offset does not balance load:
+    several specs can draw the same offset, so the busiest shard may hold more
+    tasks than an even split would give it.
     """
     if arm not in ARM_ORDER:
         raise ValueError(f"unknown arm {arm!r}; expected one of {ARM_ORDER}")
@@ -240,7 +239,7 @@ def check_tasks() -> list[str]:
     neither was regenerated. local-registry.json's `tasks` array is checked here
     for the same reason — only gen.py writes it.
     """
-    from gen import ARM_DIRNAME, TASKS_DIR, task_dir  # gen imports this module
+    from gen import TASKS_DIR, levels_for, task_dir  # gen imports this module
     from spec_model import load_spec
 
     problems: list[str] = []
@@ -260,9 +259,10 @@ def check_tasks() -> list[str]:
         if spec_path.name == "split.yaml":
             continue
         spec = load_spec(spec_path)
-        for arm in spec.arms.enabled_arms():
-            wanted = task_dir(spec, arm)
-            name = f"{spec.id}-{ARM_DIRNAME[arm]}"
+        cells = [(arm, lv) for arm in spec.arms.enabled_arms() for lv in levels_for(spec, arm)]
+        for arm, level in cells:
+            wanted = task_dir(spec, arm, level)
+            name = wanted.name
             if not wanted.is_dir():
                 problems.append(
                     f"tasks/{shard_for(spec, arm)}/{name}/ is missing — tasks/ is "

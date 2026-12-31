@@ -59,7 +59,9 @@ from gen import (
     dockerfile_copies_path,
     dockerfile_workspace_workdir,
     patch_dockerfile_workspace_copies,
+    task_dir,
 )
+from spec_model import load_spec
 
 # Every workspace-subdir name any arm uses (gen.ARM_WORKSPACE_SUBDIR: "workspace"
 # for awscdk/hcl_raw, "app" for terraconstructs). Discovered from an
@@ -205,9 +207,9 @@ def test_guard_fails_when_a_copy_is_dropped(tmp_path: Path) -> None:
     shape. Copies a real generated environment, deletes the generator-appended
     COPY block from its Dockerfile (reproducing the bug exactly), and asserts
     the coverage check reports the seeded files as missing."""
-    src = REPO_ROOT / "tasks" / "anchor" / "apigw-openapi-hcl-raw" / "environment"
-    if not src.is_dir():  # pragma: no cover
-        pytest.skip("apigw-openapi-hcl-raw not generated")
+    # Resolved through the generator: a mutating task's shard depends on shard_count.
+    spec = load_spec(REPO_ROOT / "specs" / "apigw-openapi.yaml")
+    src = task_dir(spec, "hcl_raw") / "environment"
     env_dir = tmp_path / "environment"
     shutil.copytree(src, env_dir)
 

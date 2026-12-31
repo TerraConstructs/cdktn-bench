@@ -4952,7 +4952,9 @@ def hand_authored_task_files(spec: Spec, root: Path) -> list[Path]:
     return keep
 
 
-def relocate_hand_authored(spec: Spec, arm: Arm, stale_dir: Path) -> None:
+def relocate_hand_authored(
+    spec: Spec, arm: Arm, stale_dir: Path, level: str = equipping_material.BARE
+) -> None:
     """Move a moved-off task's hand-authored files to the shard it now belongs
     to, before generate()'s sweep deletes the old directory.
 
@@ -4964,7 +4966,7 @@ def relocate_hand_authored(spec: Spec, arm: Arm, stale_dir: Path) -> None:
     file already present at the destination is a hard error: choosing a winner
     silently would discard one author's work.
     """
-    dest_root = task_dir(spec, arm)
+    dest_root = task_dir(spec, arm, level)
     for path in hand_authored_task_files(spec, stale_dir):
         dest = dest_root / path.relative_to(stale_dir)
         if dest.exists():
@@ -5607,6 +5609,16 @@ def update_local_registry(spec: Spec, generated: dict[Arm, Path]) -> None:
     LOCAL_REGISTRY_PATH.write_text(json.dumps(data, indent=2) + "\n")
 
 
+def levels_for(spec: Spec, arm: Arm) -> list[str]:
+    """The levels this (spec, arm) is emitted at, `bare` first.
+
+    A level a spec opts into is emitted only where its material is defined
+    (`equipping/levels/<arm>.<level>.yaml`), so the (arm, level) grid is
+    legitimately ragged; squaring it would be unregistered equipping."""
+    defined = equipping_material.available_levels(ARM_DIRNAME[arm])
+    return [equipping_material.BARE, *(l for l in spec.equipping.levels if l in defined)]
+
+
 def sweep_stale_task_dirs(spec: Spec) -> list[Path]:
     """Remove this spec's task dirs left under a shard it has moved off.
 
@@ -5618,25 +5630,21 @@ def sweep_stale_task_dirs(spec: Spec) -> list[Path]:
     swept: list[Path] = []
     enabled = spec.arms.enabled_arms()
     for arm in ARM_DIRNAME:
-        for stale in stale_task_dirs(spec, arm):
-            # The holdout-equipping guard runs on the evidence before the
-            # rmtree destroys it, the same way it does for a task dir that
-            # write_environment() is about to wipe.
-            enforce_no_holdout_equipping(spec, {arm: stale})
-            # Hand-authored files move with the task; only generator-owned
-            # content is deleted. A disabled arm has no new task dir to move
-            # into, so its stale copy is torn down exactly as the disabled-arm
-            # teardown in generate() tears down its current one.
-            if arm in enabled:
-                relocate_hand_authored(spec, arm, stale)
-            shutil.rmtree(stale)
-            swept.append(stale)
-            # A shard dir with no tasks left is a tasks/<name>/ with no
-            # scenarios/<name>/ beside it -- the path-vs-field disagreement
-            # aws-bench-datasets' registry generator trips over (DECISIONS.md
-            # Amendment 33).
-            if stale.parent != TASKS_DIR and not any(stale.parent.iterdir()):
-                stale.parent.rmdir()
+        for level in (equipping_material.BARE, *equipping_material.TUNED_LEVELS):
+            for stale in stale_task_dirs(spec, arm, level):
+                # Runs on the evidence before the rmtree destroys it, as for a
+                # task dir write_environment() is about to wipe.
+                enforce_no_holdout_equipping(spec, {cast(Arm, f"{arm}@{level}"): stale})
+                # A disabled arm or a dropped level has no new task dir to move
+                # into, so its stale copy is torn down like its current one.
+                if arm in enabled and level in levels_for(spec, arm):
+                    relocate_hand_authored(spec, arm, stale, level)
+                shutil.rmtree(stale)
+                swept.append(stale)
+                # An empty tasks/<shard>/ may have no scenarios/<shard>/ beside
+                # it, which breaks aws-bench-datasets' registry generator.
+                if stale.parent != TASKS_DIR and not any(stale.parent.iterdir()):
+                    stale.parent.rmdir()
     return swept
 
 
@@ -5656,20 +5664,11 @@ def generate(spec_path: Path) -> dict[Arm, Path]:
     # scenario's equipping material is silently gone. This one fails LOUDLY
     # while the material still exists.
     refuse_holdout_equipping_optin(spec)
-    # A level a spec opts into is emitted only for the arms whose tuned material
-    # is DEFINED (`equipping/levels/<arm>.<level>.yaml`). prereg §2.2 names
-    # tuned material for three arms and none for terraconstructs, and only
-    # terraconstructs has a `pointer`, so the (arm, level) grid is legitimately
-    # ragged; inventing a cell to square it would be unregistered equipping.
-    # Every omission is printed, so a ragged grid is a
-    # stated fact rather than a silent one.
-    def levels_for(arm: Arm) -> list[str]:
-        defined = equipping_material.available_levels(ARM_DIRNAME[arm])
-        return [equipping_material.BARE, *(l for l in spec.equipping.levels if l in defined)]
-
+    # Every (arm, level) cell left out is printed, so a ragged grid is a stated
+    # fact rather than a silent one.
     for arm in spec.arms.enabled_arms():
         for level in spec.equipping.levels:
-            if level not in levels_for(arm):
+            if level not in levels_for(spec, arm):
                 print(
                     f"WARNING: {spec.id}: no tuned material defined for "
                     f"({arm}, {level}) -- {equipping_material.level_path(ARM_DIRNAME[arm], level).relative_to(REPO_ROOT)} "
@@ -5679,7 +5678,7 @@ def generate(spec_path: Path) -> dict[Arm, Path]:
 
     existing_dirs: dict[Arm, Path] = {}
     for arm in spec.arms.enabled_arms():
-        for level in levels_for(arm):
+        for level in levels_for(spec, arm):
             path = task_dir(spec, arm, level)
             if path.exists():
                 existing_dirs[cast(Arm, f"{arm}@{level}")] = path
@@ -5688,7 +5687,7 @@ def generate(spec_path: Path) -> dict[Arm, Path]:
 
     generated: dict[Arm, Path] = {}
     for arm in spec.arms.enabled_arms():
-        for level in levels_for(arm):
+        for level in levels_for(spec, arm):
             # The bare task keeps the plain `arm` key so every existing caller of
             # generate() -- parity self-check, local registry, callers in tests --
             # reads exactly what it read before. A tuned task is keyed
@@ -5701,13 +5700,13 @@ def generate(spec_path: Path) -> dict[Arm, Path]:
                 mirror_bare_task_material(task_dir(spec, arm), task_dir(spec, arm, level))
             generated[cast(Arm, key)] = generate_arm(spec, arm, level)
         # `bare` is levels_for()'s first element, so its dir exists by now.
-        for level in levels_for(arm)[1:]:
+        for level in levels_for(spec, arm)[1:]:
             mirror_bare_task_material(task_dir(spec, arm), task_dir(spec, arm, level))
     # tear down a generated but now-disabled optional arm's dir, and any tuned
     # level this spec has stopped opting into
     for arm in get_args(Arm):
         for level in (equipping_material.BARE, *equipping_material.TUNED_LEVELS):
-            if arm in spec.arms.enabled_arms() and level in levels_for(arm):
+            if arm in spec.arms.enabled_arms() and level in levels_for(spec, arm):
                 continue
             stale = task_dir(spec, arm, level)
             if stale.exists():

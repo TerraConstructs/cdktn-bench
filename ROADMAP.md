@@ -556,15 +556,17 @@ the next model generation — which is itself a finding worth tracking.
 
 **Status: DONE — sharded at N = 4 on 2026-09-09 (Amendment 33, ACCEPTED on its
 first promotion run) and raised to N = 5 on 2026-09-23 when the fourth arm made
-four mutating arms per spec; `env setup` green on all five shards.** `generator/shards.toml` holds the single `shard_count` knob; `make shards`
-materializes `scenarios/anchor-1..3` from the *tracked* files of
+four mutating arms per spec; `env setup` green on those five shards. Raised to N = 7
+in the repo (Amendment 73, DRAFT); `env init`/`env setup` of `anchor-5` and
+`anchor-6` are open owner steps.** `generator/shards.toml` holds the single `shard_count` knob; `make shards`
+materializes `scenarios/anchor-1..N-1` from the *tracked* files of
 `scenarios/anchor` plus the registry's `scenarios[]`; `generator/gen.py` stamps
 `scenario_id` per task and places it under `tasks/<scenario_id>/`, relocating
 hand-authored `solve.sh`/`live_check.py` when a task changes shard; both
 `check-shard-drift` and `check-scenario-artifacts` stand in `make check`. Rule
 and rationale: `specs/SCHEMA.md` §8.3, `DECISIONS.md` Amendment 33 (DRAFT).
 
-The three shard accounts were created by hand, not by `env init`: aws-bench
+The shard accounts were created by hand, not by `env init`: aws-bench
 derives a new account's root email from the management account's domain
 (`<scenario>-<tag>-<timestamp>@<domain>`), and that domain is a public mail
 provider, so the generated addresses would belong to whoever registered them.
@@ -578,25 +580,12 @@ that makes `env init` reuse them.
 | anchor-1 | 699353519275 | mutating, one arm per spec (account name `anchor-5-PRIMARY`; replaced 182715287880, which hosts another project and carries no bench tag or SCP) |
 | anchor-2 | 218484443800 | mutating, one arm per spec |
 | anchor-3 | 015454941261 | mutating, one arm per spec |
+| anchor-4 | 189393509079 | mutating, one arm per spec |
+| anchor-5, anchor-6 | found by their `aws-bench:scenario` tag | mutating, one arm per spec |
 
-Owner steps that remain (env lifecycle is `aws-bench`, not the fork; only
-`run` needs `cdktn-bench`):
-
-```sh
-export TMPDIR=$HOME/.awsbench-tmp && mkdir -p "$TMPDIR"   # colima: /var/folders is not shared
-aws-vault exec --no-session tcons-mgmt -- uv run aws-bench env init \
-  --env-name cdktn-anchor --registry-path ./local-registry.json \
-  -d cdktn-bench-anchor@0.1.0 --n-concurrent 4 --wait-for-quotas
-aws-vault exec --no-session tcons-mgmt -- uv run aws-bench env setup \
-  --env-name cdktn-anchor --registry-path ./local-registry.json \
-  -d cdktn-bench-anchor@0.1.0
-```
-
-Check before step 2: the Organizations account quota (default 10; closed
-accounts count against it for 90 days) and that the role-protection SCP is
-attached at **OU** level so the new accounts inherit it. `env setup` must be
-re-run for shard 0 too — deleting `node_modules`/`cdk.out`/`dist` moves
-`anchor`'s own source hash.
+Owner steps that remain: `env init` and `env setup` for the two new shards, with
+the commands in `docs/generator.md`, "Scenario shards". Check first that the
+role-protection SCP is attached at **OU** level, so the new accounts inherit it.
 
 **Today: one scenario, `anchor`, and every task resolves to `scenario_id = "anchor"`
 because `shard_count = 1`.**

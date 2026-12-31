@@ -89,3 +89,22 @@ def test_the_task_identity_travels_with_the_move(moved_task):
     gen.sweep_stale_task_dirs(spec)
     new = gen.task_dir(spec, "awscdk")
     assert gen.existing_task_uuid(new / "task.toml") == "11111111-2222-4333-8444-555555555555"
+
+
+@pytest.mark.parametrize("enabled", [True, False], ids=["emitted", "dropped"])
+def test_a_tuned_level_moves_with_its_bare_task(moved_task, monkeypatch, enabled):
+    """A level left on the old shard has no bare sibling there, so
+    `make equipping-check` fails, and its new copy gets a new identity. A level
+    the spec no longer emits is only removed."""
+    spec, _stale, tasks = moved_task
+    levels = ["bare", "pointer"] if enabled else ["bare"]
+    monkeypatch.setattr(gen, "levels_for", lambda _spec, _arm: levels)
+    stale = tasks / "anchor" / f"{spec.id}-terraconstructs-pointer"
+    stale.mkdir(parents=True)
+    task_id = "66666666-7777-4888-8999-000000000000"
+    (stale / "task.toml").write_text(f'[metadata]\nid = "{task_id}"\n')
+    gen.sweep_stale_task_dirs(spec)
+
+    assert not stale.exists()
+    new = gen.task_dir(spec, "terraconstructs", "pointer")
+    assert gen.existing_task_uuid(new / "task.toml") == (task_id if enabled else None)

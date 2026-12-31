@@ -282,10 +282,32 @@ AWS consequences, in this order:
 1. edit `shard_count`
 2. `make shards` — materializes `scenarios/anchor-1..N-1` + the registry
 3. `make gen-all` — rewrites every task's `scenario_id` and task path
-4. `cdktn-bench env init --env-name <env> --registry-path local-registry.json -d <dataset> --n-concurrent N --wait-for-quotas`, then `env setup` with the same dataset flags (both need the scenario source; `env init` reuses existing accounts by tag and creates only the new shard's)
+4. `env init`, then `env setup`, for the new shards only
 
-Steps 1-3 are repo-local; step 4 creates real member accounts and is the only
-step this repo cannot perform.
+Steps 1-3 are repo-local; step 4 acts on AWS and is the only step this repo
+cannot perform. For shards 5 and 6, from the tree that has steps 1-3:
+
+```sh
+export TMPDIR=$HOME/.awsbench-tmp && mkdir -p "$TMPDIR"   # colima: /var/folders is not shared
+aws-vault exec --no-session tcons-mgmt -- uv run cdktn-bench env init \
+  --env-name cdktn-anchor --registry-path ./local-registry.json \
+  -d cdktn-bench-anchor@0.1.0 --include-scenarios anchor-5 --include-scenarios anchor-6
+aws-vault exec --no-session tcons-mgmt -- uv run cdktn-bench env setup \
+  --env-name cdktn-anchor --registry-path ./local-registry.json \
+  -d cdktn-bench-anchor@0.1.0 --include-scenarios anchor-5 --include-scenarios anchor-6
+```
+
+`env init` adopts an ACTIVE account that sits directly in the OU and is tagged
+`aws-bench:scenario = anchor-k/PRIMARY`. It creates an account only when none
+matches, so check the tags first when the organization is at its account quota.
+`--include-scenarios` is a glob matched against the whole name, so `anchor-5`
+selects one shard. Use `cdktn-bench`, not `aws-bench`: only it installs the scan
+patches the baseline needs (docs/runner.md, "Fast-scan patch").
+
+**The dealing is not balanced.** A mutating spec's arms take consecutive shards
+from an offset that is a digest of the spec id, so specs can start on the same
+shard and a higher count can leave the busiest shard no lighter. The account pool
+(docs/runner.md, "Scheduling") uses every listed account whatever the dealing.
 
 ## make ci battery
 

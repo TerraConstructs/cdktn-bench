@@ -3253,8 +3253,8 @@ each `(spec, arm)` task a shard, from the single count `N` in
   on shard 0: they co-run under the gate's reader-preferring lock, so extra
   accounts buy them nothing.
 * **mutating** tasks are spread over shards `1..N-1`, offset per `spec.id`, so
-  that at `N ≥ 4` one spec's three arms never share a shard and never wait on
-  each other's ~8.5 min reset.
+  that one spec's arms never share a shard, and never wait on each other's
+  ~8.5 min reset, while `N - 1` is at least the number of arms it runs.
 * at `N = 1` every task is `anchor` and the layout is exactly the pre-shard one.
 
 The emitted `[scenario] scenario_id` and the parent directory always name the
