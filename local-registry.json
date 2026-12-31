@@ -267,6 +267,10 @@
         "path": "tasks/anchor-3/named-resource-replacement-awscdk"
       },
       {
+        "name": "named-resource-replacement-bridge",
+        "path": "tasks/anchor-3/named-resource-replacement-bridge"
+      },
+      {
         "name": "named-resource-replacement-hcl-modules",
         "path": "tasks/anchor-2/named-resource-replacement-hcl-modules"
       },
@@ -313,6 +317,10 @@
       {
         "name": "s3-bucket-hardening-decomposition-awscdk-tuned-stale",
         "path": "tasks/anchor/s3-bucket-hardening-decomposition-awscdk-tuned-stale"
+      },
+      {
+        "name": "s3-bucket-hardening-decomposition-bridge",
+        "path": "tasks/anchor/s3-bucket-hardening-decomposition-bridge"
       },
       {
         "name": "s3-bucket-hardening-decomposition-hcl-modules",
@@ -409,6 +417,10 @@
       {
         "name": "s3-notification-on-unowned-bucket-awscdk",
         "path": "tasks/anchor-3/s3-notification-on-unowned-bucket-awscdk"
+      },
+      {
+        "name": "s3-notification-on-unowned-bucket-bridge",
+        "path": "tasks/anchor-3/s3-notification-on-unowned-bucket-bridge"
       },
       {
         "name": "s3-notification-on-unowned-bucket-hcl-modules",

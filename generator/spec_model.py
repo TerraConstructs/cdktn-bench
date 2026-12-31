@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import re
 import sys
 from pathlib import Path
@@ -53,14 +54,24 @@ CatchTierStr = Literal["0", "1", "live", "teardown"]
 # image, module delivery and plan normaliser have landed (M3 phases 3-4); its
 # generator-side writers have not, so `gen.ARMS_PENDING_IMAGE` still refuses to emit
 # it until the phase-5 pilot.
-Arm = Literal["awscdk", "hcl_raw", "terraconstructs", "hcl_modules"]
+#
+# "bridge" writes the awscdk arm's own aws-cdk-lib constructs and synthesizes
+# them to Terraform, gated per spec (DECISIONS.md Amendment 71, which separates
+# library from backend).
+Arm = Literal["awscdk", "hcl_raw", "terraconstructs", "hcl_modules", "bridge"]
+ALL_ARMS: tuple[Arm, ...] = get_args(Arm)
+
+# The arms graded on a CloudFormation-shaped document, with `cfn_jsonpath` and
+# the `rego-cfn` policy. The bridge arm's document is its synthesized Terraform
+# JSON projected back to that shape (generator/bridge_projection_py.py).
+CFN_SHAPED_ARMS: tuple[str, ...] = ("awscdk", "bridge")
 
 # Every arm whose artifact is a `terraform show -json` plan, i.e. every arm an
 # assert's `tf_jsonpath` is resolved against. Derived rather than listed, so an
 # arm added to `Arm` cannot be required to carry a cfn path and forgotten by the
 # rule that demands a tf one -- which is how `hcl_modules` reached a seed_assert
 # that declared only this arm and was asked for no path at all.
-TF_SHAPED_ARMS: tuple[str, ...] = tuple(a for a in get_args(Arm) if a != "awscdk")
+TF_SHAPED_ARMS: tuple[str, ...] = tuple(a for a in get_args(Arm) if a not in CFN_SHAPED_ARMS)
 
 # A catch fixture's expected neighbours-tier outcome (SCHEMA.md §3, §5.3).
 NeighboursOutcome = Literal["pass", "fail", "any"]
@@ -246,6 +257,50 @@ class HclModulesArm(BaseModel):
         return self
 
 
+BRIDGE_DEFAULT_REASON = (
+    "not wired yet: no reference solution, broken fixtures or projection golden "
+    "for this scenario"
+)
+
+
+@_strict
+class BridgeArm(BaseModel):
+    """`arms.bridge`: aws-cdk-lib constructs synthesized to Terraform.
+
+    A disabled block says WHICH kind of gap it is, because the three count
+    differently in a report. `not_wired`: nobody has authored it, so it says
+    nothing about the bridge. `cannot_express`: the toolchain refuses the
+    scenario, and `evidence` names the command output that shows it.
+    `expected_to_fail`: a documented limit should make a correct solution fail;
+    the spec is wired and scored like any other once authored, and an enabled
+    block may carry it too. The last two count as not green wherever a bridge
+    pass rate is printed (metrics/bridge_coverage.py).
+    """
+
+    enabled: bool = False
+    state: Literal["not_wired", "cannot_express", "expected_to_fail"] | None = None
+    reason: str = BRIDGE_DEFAULT_REASON
+    evidence: str | None = None
+
+    @model_validator(mode="after")
+    def _state_and_reason_wellformed(self) -> "BridgeArm":
+        if not self.reason.strip():
+            raise ValueError("arms.bridge.reason is required in both directions (SCHEMA.md §1)")
+        if not self.enabled and self.state is None:
+            self.state = "not_wired"
+        if self.enabled and self.state not in (None, "expected_to_fail"):
+            raise ValueError(
+                f"arms.bridge.enabled is true with state {self.state!r}: an enabled "
+                "arm is wired and expressible, so only 'expected_to_fail' may be set"
+            )
+        if (self.state == "cannot_express") != bool(self.evidence and self.evidence.strip()):
+            raise ValueError(
+                "arms.bridge.evidence is required for state 'cannot_express' and only "
+                "there: quote the synth or validate output that shows the refusal"
+            )
+        return self
+
+
 EQUIPPING_DEFAULT_REASON = (
     "no tuned equipping cell registered for this scenario yet; `bare` is the "
     "only level emitted (ROADMAP M2, prereg §2.2)"
@@ -290,6 +345,7 @@ class Arms(BaseModel):
     hcl_raw: Literal[True]
     terraconstructs: TerraconstructsArm
     hcl_modules: HclModulesArm = Field(default_factory=HclModulesArm)
+    bridge: BridgeArm = Field(default_factory=BridgeArm)
 
     def enabled_arms(self) -> list[Arm]:
         arms: list[Arm] = ["awscdk", "hcl_raw"]
@@ -297,6 +353,8 @@ class Arms(BaseModel):
             arms.append("terraconstructs")
         if self.hcl_modules.enabled:
             arms.append("hcl_modules")
+        if self.bridge.enabled:
+            arms.append("bridge")
         return arms
 
 
@@ -367,6 +425,7 @@ class PerArmMap(BaseModel):
     hcl_raw: PerArm
     terraconstructs: PerArm | None = None
     hcl_modules: PerArm | None = None
+    bridge: PerArm | None = None
 
 
 @_strict
@@ -400,7 +459,7 @@ class Instruction(BaseModel):
 
     def _tokens_used(self) -> set[str]:
         used: set[str] = set(PLACEHOLDER_TOKEN_RE.findall(self.shared_body))
-        for arm_name in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules"):
+        for arm_name in ALL_ARMS:
             per_arm = getattr(self.per_arm, arm_name)
             if per_arm is not None:
                 used |= set(PLACEHOLDER_TOKEN_RE.findall(per_arm.language_line))
@@ -613,10 +672,10 @@ class SeedAssert(BaseModel):
     def _jsonpaths_required_per_applies_to(self) -> "SeedAssert":
         if not self.applies_to:
             raise ValueError(f"seed_assert {self.name!r}: applies_to must be non-empty")
-        if "awscdk" in self.applies_to and not self.cfn_jsonpath:
+        if any(arm in self.applies_to for arm in CFN_SHAPED_ARMS) and not self.cfn_jsonpath:
             raise ValueError(
-                f"seed_assert {self.name!r}: cfn_jsonpath required because "
-                "'awscdk' is in applies_to"
+                f"seed_assert {self.name!r}: cfn_jsonpath required because a "
+                "CloudFormation-shaped arm is in applies_to"
             )
         if any(arm in self.applies_to for arm in TF_SHAPED_ARMS) and not self.tf_jsonpath:
             raise ValueError(
@@ -707,6 +766,8 @@ class PerArmSeedBodies(BaseModel):
     hcl_raw: str | None = None
     terraconstructs: str | None = None
     hcl_modules: str | None = None
+    # Always the awscdk body, copied by `derive_bridge`; never authored.
+    bridge: str | None = None
 
 
 @_strict
@@ -715,6 +776,7 @@ class PerArmSeedExtraFiles(BaseModel):
     hcl_raw: list[SeedExtraFile] = Field(default_factory=list)
     terraconstructs: list[SeedExtraFile] = Field(default_factory=list)
     hcl_modules: list[SeedExtraFile] = Field(default_factory=list)
+    bridge: list[SeedExtraFile] = Field(default_factory=list)
 
 
 # The ops from SCHEMA.md §4.2's nine-op table whose compiled jq filter is TRUE
@@ -1020,7 +1082,7 @@ class WorkspaceSeed(BaseModel):
     def bodies(self) -> dict[str, str]:
         return {
             arm: body
-            for arm in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules")
+            for arm in ALL_ARMS
             if (body := getattr(self.entry_file, arm)) is not None
         }
 
@@ -1077,7 +1139,7 @@ class WorkspaceSeed(BaseModel):
                 "arm-agnostic, human-readable equivalence claim for every arm's "
                 "seed AND the sentence the agent reads (SCHEMA.md §2.7)"
             )
-        for arm in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules"):
+        for arm in ALL_ARMS:
             body = getattr(self.entry_file, arm)
             if body is None:
                 continue
@@ -1120,6 +1182,9 @@ class PredictedTierCaught(BaseModel):
     # (SCHEMA.md §3, DECISIONS.md Amendment 46).
     terraconstructs_override: CatchTierStr | None = None
     hcl_modules_override: CatchTierStr | None = None
+    # `awscdk` speaks for the bridge arm: same library, same graded shape. The
+    # override names a tier for a catch the Terraform backend moves.
+    bridge_override: CatchTierStr | None = None
 
 
 @_strict
@@ -1139,6 +1204,16 @@ class Catch(BaseModel):
     # can meaningfully author would make the gate lie.
     applies_to: list[Arm] = Field(
         default_factory=lambda: ["awscdk", "hcl_raw", "terraconstructs"]
+    )
+    bridge_excluded: str | None = Field(
+        default=None,
+        description=(
+            "Why this catch does not apply to the bridge arm. On a spec with "
+            "arms.bridge.enabled every catch that excludes awscdk must either name "
+            "`bridge` in applies_to or say here why not "
+            "(Spec._bridge_decisions_explicit); a catch naming awscdk applies to "
+            "bridge without being asked."
+        ),
     )
     neighbours_outcome: NeighboursOutcome | dict[Arm, NeighboursOutcome] = Field(
         default="pass",
@@ -1203,10 +1278,10 @@ class StructuralAssert(BaseModel):
                 f"(got {self.tier!r}) -- those are the only tiers "
                 "tests/static_tiers.sh runs (SCHEMA.md §4.2)"
             )
-        if "awscdk" in self.applies_to and not self.cfn_jsonpath:
+        if any(arm in self.applies_to for arm in CFN_SHAPED_ARMS) and not self.cfn_jsonpath:
             raise ValueError(
                 f"structural_assert {self.name!r}: cfn_jsonpath required "
-                "because 'awscdk' is in applies_to"
+                "because a CloudFormation-shaped arm is in applies_to"
             )
         if any(arm in self.applies_to for arm in TF_SHAPED_ARMS) and not self.tf_jsonpath:
             raise ValueError(
@@ -1915,6 +1990,7 @@ class StepPerArmMap(BaseModel):
     hcl_raw: StepPerArm | None = None
     terraconstructs: StepPerArm | None = None
     hcl_modules: StepPerArm | None = None
+    bridge: StepPerArm | None = None
 
 
 @_strict
@@ -1940,7 +2016,7 @@ class StepInstruction(BaseModel):
                     f"the generator-injected trailer text ({phrase!r} found) — "
                     "see SCHEMA.md §2.1/§2.6"
                 )
-            for arm_name in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules"):
+            for arm_name in ALL_ARMS:
                 per_arm = getattr(self.per_arm, arm_name, None) if self.per_arm else None
                 if per_arm is not None and phrase in per_arm.language_line:
                     raise ValueError(
@@ -1952,7 +2028,7 @@ class StepInstruction(BaseModel):
 
     def tokens_used(self) -> set[str]:
         used: set[str] = set(PLACEHOLDER_TOKEN_RE.findall(self.shared_body))
-        for arm_name in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules"):
+        for arm_name in ALL_ARMS:
             per_arm = getattr(self.per_arm, arm_name, None) if self.per_arm else None
             if per_arm is not None:
                 used |= set(PLACEHOLDER_TOKEN_RE.findall(per_arm.language_line))
@@ -2158,6 +2234,53 @@ class Provenance(BaseModel):
 # --------------------------------------------------------------------------
 
 
+BRIDGE_ARTIFACT_PATH = "cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json"
+
+
+def bridge_language_line(awscdk_line: str) -> str:
+    """The awscdk language line with the one fact that differs: the backend."""
+    return awscdk_line.replace(
+        "aws-cdk-lib L2 constructs", "aws-cdk-lib L2 constructs, synthesized to Terraform", 1
+    )
+
+
+def derive_bridge(data: object) -> object:
+    """Give an enabled bridge arm everything that is awscdk's by definition:
+    membership of each assert, seed assert and catch that names awscdk, and the
+    seed files. Authoring a bridge seed is refused, because a second copy could
+    drift from the one it must equal."""
+    if not isinstance(data, dict):
+        return data
+    arms = data.get("arms")
+    bridge = arms.get("bridge") if isinstance(arms, dict) else None
+    enabled = bridge.get("enabled") if isinstance(bridge, dict) else getattr(bridge, "enabled", False)
+    if not enabled:
+        return data
+    data = copy.deepcopy(data)
+    default = ["awscdk", "hcl_raw", "terraconstructs"]
+    seed = data.get("workspace_seed") or {}
+    oracle = data.get("oracle") or {}
+    for item in [
+        *(oracle.get("structural_asserts") or []),
+        *(seed.get("seed_asserts") or []),
+        *(data.get("catches") or []),
+    ]:
+        applies = list(item.get("applies_to") or default)
+        if "awscdk" in applies and "bridge" not in applies:
+            item["applies_to"] = [*applies, "bridge"]
+    for field in ("entry_file", "extra_files"):
+        files = seed.get(field)
+        if not files:
+            continue
+        if "bridge" in files:
+            raise ValueError(
+                f"workspace_seed.{field}.bridge is derived from awscdk's and must not be authored"
+            )
+        if "awscdk" in files:
+            files["bridge"] = copy.deepcopy(files["awscdk"])
+    return data
+
+
 @_strict
 class Spec(BaseModel):
     id: str
@@ -2230,6 +2353,79 @@ class Spec(BaseModel):
     # cannot resolve a module.
     allow_internet: bool = True
     provenance: Provenance
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_bridge(cls, data: object) -> object:
+        return derive_bridge(data)
+
+    @model_validator(mode="after")
+    def _bridge_wellformed(self) -> "Spec":
+        """The bridge arm is the awscdk arm on another backend, so everything
+        its ticket and output contract say must be awscdk's, except the artifact
+        path. A difference would confound the comparison the arm exists for."""
+        per_arm = self.instruction.per_arm.bridge
+        if self.arms.bridge.enabled != (per_arm is not None):
+            raise ValueError(
+                "instruction.per_arm.bridge must be set exactly when "
+                "arms.bridge.enabled is true (SCHEMA.md §2)"
+            )
+        steps = [
+            (step, step.instruction.per_arm)
+            for step in self.steps or []
+            if step.instruction.per_arm is not None
+        ]
+        if per_arm is None:
+            for step, lines in steps:
+                if lines.bridge is not None:
+                    raise ValueError(
+                        f"step {step.name!r} sets per_arm.bridge but arms.bridge is disabled"
+                    )
+            return self
+        ours, theirs = per_arm.output_contract, self.instruction.per_arm.awscdk.output_contract
+        for field in ("entry_file", "build_command", "synth_command", "plan_command",
+                      "deploy_command", "json_fields"):
+            if getattr(ours, field) != getattr(theirs, field):
+                raise ValueError(
+                    f"instruction.per_arm.bridge.output_contract.{field} must equal "
+                    "awscdk's (SCHEMA.md, 'The bridge arm')"
+                )
+        if ours.artifact_path != BRIDGE_ARTIFACT_PATH:
+            raise ValueError(
+                f"instruction.per_arm.bridge.output_contract.artifact_path must be "
+                f"{BRIDGE_ARTIFACT_PATH!r}, got {ours.artifact_path!r}"
+            )
+        pairs = [("instruction", per_arm.language_line, self.instruction.per_arm.awscdk.language_line)]
+        for step, lines in steps:
+            if (lines.bridge is None) != (lines.awscdk is None):
+                raise ValueError(f"step {step.name!r}: per_arm.bridge must be set with awscdk's")
+            if lines.bridge is not None:
+                pairs.append((f"step {step.name!r}", lines.bridge.language_line, lines.awscdk.language_line))
+        for where, line, awscdk_line in pairs:
+            if line != bridge_language_line(awscdk_line):
+                raise ValueError(
+                    f"{where}: the bridge language_line must be awscdk's plus "
+                    f"'synthesized to Terraform': expected {bridge_language_line(awscdk_line)!r}"
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _bridge_decisions_explicit(self) -> "Spec":
+        for catch in self.catches:
+            applies = "bridge" in catch.applies_to
+            if not self.arms.bridge.enabled:
+                if applies or catch.bridge_excluded:
+                    raise ValueError(
+                        f"catch {catch.name!r} speaks about the bridge arm, which is disabled"
+                    )
+                continue
+            if applies == bool(catch.bridge_excluded and catch.bridge_excluded.strip()):
+                raise ValueError(
+                    f"catch {catch.name!r}: name 'bridge' in applies_to or set "
+                    "bridge_excluded to why not, exactly one of them -- the Terraform "
+                    "backend can make a mistake possible that CloudFormation absorbs"
+                )
+        return self
 
     def is_multi_step(self) -> bool:
         return bool(self.steps)
@@ -2368,6 +2564,7 @@ class Spec(BaseModel):
                 self.instruction.per_arm.hcl_raw,
                 self.instruction.per_arm.terraconstructs,
                 self.instruction.per_arm.hcl_modules,
+                self.instruction.per_arm.bridge,
             )
             if per_arm is not None
         }
@@ -2389,7 +2586,7 @@ class Spec(BaseModel):
         enabled = set(self.arms.enabled_arms())
         declared_bodies = {
             arm
-            for arm in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules")
+            for arm in ALL_ARMS
             if getattr(seed.entry_file, arm) is not None
         }
         if declared_bodies != enabled:
@@ -2426,7 +2623,7 @@ class Spec(BaseModel):
                         "reference input), so a collision is a silent permission "
                         "fight (SCHEMA.md §2.7)"
                     )
-        for arm in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules"):
+        for arm in ALL_ARMS:
             if arm not in enabled and seed.extras_for(arm):
                 raise ValueError(
                     f"workspace_seed.extra_files.{arm} is set but that arm is not enabled"
@@ -2702,6 +2899,7 @@ class Spec(BaseModel):
                 c.predicted_tier_caught.hcl,
                 c.predicted_tier_caught.terraconstructs_override,
                 c.predicted_tier_caught.hcl_modules_override,
+                c.predicted_tier_caught.bridge_override,
             }
         )
         if named and not (td.enabled and td.gating):
@@ -2853,7 +3051,7 @@ class Spec(BaseModel):
                 )
 
             if step.instruction.per_arm is not None:
-                for arm_name in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules"):
+                for arm_name in ALL_ARMS:
                     if (
                         getattr(step.instruction.per_arm, arm_name) is not None
                         and arm_name not in enabled
@@ -3006,7 +3204,7 @@ class Spec(BaseModel):
             return self
         declared_on = [
             arm
-            for arm in ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules")
+            for arm in ALL_ARMS
             if getattr(self.instruction.per_arm, arm) is not None
             and getattr(self.instruction.per_arm, arm).output_contract.deploy_command
         ]

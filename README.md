@@ -143,6 +143,10 @@ make preflight   # confirm each arm's toolchain works offline in its container
 make check       # schema checks, gate tests, drift checks
 ```
 
+The `bridge` arm installs packages that are not in git (`arms/bridge/README.md`).
+On a host without them, pass `SKIP_ARMS=bridge` to `make build-arms`,
+`make preflight` and `make gate-preflight`; otherwise all three exit non-zero.
+
 See `DECISIONS.md` for the aws-bench pin, packaging notes, and the full amendment log.
 
 ## Status

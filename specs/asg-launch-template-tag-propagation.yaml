@@ -352,6 +352,12 @@ arms:
       the module's own input here, so `tags-only-on-the-asg-resource` needs no
       detour through `tag` blocks to plan green as a half-tagged fleet. Verified against real plans through the
       loopback registry, not read off the module source.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      The backend's replacement for the Auto Scaling group update policy
+      has never been applied on AWS.
 
 equipping:
   levels: [pointer]

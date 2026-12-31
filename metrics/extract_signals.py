@@ -25,6 +25,7 @@ from collections import Counter
 
 ENTRY = {  # arm -> substrings identifying the agent-owned entry file
     "awscdk": ("lib/scenario-stack.ts",),
+    "bridge": ("lib/scenario-stack.ts",),
     "terraconstructs": ("lib/scenario-stack.ts", "main.ts"),
     "hcl-raw": ("main.tf",),
     "hcl-modules": ("main.tf",),
@@ -50,6 +51,8 @@ ESCAPE = {
     "hcl-modules": re.compile(r"^\s*resource\s+\"aws_", re.M),
     "hcl-raw": None,
 }
+# awscdk's escapes plus the backend's two handles on the generated Terraform.
+ESCAPE["bridge"] = re.compile(ESCAPE["awscdk"].pattern + r"|\bresourceFor\b|\bterraformStackFor\b", re.I)
 MUTATORS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 # Post-trial reset artifacts sit beside the agent trials and are not trials:
@@ -60,7 +63,7 @@ MUTATORS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 RESET_DIR_PREFIX = "scenario-reset"
 
 
-ARMS = ("terraconstructs", "hcl-modules", "hcl-raw", "awscdk")
+ARMS = ("terraconstructs", "hcl-modules", "hcl-raw", "awscdk", "bridge")
 
 
 def arm_of(name):

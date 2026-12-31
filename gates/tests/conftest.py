@@ -23,7 +23,7 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 # here with its own genuine/bypass/infra-failure trajectories rather than
 # silently skipping the audit gate's fixture coverage
 # (test_audit.py asserts this set equals `audit.KNOWN_ARMS`).
-ARMS = ("awscdk", "hcl-raw", "terraconstructs", "hcl-modules")
+ARMS = ("awscdk", "hcl-raw", "terraconstructs", "hcl-modules", "bridge")
 SCENARIOS = ("genuine", "bypass", "infra-failure")
 
 

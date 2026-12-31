@@ -52,6 +52,7 @@ def test_bypass_is_invalid(arm: str) -> None:
 def test_evidence_matches_expected_pattern_name(arm: str) -> None:
     expected_pattern_names = {
         "awscdk": {"tsc", "cdk synth"},
+        "bridge": {"tsc", "cdk synth"},
         "hcl-raw": {"terraform validate", "terraform plan"},
         "terraconstructs": {"cdktn synth"},
         "hcl-modules": {"terraform validate", "terraform plan"},

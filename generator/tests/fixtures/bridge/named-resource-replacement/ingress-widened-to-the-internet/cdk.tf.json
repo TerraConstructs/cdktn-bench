@@ -1,0 +1,195 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_availability_zones": {
+   "azs": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Azs0",
+      "uniqueId": "azs"
+     }
+    }
+   }
+  },
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_ec2_route_table": {
+   "InternalServicesisolatedSubnet1RouteTable939F3C62": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/InternalServices/isolatedSubnet1/RouteTable/Cc",
+      "uniqueId": "InternalServicesisolatedSubnet1RouteTable939F3C62"
+     }
+    },
+    "tags": [
+     {
+      "key": "Name",
+      "value": "ScenarioStack/InternalServices/isolatedSubnet1"
+     }
+    ],
+    "vpc_id": "${awscc_ec2_vpc.InternalServices16D8EF50.vpc_id}"
+   }
+  },
+  "awscc_ec2_security_group": {
+   "SsmEndpointSg45F99073": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/SsmEndpointSg/Resource/Cc",
+      "uniqueId": "SsmEndpointSg45F99073"
+     }
+    },
+    "group_description": "HTTPS from the internal services subnet to the SSM interface endpoint",
+    "group_name": "platform-internal-services-ssm-endpoint",
+    "security_group_egress": [
+     {
+      "cidr_ip": "0.0.0.0/0",
+      "description": "Allow all outbound traffic by default",
+      "ip_protocol": "-1"
+     }
+    ],
+    "security_group_ingress": [
+     {
+      "cidr_ip": "0.0.0.0/0",
+      "description": "HTTPS",
+      "from_port": 443,
+      "ip_protocol": "tcp",
+      "to_port": 443
+     }
+    ],
+    "vpc_id": "${awscc_ec2_vpc.InternalServices16D8EF50.vpc_id}"
+   }
+  },
+  "awscc_ec2_subnet": {
+   "InternalServicesisolatedSubnet1Subnet5B07082E": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/InternalServices/isolatedSubnet1/Subnet/Cc",
+      "uniqueId": "InternalServicesisolatedSubnet1Subnet5B07082E"
+     }
+    },
+    "availability_zone": "${provider::cfncompat::select(0, data.cfncompat_availability_zones.azs.names)}",
+    "cidr_block": "10.20.0.0/24",
+    "map_public_ip_on_launch": false,
+    "tags": [
+     {
+      "key": "aws-cdk:subnet-name",
+      "value": "isolated"
+     },
+     {
+      "key": "aws-cdk:subnet-type",
+      "value": "Isolated"
+     },
+     {
+      "key": "Name",
+      "value": "ScenarioStack/InternalServices/isolatedSubnet1"
+     }
+    ],
+    "vpc_id": "${awscc_ec2_vpc.InternalServices16D8EF50.vpc_id}"
+   }
+  },
+  "awscc_ec2_subnet_route_table_association": {
+   "InternalServicesisolatedSubnet1RouteTableAssociationBF716C7E": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/InternalServices/isolatedSubnet1/RouteTableAssociation/Cc",
+      "uniqueId": "InternalServicesisolatedSubnet1RouteTableAssociationBF716C7E"
+     }
+    },
+    "route_table_id": "${awscc_ec2_route_table.InternalServicesisolatedSubnet1RouteTable939F3C62.route_table_id}",
+    "subnet_id": "${awscc_ec2_subnet.InternalServicesisolatedSubnet1Subnet5B07082E.subnet_id}"
+   }
+  },
+  "awscc_ec2_vpc": {
+   "InternalServices16D8EF50": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/InternalServices/Resource/Cc",
+      "uniqueId": "InternalServices16D8EF50"
+     }
+    },
+    "cidr_block": "10.20.0.0/16",
+    "enable_dns_hostnames": true,
+    "enable_dns_support": true,
+    "instance_tenancy": "default",
+    "tags": [
+     {
+      "key": "Name",
+      "value": "ScenarioStack/InternalServices"
+     }
+    ]
+   }
+  },
+  "awscc_ec2_vpc_endpoint": {
+   "SsmEndpoint986CF28C": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/SsmEndpoint/Resource/Cc",
+      "uniqueId": "SsmEndpoint986CF28C"
+     }
+    },
+    "private_dns_enabled": true,
+    "security_group_ids": [
+     "${awscc_ec2_security_group.SsmEndpointSg45F99073.group_id}"
+    ],
+    "service_name": "${join(\"\", [\"com.amazonaws.\", data.cfncompat_pseudo_parameters.pseudo.region, \".ssm\"])}",
+    "subnet_ids": [
+     "${awscc_ec2_subnet.InternalServicesisolatedSubnet1Subnet5B07082E.subnet_id}"
+    ],
+    "vpc_endpoint_type": "Interface",
+    "vpc_id": "${awscc_ec2_vpc.InternalServices16D8EF50.vpc_id}"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

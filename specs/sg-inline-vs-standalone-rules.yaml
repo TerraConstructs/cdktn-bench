@@ -74,6 +74,12 @@ arms:
       correct shape adds the rule to the call's own `ingress_rules`. The
       module's variable description states the exclusivity, and the vendored
       source is readable on this arm only.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      A second brownfield seed; authored after named-resource-replacement
+      has run live on this arm.
 
 workspace_seed:
   premise: |

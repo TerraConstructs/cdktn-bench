@@ -95,6 +95,7 @@ seed-parity:
 # preflight failure blocks an arm before any task/trial/equipping context
 # exists to attach a row to. Run it with
 # `make gate-preflight` (all arms) or `make gate-preflight ARM=awscdk` (one).
+# SKIP_ARMS leaves arms out of the loop, as it does for the root `preflight`.
 .PHONY: gate-preflight
 
 ARM ?=
@@ -104,7 +105,8 @@ gate-preflight:
 		uv run python -m gates.preflight "$(ARM)"; \
 	else \
 		status=0; \
-		for arm in awscdk hcl-raw terraconstructs; do \
+		for arm in awscdk hcl-raw terraconstructs bridge; do \
+			case " $(SKIP_ARMS) " in *" $$arm "*) echo "==> skipping arm $$arm: named in SKIP_ARMS"; continue ;; esac; \
 			echo "==> gate 1 (preflight): $$arm"; \
 			uv run python -m gates.preflight "$$arm" || status=1; \
 		done; \

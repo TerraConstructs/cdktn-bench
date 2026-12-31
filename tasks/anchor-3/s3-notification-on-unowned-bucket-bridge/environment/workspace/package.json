@@ -1,0 +1,36 @@
+{
+  "name": "infrastructure",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AWS CDK app (TypeScript)",
+  "bin": {
+    "app": "bin/app.ts"
+  },
+  "scripts": {
+    "build": "tsc",
+    "synth": "npm run build && cdk synth --no-lookups",
+    "watch": "tsc -w"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@cdktn/awscdk-engine": "file:vendor/cdktn-awscdk-engine.tgz",
+    "@types/node": "22.20.7",
+    "aws-cdk": "file:vendor/aws-cdk-cli.tgz",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@cdktn/awscc": "file:vendor/cdktn-awscc.tgz",
+    "@cdktn/awscdk-backend": "file:vendor/cdktn-awscdk-backend.tgz",
+    "aws-cdk-lib": "file:vendor/aws-cdk-lib.tgz",
+    "cdktn": "file:vendor/cdktn.tgz",
+    "constructs": "10.8.1",
+    "source-map-support": "0.5.21"
+  },
+  "overrides": {
+    "@cdktn/awscc": {
+      "cdktn": "$cdktn"
+    }
+  }
+}

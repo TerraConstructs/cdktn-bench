@@ -218,6 +218,12 @@ arms:
       seed's deployed shape the same five objects the hcl_raw seed deploys --
       two buckets, an ownership control, an ACL and a logging configuration --
       rather than adding a public-access block the premise never mentions.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Brownfield: needs seed parity on this arm, plus a reference,
+      fixtures and a projection golden.
 
 # ---------------------------------------------------------------------------
 # §2.7 workspace_seed -- THE BROWNFIELD STARTING STATE

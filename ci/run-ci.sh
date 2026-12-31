@@ -25,6 +25,15 @@ cd "$(dirname "$0")/.."
 REPO_ROOT="$(pwd)"
 TOY_SPEC="specs/_toy/toy-ssm-parameter.yaml"
 ARMS=(awscdk hcl-raw terraconstructs)
+# The bridge arm's packages are git-ignored. Without them its image cannot be
+# built and its gates report SKIP (rc 3); the table says so instead of passing.
+SKIP_ARMS=""
+if uv run python scripts/bridge_tarballs.py verify; then
+  uv run python scripts/bridge_tarballs.py stage || exit 1
+  ARMS+=(bridge)
+else
+  SKIP_ARMS="bridge"
+fi
 
 # Every aws-bench scenario shard a task can live under, resolved once from
 # generator/shards.toml (one name, "anchor", at shard_count = 1). gen_sync_check
@@ -108,7 +117,7 @@ gen_sync_check() {
   # between shards surface here as one GONE + one NEW path.
   local paths=()
   local arm shard
-  for arm in awscdk hcl-raw terraconstructs hcl-modules; do
+  for arm in awscdk hcl-raw terraconstructs hcl-modules bridge; do
     for shard in $SHARD_NAMES; do
       paths+=("tasks/${shard}/${id}-${arm}")
     done
@@ -199,14 +208,15 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     echo "==> some arm image(s) missing -- running 'make build-arms' once"
     # FATAL, never a swallowed warning: a Dockerfile regression, bad pinned
     # digest or failed sha256 must be a real FAIL row that fails the run.
-    run_check "(global)" "build-arms" -- make build-arms
+    run_check "(global)" "build-arms" -- make build-arms SKIP_ARMS="$SKIP_ARMS"
   else
     echo "==> all arm images already present -- skipping docker build (per-scenario runtime stays toolchain-only)"
   fi
   # Gate 1 (gates/preflight.py / `make preflight`): proves each arm's toolchain
   # works INSIDE its own container, offline (--network none). This is its only
   # gating call site, and it requires the images built/verified just above.
-  run_check "(global)" "preflight" -- make preflight
+  run_check "(global)" "preflight" -- make preflight SKIP_ARMS="$SKIP_ARMS"
+  [ -z "$SKIP_ARMS" ] || record "(global)" "bridge image" "SKIP"
 else
   echo "==> docker not available/reachable -- skipping image build entirely."
   echo "    falsifiability/grading-proof still run: their own provider-mirror-"
@@ -229,6 +239,8 @@ for spec in specs/*.yaml; do
   echo ""
   echo "=== scenario: $id ($spec) ==="
   run_check "$id" "gen-sync" -- gen_sync_check "$spec"
+  # Regeneration drops the staged packages the gates below install from.
+  uv run python scripts/bridge_tarballs.py stage --if-present >/dev/null
   run_check "$id" "check-paths" -- check_paths_check "$spec"
   run_check "$id" "seed-parity" -- seed_parity_check "$spec"
   run_check "$id" "tier1-coverage" -- tier1_coverage_check "$spec"
@@ -251,6 +263,7 @@ run_check "toy-ssm-parameter (smoke)" "falsifiability" -- falsifiability_check "
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== global checks ==="
+run_check "(global)" "bridge-projection" -- uv run python -m gates.bridge_projection_parity
 run_check "(global)" "test-gates" -- make test-gates
 run_check "(global)" "check" -- make check
 

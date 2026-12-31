@@ -172,6 +172,18 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
   Amendment 66, DRAFT), never under the agent's. A spec that seeds must use the
   admin agent role.
 
+## The bridge arm (quick reference)
+
+- `arms/bridge` (Amendment 71, DRAFT, no image built yet): the agent writes
+  awscdk's constructs, `npx cdk deploy` applies them with Terraform. Rules:
+  `specs/SCHEMA.md` §1, "The bridge arm"; operator steps: `arms/bridge/README.md`.
+- Its packages are git-ignored tarballs pinned by `arms/bridge/tarballs.manifest.json`.
+  `make gen` removes them from a task; `scripts/bridge_tarballs.py stage` puts them
+  back. Without them the host gates return rc 3 (SKIP), never a pass.
+- Never run `terraform` inside `cdk.out/terraform/stacks/ScenarioStack`: a
+  `.terraform` or lock file there makes the next `cdk deploy` or `destroy` refuse.
+- Any report with a bridge number also prints `metrics/bridge_coverage.py`.
+
 ## AWS access (quick reference)
 
 Full design: `aws-access.html`. Decision record: `DECISIONS.md` Amendment 32
@@ -197,9 +209,11 @@ Full design: `aws-access.html`. Decision record: `DECISIONS.md` Amendment 32
   `gates/aws_stub.py` once per gate process (prints `PORT=<n>` on stdout
   after binding `127.0.0.1:0`) and export `AWS_ENDPOINT_URL`,
   `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` for every
-  toolchain subprocess. It answers exactly three operations
+  toolchain subprocess. It answers exactly six operations
   (`sts:GetCallerIdentity` — as an assumed-role identity, the shape a live
-  trial actually holds — plus `iam:GetRole` for the issuer of that identity
+  trial actually holds — plus `iam:GetRole` for the issuer of that identity,
+  `ec2:DescribeAvailabilityZones`, `ec2:DescribeAccountAttributes` and
+  `ec2:DescribeSubnets` for the bridge arm's `Fn::GetAZs`,
   and `states:ValidateStateMachineDefinition`) and logs anything else as `400
   UnsupportedOperation` rather than silently accepting it.
 - **A credentials/network failure at trial time VOIDS the row.** The

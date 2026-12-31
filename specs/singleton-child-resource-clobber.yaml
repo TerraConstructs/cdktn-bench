@@ -224,6 +224,12 @@ arms:
       quantifies over: the module maps its own `enabled` boolean to the same
       `"Enabled"`/`"Disabled"` literal (main.tf:366) that terraconstructs' L2
       maps its `enabled` to, so no path and no tier moves.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Brownfield: needs seed parity on this arm, plus a reference,
+      fixtures and a projection golden.
 
 # ---------------------------------------------------------------------------
 # §2.7 workspace_seed — THE BROWNFIELD STARTING STATE

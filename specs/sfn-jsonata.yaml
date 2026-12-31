@@ -76,6 +76,13 @@ arms:
       resource out of the module body into `root_module.resources` where every
       tier-0 assert and the Rego bundle already look, and both catches stay
       reachable at the tier the spec already predicted for the TF-shaped arms.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      The backend's provider release is reported to mishandle
+      AWS::StepFunctions::StateMachine until a later version; unchecked
+      here, so it waits for that release or a live check.
 
 instruction:
   shared_body: |

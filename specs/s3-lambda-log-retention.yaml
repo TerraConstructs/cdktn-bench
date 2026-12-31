@@ -105,6 +105,11 @@ arms:
       arm and both module shapes are graded -- the submodule-authored
       permission is the second reference under
       solution/reference-alt-module-default-permission/.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Only a reference, fixtures and a projection golden are missing.
 
 equipping:
   levels: [pointer]

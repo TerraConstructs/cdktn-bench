@@ -238,6 +238,12 @@ arms:
       module's own defaults would otherwise hide is reachable through its
       published inputs, and each catch's own comment below records which and
       the verdict the fixture earns.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Whether the provider waits for and exposes the certificate's DNS
+      validation record is unchecked.
 
 equipping:
   levels: [pointer]

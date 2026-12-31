@@ -247,6 +247,13 @@ arms:
       language fact. The module shape that authors the permission inside the
       notification submodule is equally correct and is graded as the second
       reference under solution/reference-alt-module-default-permission/.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Grades custom-resource properties in detail; their projection to the
+      CloudFormation shape is to be proven on
+      s3-notification-on-unowned-bucket first.
 
 equipping:
   levels: [pointer]

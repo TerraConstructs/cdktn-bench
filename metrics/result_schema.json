@@ -56,9 +56,10 @@
         "awscdk",
         "hcl-raw",
         "terraconstructs",
-        "hcl-modules"
+        "hcl-modules",
+        "bridge"
       ],
-      "description": "Which arm produced this trial. awscdk and hcl-raw are the two primary arms, terraconstructs and hcl-modules are gated per spec (DECISIONS.md Amendments 2 and 46). hcl-modules rows cannot exist until that arm's image lands, so a reader that sees one is reading post-M3 data; the split is per scenario, so cell assignments carry over unchanged."
+      "description": "Which arm produced this trial. awscdk and hcl-raw are the two primary arms, terraconstructs, hcl-modules and bridge (aws-cdk-lib synthesized to Terraform) are gated per spec (DECISIONS.md Amendments 2, 46 and 71). hcl-modules rows cannot exist until that arm's image lands, so a reader that sees one is reading post-M3 data; the split is per scenario, so cell assignments carry over unchanged."
     },
     "split_group": {
       "type": "string",

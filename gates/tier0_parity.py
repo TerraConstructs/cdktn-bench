@@ -46,7 +46,7 @@ import artifact_collector as ac  # noqa: E402
 from aws_stub import running_stub  # noqa: E402
 from gen import ARM_DIRNAME, build_tier0_rego_file, tier0_rego_pkg  # noqa: E402
 from jsonpath_jq import jsonpath_to_jq  # noqa: E402
-from spec_model import Arm, Spec, load_spec  # noqa: E402
+from spec_model import CFN_SHAPED_ARMS, Arm, Spec, load_spec  # noqa: E402
 
 HELD, CONTRADICTED, UNRESOLVABLE = "held", "contradicted", "unresolvable"
 _BY_RC = {0: HELD, 1: CONTRADICTED, 2: UNRESOLVABLE}
@@ -154,7 +154,7 @@ def tier0_asserts(spec: Spec, arm: Arm, step) -> list[tuple[str, str, str, objec
             continue
         if arm not in a.applies_to or a.tier != "0":
             continue
-        jsonpath = a.cfn_jsonpath if arm == "awscdk" else a.tf_jsonpath
+        jsonpath = a.cfn_jsonpath if arm in CFN_SHAPED_ARMS else a.tf_jsonpath
         out.append((a.name, jsonpath, a.op, a.expected))
     return out
 

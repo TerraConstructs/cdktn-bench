@@ -23,6 +23,10 @@ setup:
 # does pass one, which forks the cache key, and exists only for a docker host
 # where host.lima.internal does not resolve. The sha256 pins in each Dockerfile
 # gate every downloaded file, mirrored or not (docs/asset-mirror.md).
+#
+# The bridge arm's vendored packages are git-ignored; `stage` fails naming the
+# missing file. SKIP_ARMS=bridge leaves an arm out of build-arms and preflight,
+# with a line saying so.
 build-arms:
 	@set -e; \
 	missing=0; \
@@ -40,6 +44,8 @@ build-arms:
 			echo "==> skipping arm $$arm: no image yet (empty environment/, see $${arm_dir}README.md)"; \
 			continue; \
 		fi; \
+		case " $(SKIP_ARMS) " in *" $$arm "*) echo "==> skipping arm $$arm: named in SKIP_ARMS"; continue ;; esac; \
+		if [ "$$arm" = bridge ] && ! uv run python scripts/bridge_tarballs.py stage; then missing=1; continue; fi; \
 		if [ -f "$$dockerfile" ]; then \
 			echo "==> building arm image: $$arm  (context: $${arm_dir}environment/)"; \
 			docker build $$mirror_arg -t "cdktn-bench/$$arm:dev" -f "$$dockerfile" "$${arm_dir}environment"; \
@@ -67,6 +73,7 @@ preflight:
 			echo "==> skipping arm $$arm: no image yet (empty environment/, see $${arm_dir}README.md)"; \
 			continue; \
 		fi; \
+		case " $(SKIP_ARMS) " in *" $$arm "*) echo "==> skipping arm $$arm: named in SKIP_ARMS"; continue ;; esac; \
 		case "$$arm" in \
 			hcl-raw|hcl-modules) entrypoint=/opt/preflight/preflight.sh ;; \
 			*) entrypoint=/usr/local/bin/preflight.sh ;; \

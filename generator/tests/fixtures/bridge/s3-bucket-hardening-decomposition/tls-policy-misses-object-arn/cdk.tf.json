@@ -1,0 +1,118 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_kms_key": {
+   "DocumentArchiveKey603F7C7C": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/DocumentArchiveKey/Resource/Cc",
+      "uniqueId": "DocumentArchiveKey603F7C7C"
+     }
+    },
+    "enable_key_rotation": true,
+    "key_policy": "${jsonencode({\"Statement\" = [{\"Action\" = \"kms:*\", \"Effect\" = \"Allow\", \"Principal\" = {\"AWS\" = join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::\", data.cfncompat_pseudo_parameters.pseudo.account_id, \":root\"])}, \"Resource\" = \"*\"}], \"Version\" = \"2012-10-17\"})}",
+    "lifecycle": {
+     "destroy": false
+    }
+   }
+  },
+  "awscc_s3_bucket": {
+   "DocumentArchive4446B56E": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/DocumentArchive/Resource/Cc",
+      "uniqueId": "DocumentArchive4446B56E"
+     }
+    },
+    "bucket_encryption": {
+     "server_side_encryption_configuration": [
+      {
+       "server_side_encryption_by_default": {
+        "kms_master_key_id": "${awscc_kms_key.DocumentArchiveKey603F7C7C.arn}",
+        "sse_algorithm": "aws:kms"
+       }
+      }
+     ]
+    },
+    "lifecycle": {
+     "destroy": false
+    },
+    "public_access_block_configuration": {
+     "block_public_acls": true,
+     "block_public_policy": true,
+     "ignore_public_acls": true,
+     "restrict_public_buckets": true
+    },
+    "versioning_configuration": {
+     "status": "Enabled"
+    }
+   }
+  },
+  "awscc_s3_bucket_policy": {
+   "DocumentArchivePolicy399CFA41": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/DocumentArchive/Policy/Resource/Cc",
+      "uniqueId": "DocumentArchivePolicy399CFA41"
+     }
+    },
+    "bucket": "${awscc_s3_bucket.DocumentArchive4446B56E.bucket_name}",
+    "policy_document": "${jsonencode({\"Statement\" = [{\"Action\" = \"s3:*\", \"Condition\" = {\"Bool\" = {\"aws:SecureTransport\" = \"false\"}}, \"Effect\" = \"Deny\", \"Principal\" = {\"AWS\" = \"*\"}, \"Resource\" = tostring(awscc_s3_bucket.DocumentArchive4446B56E.arn)}], \"Version\" = \"2012-10-17\"})}"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

@@ -926,6 +926,13 @@ arms:
       through the module itself. That asymmetry -- the module offers no path to
       the three mistakes it could make, and full passthrough for the three it
       cannot -- is the module-wins prediction this pilot tests.
+  bridge:
+    enabled: false
+    state: expected_to_fail
+    reason: >
+      Not authored. A managed policy that is still attached cannot be
+      deleted or replaced through the backend's AWS::IAM::ManagedPolicy
+      resource, which the backend documents as a known limit.
 
 equipping:
   levels: [pointer]

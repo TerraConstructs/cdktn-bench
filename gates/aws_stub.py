@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Three-route AWS stub for credential-free host gates.
+"""Six-route AWS stub for credential-free host gates.
 
-Answers sts:GetCallerIdentity, iam:GetRole and
+Answers sts:GetCallerIdentity, iam:GetRole, ec2:DescribeAvailabilityZones,
+ec2:DescribeAccountAttributes, ec2:DescribeSubnets and
 states:ValidateStateMachineDefinition; everything else -> 400
 UnsupportedOperation, logged. Binds an ephemeral port by default and prints
 `PORT=<n>` on stdout once listening.
@@ -9,7 +10,9 @@ UnsupportedOperation, logged. Binds an ephemeral port by default and prints
 The identity is an assumed role, the shape every live trial holds; an IAM-user
 ARN would let an artifact embedding the caller ARN pass on a shape no trial
 produces. iam:GetRole answers that one role, since `aws_iam_session_context`
-resolves a session ARN through it and fails the plan on any error.
+resolves a session ARN through it and fails the plan on any error. The bridge
+arm's `Fn::GetAZs` reads the zones, the default VPC and its subnets at plan
+time, hence the three EC2 answers.
 
 `running_stub()` (bottom of file) is the process-level lifecycle its three host
 consumers (gates/oracle_falsifiability.py, gates/grading_proof.py,
@@ -63,6 +66,30 @@ def _no_such_role(name: str) -> bytes:
 </ErrorResponse>""".encode()
 
 
+def _availability_zones(region: str) -> bytes:
+    items = "".join(
+        f"<item><zoneName>{region}{z}</zoneName><zoneState>available</zoneState>"
+        f"<regionName>{region}</regionName><zoneId>use1-az{i}</zoneId>"
+        "<zoneType>availability-zone</zoneType><optInStatus>opt-in-not-required</optInStatus></item>"
+        for i, z in enumerate("abc", 1)
+    )
+    return f"""<DescribeAvailabilityZonesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">
+  <requestId>00000000-0000-0000-0000-000000000000</requestId>
+  <availabilityZoneInfo>{items}</availabilityZoneInfo>
+</DescribeAvailabilityZonesResponse>""".encode()
+
+
+# No default VPC and no default subnet, so `Fn::GetAZs` answers every zone.
+EC2_ACCOUNT_ATTRIBUTES = b"""<DescribeAccountAttributesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">
+  <requestId>00000000-0000-0000-0000-000000000000</requestId>
+  <accountAttributeSet><item><attributeName>default-vpc</attributeName>
+    <attributeValueSet><item><attributeValue>none</attributeValue></item></attributeValueSet>
+  </item></accountAttributeSet>
+</DescribeAccountAttributesResponse>"""
+EC2_SUBNETS = b"""<DescribeSubnetsResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">
+  <requestId>00000000-0000-0000-0000-000000000000</requestId><subnetSet/>
+</DescribeSubnetsResponse>"""
+
 SFN = b'{"result":"OK","diagnostics":[]}'
 
 class H(BaseHTTPRequestHandler):
@@ -83,6 +110,9 @@ class H(BaseHTTPRequestHandler):
             # the account does not hold, which is a fake success.
             if name == GATE_ROLE: return self._send(200, "text/xml", IAM_ROLE)
             return self._send(404, "text/xml", _no_such_role(name))
+        if action == "DescribeAvailabilityZones": return self._send(200, "text/xml", _availability_zones(_REGION))
+        if action == "DescribeAccountAttributes": return self._send(200, "text/xml", EC2_ACCOUNT_ATTRIBUTES)
+        if action == "DescribeSubnets": return self._send(200, "text/xml", EC2_SUBNETS)
         if target.endswith(".ValidateStateMachineDefinition"): return self._send(200, "application/x-amz-json-1.0", SFN)
         print(f"UNSUPPORTED target={target!r} action={action!r} path={self.path}", file=sys.stderr, flush=True)
         self._send(400, "application/x-amz-json-1.0", json.dumps({"__type":"UnsupportedOperation","message":f"cdktn-bench aws_stub: {target or action or self.path}"}).encode())

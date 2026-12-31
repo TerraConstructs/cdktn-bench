@@ -51,6 +51,12 @@ if [ "${#TASKS[@]}" -eq 0 ]; then
   exit 2
 fi
 
+# Regeneration rewrites a task's environment/ without the bridge arm's
+# git-ignored packages, so they are placed again before every build.
+case " ${TASKS[*]} " in
+  *"-bridge "*) uv run python scripts/bridge_tarballs.py stage || exit 1 ;;
+esac
+
 MIRROR_PID="$(scripts/asset-mirror-up.sh)"
 cleanup() {
   [ -n "$MIRROR_PID" ] && kill "$MIRROR_PID" 2>/dev/null || true

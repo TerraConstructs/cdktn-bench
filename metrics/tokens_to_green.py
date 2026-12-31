@@ -781,7 +781,7 @@ _SPEC_TIER1_NAMES_CACHE: dict[str, dict[str, list[str]]] = {}
 
 
 def _tier1_assert_names_for_scenario(scenario: str) -> dict[str, list[str]]:
-    """Best-effort ``{arm ("awscdk"|"hcl_raw"|"terraconstructs"): [tier-1
+    """Best-effort ``{arm ("awscdk"|"hcl_raw"|"terraconstructs"|"bridge"): [tier-1
     structural_assert names]}`` for one scenario, loaded from
     ``specs/<scenario>.yaml`` if it exists.
 
@@ -811,7 +811,7 @@ def _tier1_assert_names_for_scenario(scenario: str) -> dict[str, list[str]]:
             from spec_model import load_spec  # noqa: PLC0415
 
             spec = load_spec(spec_path)
-            for arm in ("awscdk", "hcl_raw", "terraconstructs"):
+            for arm in ("awscdk", "hcl_raw", "terraconstructs", "bridge"):
                 names = [
                     a.name
                     for a in spec.oracle.structural_asserts

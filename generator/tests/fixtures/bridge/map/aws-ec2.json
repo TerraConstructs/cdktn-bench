@@ -1,0 +1,325 @@
+{
+ "resources": {
+  "AWS::EC2::RouteTable": {
+   "attributes": {
+    "RouteTableId": "route_table_id"
+   },
+   "binding": "aws_ec2.CcRouteTable",
+   "className": "CcRouteTable",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-ec2",
+   "properties": {
+    "Key": "key",
+    "Tags": "tags",
+    "Value": "value",
+    "VpcId": "vpc_id"
+   },
+   "ref": {
+    "attributes": [
+     "route_table_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_ec2_route_table"
+  },
+  "AWS::EC2::SecurityGroup": {
+   "attributes": {
+    "GroupId": "group_id",
+    "Id": "security_group_id",
+    "VpcId": "vpc_id"
+   },
+   "binding": "aws_ec2.CcSecurityGroup",
+   "className": "CcSecurityGroup",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "SecurityGroupEgress"
+    },
+    {
+     "kind": "list",
+     "path": "SecurityGroupIngress"
+    },
+    {
+     "kind": "list",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-ec2",
+   "properties": {
+    "CidrIp": "cidr_ip",
+    "CidrIpv6": "cidr_ipv_6",
+    "Description": "description",
+    "DestinationPrefixListId": "destination_prefix_list_id",
+    "DestinationSecurityGroupId": "destination_security_group_id",
+    "FromPort": "from_port",
+    "GroupDescription": "group_description",
+    "GroupName": "group_name",
+    "IpProtocol": "ip_protocol",
+    "Key": "key",
+    "SecurityGroupEgress": "security_group_egress",
+    "SecurityGroupIngress": "security_group_ingress",
+    "SourcePrefixListId": "source_prefix_list_id",
+    "SourceSecurityGroupId": "source_security_group_id",
+    "SourceSecurityGroupName": "source_security_group_name",
+    "SourceSecurityGroupOwnerId": "source_security_group_owner_id",
+    "Tags": "tags",
+    "ToPort": "to_port",
+    "Value": "value",
+    "VpcId": "vpc_id"
+   },
+   "ref": {
+    "attributes": [
+     "security_group_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_ec2_security_group"
+  },
+  "AWS::EC2::Subnet": {
+   "attributes": {
+    "AvailabilityZone": "availability_zone",
+    "AvailabilityZoneId": "availability_zone_id",
+    "BlockPublicAccessStates": "block_public_access_states",
+    "CidrBlock": "cidr_block",
+    "Ipv6CidrBlocks": "ipv_6_cidr_blocks",
+    "NetworkAclAssociationId": "network_acl_association_id",
+    "OutpostArn": "outpost_arn",
+    "SubnetId": "subnet_id",
+    "VpcId": "vpc_id"
+   },
+   "binding": "aws_ec2.CcSubnet",
+   "className": "CcSubnet",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-ec2",
+   "properties": {
+    "AssignIpv6AddressOnCreation": "assign_ipv_6_address_on_creation",
+    "AvailabilityZone": "availability_zone",
+    "AvailabilityZoneId": "availability_zone_id",
+    "CidrBlock": "cidr_block",
+    "EnableDns64": "enable_dns_64",
+    "EnableLniAtDeviceIndex": "enable_lni_at_device_index",
+    "EnableResourceNameDnsAAAARecord": "enable_resource_name_dns_aaaa_record",
+    "EnableResourceNameDnsARecord": "enable_resource_name_dns_a_record",
+    "HostnameType": "hostname_type",
+    "Ipv4IpamPoolId": "ipv_4_ipam_pool_id",
+    "Ipv4NetmaskLength": "ipv_4_netmask_length",
+    "Ipv6CidrBlock": "ipv_6_cidr_block",
+    "Ipv6IpamPoolId": "ipv_6_ipam_pool_id",
+    "Ipv6Native": "ipv_6_native",
+    "Ipv6NetmaskLength": "ipv_6_netmask_length",
+    "Key": "key",
+    "MapPublicIpOnLaunch": "map_public_ip_on_launch",
+    "OutpostArn": "outpost_arn",
+    "PrivateDnsNameOptionsOnLaunch": "private_dns_name_options_on_launch",
+    "Tags": "tags",
+    "Value": "value",
+    "VpcId": "vpc_id"
+   },
+   "ref": {
+    "attributes": [
+     "subnet_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_ec2_subnet"
+  },
+  "AWS::EC2::SubnetRouteTableAssociation": {
+   "attributes": {
+    "Id": "subnet_route_table_association_id"
+   },
+   "binding": "aws_ec2.CcSubnetRouteTableAssociation",
+   "className": "CcSubnetRouteTableAssociation",
+   "coercions": [],
+   "module": "aws-ec2",
+   "properties": {
+    "RouteTableId": "route_table_id",
+    "SubnetId": "subnet_id"
+   },
+   "ref": {
+    "attributes": [
+     "subnet_route_table_association_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_ec2_subnet_route_table_association"
+  },
+  "AWS::EC2::VPC": {
+   "attributes": {
+    "CidrBlock": "cidr_block",
+    "CidrBlockAssociations": "cidr_block_associations",
+    "DefaultNetworkAcl": "default_network_acl",
+    "DefaultSecurityGroup": "default_security_group",
+    "Ipv6CidrBlocks": "ipv_6_cidr_blocks",
+    "VpcEncryptionControl.ResourceExclusions": "vpc_encryption_control.resource_exclusions",
+    "VpcEncryptionControl.ResourceExclusions.EgressOnlyInternetGateway": "vpc_encryption_control.resource_exclusions.egress_only_internet_gateway",
+    "VpcEncryptionControl.ResourceExclusions.EgressOnlyInternetGateway.State": "vpc_encryption_control.resource_exclusions.egress_only_internet_gateway.state",
+    "VpcEncryptionControl.ResourceExclusions.EgressOnlyInternetGateway.StateMessage": "vpc_encryption_control.resource_exclusions.egress_only_internet_gateway.state_message",
+    "VpcEncryptionControl.ResourceExclusions.ElasticFileSystem": "vpc_encryption_control.resource_exclusions.elastic_file_system",
+    "VpcEncryptionControl.ResourceExclusions.ElasticFileSystem.State": "vpc_encryption_control.resource_exclusions.elastic_file_system.state",
+    "VpcEncryptionControl.ResourceExclusions.ElasticFileSystem.StateMessage": "vpc_encryption_control.resource_exclusions.elastic_file_system.state_message",
+    "VpcEncryptionControl.ResourceExclusions.InternetGateway": "vpc_encryption_control.resource_exclusions.internet_gateway",
+    "VpcEncryptionControl.ResourceExclusions.InternetGateway.State": "vpc_encryption_control.resource_exclusions.internet_gateway.state",
+    "VpcEncryptionControl.ResourceExclusions.InternetGateway.StateMessage": "vpc_encryption_control.resource_exclusions.internet_gateway.state_message",
+    "VpcEncryptionControl.ResourceExclusions.Lambda": "vpc_encryption_control.resource_exclusions.lambda",
+    "VpcEncryptionControl.ResourceExclusions.Lambda.State": "vpc_encryption_control.resource_exclusions.lambda.state",
+    "VpcEncryptionControl.ResourceExclusions.Lambda.StateMessage": "vpc_encryption_control.resource_exclusions.lambda.state_message",
+    "VpcEncryptionControl.ResourceExclusions.NatGateway": "vpc_encryption_control.resource_exclusions.nat_gateway",
+    "VpcEncryptionControl.ResourceExclusions.NatGateway.State": "vpc_encryption_control.resource_exclusions.nat_gateway.state",
+    "VpcEncryptionControl.ResourceExclusions.NatGateway.StateMessage": "vpc_encryption_control.resource_exclusions.nat_gateway.state_message",
+    "VpcEncryptionControl.ResourceExclusions.VirtualPrivateGateway": "vpc_encryption_control.resource_exclusions.virtual_private_gateway",
+    "VpcEncryptionControl.ResourceExclusions.VirtualPrivateGateway.State": "vpc_encryption_control.resource_exclusions.virtual_private_gateway.state",
+    "VpcEncryptionControl.ResourceExclusions.VirtualPrivateGateway.StateMessage": "vpc_encryption_control.resource_exclusions.virtual_private_gateway.state_message",
+    "VpcEncryptionControl.ResourceExclusions.VpcLattice": "vpc_encryption_control.resource_exclusions.vpc_lattice",
+    "VpcEncryptionControl.ResourceExclusions.VpcLattice.State": "vpc_encryption_control.resource_exclusions.vpc_lattice.state",
+    "VpcEncryptionControl.ResourceExclusions.VpcLattice.StateMessage": "vpc_encryption_control.resource_exclusions.vpc_lattice.state_message",
+    "VpcEncryptionControl.ResourceExclusions.VpcPeering": "vpc_encryption_control.resource_exclusions.vpc_peering",
+    "VpcEncryptionControl.ResourceExclusions.VpcPeering.State": "vpc_encryption_control.resource_exclusions.vpc_peering.state",
+    "VpcEncryptionControl.ResourceExclusions.VpcPeering.StateMessage": "vpc_encryption_control.resource_exclusions.vpc_peering.state_message",
+    "VpcEncryptionControl.State": "vpc_encryption_control.state",
+    "VpcEncryptionControl.StateMessage": "vpc_encryption_control.state_message",
+    "VpcEncryptionControl.VpcEncryptionControlId": "vpc_encryption_control.vpc_encryption_control_id",
+    "VpcEncryptionControl.VpcId": "vpc_encryption_control.vpc_id",
+    "VpcId": "vpc_id"
+   },
+   "binding": "aws_ec2.CcVPC",
+   "className": "CcVPC",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-ec2",
+   "properties": {
+    "CidrBlock": "cidr_block",
+    "EgressOnlyInternetGateway": "egress_only_internet_gateway",
+    "EgressOnlyInternetGatewayExclusion": "egress_only_internet_gateway_exclusion",
+    "ElasticFileSystem": "elastic_file_system",
+    "ElasticFileSystemExclusion": "elastic_file_system_exclusion",
+    "EnableDnsHostnames": "enable_dns_hostnames",
+    "EnableDnsSupport": "enable_dns_support",
+    "InstanceTenancy": "instance_tenancy",
+    "InternetGateway": "internet_gateway",
+    "InternetGatewayExclusion": "internet_gateway_exclusion",
+    "Ipv4IpamPoolId": "ipv_4_ipam_pool_id",
+    "Ipv4NetmaskLength": "ipv_4_netmask_length",
+    "Key": "key",
+    "Lambda": "lambda",
+    "LambdaExclusion": "lambda_exclusion",
+    "Mode": "mode",
+    "NatGateway": "nat_gateway",
+    "NatGatewayExclusion": "nat_gateway_exclusion",
+    "ResourceExclusions": "resource_exclusions",
+    "State": "state",
+    "StateMessage": "state_message",
+    "Tags": "tags",
+    "Value": "value",
+    "VirtualPrivateGateway": "virtual_private_gateway",
+    "VirtualPrivateGatewayExclusion": "virtual_private_gateway_exclusion",
+    "VpcEncryptionControl": "vpc_encryption_control",
+    "VpcEncryptionControlId": "vpc_encryption_control_id",
+    "VpcId": "vpc_id",
+    "VpcLattice": "vpc_lattice",
+    "VpcLatticeExclusion": "vpc_lattice_exclusion",
+    "VpcPeering": "vpc_peering",
+    "VpcPeeringExclusion": "vpc_peering_exclusion"
+   },
+   "ref": {
+    "attributes": [
+     "vpc_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_ec2_vpc"
+  },
+  "AWS::EC2::VPCEndpoint": {
+   "attributes": {
+    "CreationTimestamp": "creation_timestamp",
+    "DnsEntries": "dns_entries",
+    "Id": "vpc_endpoint_id",
+    "NetworkInterfaceIds": "network_interface_ids"
+   },
+   "binding": "aws_ec2.CcVPCEndpoint",
+   "className": "CcVPCEndpoint",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "DnsOptions.PrivateDnsSpecifiedDomains"
+    },
+    {
+     "kind": "json-string",
+     "path": "PolicyDocument"
+    },
+    {
+     "kind": "set",
+     "path": "RouteTableIds"
+    },
+    {
+     "kind": "set",
+     "path": "SecurityGroupIds"
+    },
+    {
+     "kind": "set",
+     "path": "SubnetIds"
+    },
+    {
+     "kind": "list",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-ec2",
+   "properties": {
+    "DnsOptions": "dns_options",
+    "DnsRecordIpType": "dns_record_ip_type",
+    "IpAddressType": "ip_address_type",
+    "Key": "key",
+    "PolicyDocument": "policy_document",
+    "PrivateDnsEnabled": "private_dns_enabled",
+    "PrivateDnsOnlyForInboundResolverEndpoint": "private_dns_only_for_inbound_resolver_endpoint",
+    "PrivateDnsPreference": "private_dns_preference",
+    "PrivateDnsSpecifiedDomains": "private_dns_specified_domains",
+    "ResourceConfigurationArn": "resource_configuration_arn",
+    "RouteTableIds": "route_table_ids",
+    "SecurityGroupIds": "security_group_ids",
+    "ServiceName": "service_name",
+    "ServiceNetworkArn": "service_network_arn",
+    "ServiceRegion": "service_region",
+    "SubnetIds": "subnet_ids",
+    "Tags": "tags",
+    "Value": "value",
+    "VpcEndpointType": "vpc_endpoint_type",
+    "VpcId": "vpc_id"
+   },
+   "ref": {
+    "attributes": [
+     "vpc_endpoint_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_ec2_vpc_endpoint"
+  }
+ },
+ "overrides": {}
+}

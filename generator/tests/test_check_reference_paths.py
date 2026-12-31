@@ -118,7 +118,7 @@ def test_an_unnormalisable_plan_is_a_failure_not_a_pass(tmp_path: Path) -> None:
     assert graded == artifact
 
 
-@pytest.mark.parametrize("arm", ["awscdk", "hcl_raw", "terraconstructs", "hcl_modules"])
+@pytest.mark.parametrize("arm", ["awscdk", "hcl_raw", "terraconstructs", "hcl_modules", "bridge"])
 def test_the_config_flag_matches_the_generator(tmp_path: Path, arm: str) -> None:
     """`_verifier_config` parses the emitted literal; this pins that the parse
     agrees with the generator's own decision for every arm."""

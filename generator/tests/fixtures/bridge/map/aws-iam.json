@@ -1,0 +1,139 @@
+{
+ "resources": {
+  "AWS::IAM::Role": {
+   "attributes": {
+    "Arn": "arn",
+    "RoleId": "role_id"
+   },
+   "binding": "aws_iam.CcRole",
+   "className": "CcRole",
+   "coercions": [
+    {
+     "kind": "json-string",
+     "path": "AssumeRolePolicyDocument"
+    },
+    {
+     "kind": "set",
+     "path": "ManagedPolicyArns"
+    },
+    {
+     "kind": "list",
+     "path": "Policies"
+    },
+    {
+     "kind": "json-string",
+     "path": "Policies[].PolicyDocument"
+    },
+    {
+     "kind": "list",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-iam",
+   "properties": {
+    "AssumeRolePolicyDocument": "assume_role_policy_document",
+    "Description": "description",
+    "Key": "key",
+    "ManagedPolicyArns": "managed_policy_arns",
+    "MaxSessionDuration": "max_session_duration",
+    "Path": "path",
+    "PermissionsBoundary": "permissions_boundary",
+    "Policies": "policies",
+    "PolicyDocument": "policy_document",
+    "PolicyName": "policy_name",
+    "RoleName": "role_name",
+    "Tags": "tags",
+    "Value": "value"
+   },
+   "ref": {
+    "attributes": [
+     "role_name"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_iam_role"
+  },
+  "AWS::IAM::RolePolicy": {
+   "attributes": {},
+   "binding": "aws_iam.CcRolePolicy",
+   "className": "CcRolePolicy",
+   "coercions": [
+    {
+     "kind": "json-string",
+     "path": "PolicyDocument"
+    }
+   ],
+   "module": "aws-iam",
+   "properties": {
+    "PolicyDocument": "policy_document",
+    "PolicyName": "policy_name",
+    "RoleName": "role_name"
+   },
+   "ref": {
+    "attributes": [
+     "policy_name",
+     "role_name"
+    ],
+    "composite": true,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_iam_role_policy"
+  }
+ },
+ "overrides": {
+  "AWS::IAM::Policy": {
+   "copiedCoercions": [
+    {
+     "kind": "json-string",
+     "path": "PolicyDocument"
+    }
+   ],
+   "copiedProperties": [
+    "PolicyDocument",
+    "PolicyName"
+   ],
+   "copiedPropertyKeys": {
+    "PolicyDocument": "policy_document",
+    "PolicyName": "policy_name"
+   },
+   "kind": "decompose",
+   "noGetAtt": {
+    "names": [
+     "Id"
+    ],
+    "reason": "GetAtt Id is the policy's own stable id; each child has its own, none is the parent's (docs/iam-policy-decomposition.md)"
+   },
+   "note": "no awscc_iam_policy exists; one inline document fans out to one child per principal (docs/iam-policy-decomposition.md)",
+   "ref": {
+    "attributes": [
+     "policy_name"
+    ],
+    "property": "PolicyName",
+    "resolveAgainst": "any-child"
+   },
+   "targets": [
+    {
+     "childCfnType": "AWS::IAM::RolePolicy",
+     "principalKey": "role_name",
+     "property": "Roles",
+     "tfType": "awscc_iam_role_policy"
+    },
+    {
+     "childCfnType": "AWS::IAM::UserPolicy",
+     "principalKey": "user_name",
+     "property": "Users",
+     "tfType": "awscc_iam_user_policy"
+    },
+    {
+     "childCfnType": "AWS::IAM::GroupPolicy",
+     "principalKey": "group_name",
+     "property": "Groups",
+     "tfType": "awscc_iam_group_policy"
+    }
+   ]
+  }
+ }
+}

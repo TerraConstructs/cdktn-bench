@@ -5,12 +5,14 @@ is referenced from the top of the file it describes.
 
 ## aws-stub
 
-`gates/aws_stub.py` — a three-route HTTP stub answering only
-`sts:GetCallerIdentity`, `iam:GetRole` and
-`states:ValidateStateMachineDefinition`, the only three operations the host
+`gates/aws_stub.py` — a six-route HTTP stub answering only
+`sts:GetCallerIdentity`, `iam:GetRole`, `ec2:DescribeAvailabilityZones`,
+`ec2:DescribeAccountAttributes` and `ec2:DescribeSubnets` (three zones, no
+default VPC, no subnets; the bridge arm's `Fn::GetAZs` plans as those reads) and
+`states:ValidateStateMachineDefinition`, the only operations the host
 gates need. Anything else is logged and answered with `400
 UnsupportedOperation` rather than silently accepted. If a host gate needs a
-fourth operation, extend the stub (DECISIONS.md Amendment 32: live AWS is the
+further operation, extend the stub (DECISIONS.md Amendment 32: live AWS is the
 only trial mode, so no offline/dummy-credential branch may be reintroduced in
 the generator or the workspace).
 

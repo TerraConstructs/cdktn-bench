@@ -226,6 +226,12 @@ arms:
       does -- `create_package = false` plus `s3_existing_package`, and the
       module's own log group and role names -- which is legal by construction
       here for the reason this file's seed header already gives.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Replacement of AWS::Lambda::Version on a code change is unchecked on
+      the Terraform backend, and this spec grades exactly that.
 
 # ---------------------------------------------------------------------------
 # §2.7 workspace_seed — THE BROWNFIELD STARTING STATE

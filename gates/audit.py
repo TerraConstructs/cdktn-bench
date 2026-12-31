@@ -104,6 +104,14 @@ ARM_TOKEN_PATTERNS: dict[str, list[tuple[str, str, frozenset[str] | None]]] = {
         ("npm run build", _NPM_SCRIPT_PREFIX + "build", None),
         ("npm run synth", _NPM_SCRIPT_PREFIX + "synth", None),
     ],
+    # The awscdk commands: this arm's `cdk` is another binary under the same name.
+    # A bare `terraform` run is not evidence, because the ticket's toolchain is cdk.
+    "bridge": [
+        ("tsc", "tsc", None),
+        ("cdk synth", "cdk", frozenset({"synth", "deploy", "diff"})),
+        ("npm run build", _NPM_SCRIPT_PREFIX + "build", None),
+        ("npm run synth", _NPM_SCRIPT_PREFIX + "synth", None),
+    ],
     "hcl-raw": [
         ("terraform validate", "terraform", frozenset({"validate"})),
         ("terraform plan", "terraform", frozenset({"plan", "apply"})),

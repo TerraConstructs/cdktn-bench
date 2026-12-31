@@ -969,6 +969,27 @@ Everything in §§1–6 still applies. These are the **additional** obligations:
 
 ---
 
+## 6.6 The `bridge` arm
+
+aws-cdk-lib constructs applied by Terraform (`specs/SCHEMA.md` §1, "The bridge
+arm"). To enable it on a spec:
+
+1. `arms.bridge.enabled: true` with a reason, `instruction.per_arm.bridge` (and each
+   step's), and `bridge_excluded` or `bridge` in `applies_to` on every catch that
+   excludes awscdk. The loader says exactly what is missing.
+2. Copy each awscdk `solve.sh` source unchanged. If a correct solution needs a
+   different source on this arm, list the addition in
+   `generator/tests/test_bridge_references.py`.
+3. `make gen`, `uv run python scripts/bridge_tarballs.py stage`, then
+   `uv run python -m gates.bridge_projection_parity --write` and read the diff of
+   the committed pairs, then `make falsifiability`.
+
+Host gates need terraform 1.17.3, the pinned version: an older one rejects the
+`lifecycle.destroy` argument the backend emits for retained resources. A mise user
+sets `MISE_TERRAFORM_VERSION=1.17.3`, because the shims reorder `PATH`.
+
+---
+
 ## 7. The holdout-split rule
 
 `specs/split.yaml` (`generator/split.py`) assigns every real scenario to

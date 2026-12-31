@@ -123,6 +123,11 @@ arms:
       the reference says why: an `aws_lambda_permission` wired through the
       lambda module's own `allowed_triggers` would make the two module calls
       reference each other.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Only a reference, fixtures and a projection golden are missing.
 
 instruction:
   shared_body: |

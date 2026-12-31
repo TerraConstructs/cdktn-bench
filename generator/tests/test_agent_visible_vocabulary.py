@@ -36,7 +36,7 @@ TASKS_DIR = REPO_ROOT / "tasks"
 
 NOT_COPIED = {"Dockerfile", "docker-compose.yaml"}
 MACHINE_GENERATED = {"package-lock.json"}
-BINARY_SUFFIXES = (".zip",)
+BINARY_SUFFIXES = (".zip", ".tgz")
 
 # Case-insensitive; each names the study, its grading, or its scaffolding.
 STUDY_VOCAB = re.compile(
@@ -123,7 +123,7 @@ def _env_id(env_dir: Path) -> str:
 
 
 def test_the_sweep_sees_every_arm_and_the_corpus() -> None:
-    assert len([d for d in ENV_DIRS if ARMS_DIR in d.parents]) == 4
+    assert len([d for d in ENV_DIRS if ARMS_DIR in d.parents]) == 5
     assert len([d for d in ENV_DIRS if TASKS_DIR in d.parents]) > 20
 
 

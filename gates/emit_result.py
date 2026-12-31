@@ -237,7 +237,8 @@ def read_verifier_void(trial_dir: str | Path) -> dict[str, Any] | None:
     Positive evidence only -- the verifier's own transcript or marker beside a
     missing reward -- so an agent phase that died before any verifier ran keeps
     its existing treatment. Kinds, in precedence order: ``aws-unavailable``
-    (static-tier preflight), ``live-check-unanswered:<kind>``,
+    (static-tier preflight), ``bridge-projection:<kind>`` (the bridge arm's
+    document could not be read back to the graded shape), ``live-check-unanswered:<kind>``,
     ``seed-deploy-unproven``, and ``no-reward`` for any other refusal Harbor
     recorded as a missing reward file.
     """
@@ -250,6 +251,13 @@ def read_verifier_void(trial_dir: str | Path) -> dict[str, Any] | None:
         rel = verifier_dir.relative_to(Path(trial_dir)).as_posix()
         if (verifier_dir / "aws-unavailable").is_file():
             return {"kind": "aws-unavailable", "file": f"{rel}/aws-unavailable", "match": None}
+        projection = _json_or_none(verifier_dir / "bridge-projection-failed.json")
+        if isinstance(projection, dict):
+            return {
+                "kind": f"bridge-projection:{projection.get('kind')}",
+                "file": f"{rel}/bridge-projection-failed.json",
+                "match": str(projection.get("reason") or "")[:200] or None,
+            }
         live = _json_or_none(verifier_dir / "live_check-result.json")
         if isinstance(live, dict) and live.get("outcome") == "not_verifiable":
             kind = live.get("not_verifiable_kind")

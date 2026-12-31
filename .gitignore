@@ -12,6 +12,14 @@ terraform.tfstate
 terraform.tfstate.*
 *.tfplan
 
+# The bridge arm: its vendored npm tarballs (scripts/bridge_tarballs.py places
+# them, arms/bridge/tarballs.manifest.json pins them), the engine's working
+# directory and its local state.
+**/environment/workspace/vendor/*.tgz
+.cdk-engine/
+terraform.*.tfstate
+terraform.*.tfstate.backup
+
 # Python
 __pycache__/
 *.pyc

@@ -238,7 +238,7 @@ def _arm_image(task_dir: Path) -> str:
     Read off the directory name, longest arm first so `hcl-raw` cannot shadow a
     future arm whose name ends in it."""
     name = strip_level(task_dir.name)
-    for arm in sorted(("awscdk", "hcl-raw", "hcl-modules", "terraconstructs"), key=len, reverse=True):
+    for arm in sorted(("awscdk", "hcl-raw", "hcl-modules", "terraconstructs", "bridge"), key=len, reverse=True):
         if name.endswith("-" + arm):
             return f"cdktn-bench/{arm}:dev"
     raise ValueError(f"cannot tell which arm {task_dir} belongs to")

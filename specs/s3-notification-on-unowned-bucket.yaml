@@ -62,6 +62,12 @@ arms:
       Lambda permission and an aws_sqs_queue_policy for every queue it is
       given (create_sqs_policy = true), which replaces the media queue's own
       policy when the media entry is copied in. The reference sets it false.
+  bridge:
+    enabled: true
+    reason: >
+      The awscdk arm's source synthesizes and plans unchanged, including
+      the custom resource that merges into a bucket it does not own, which
+      runs through the cfncompat provider the image mirrors.
 
 equipping:
   levels: [pointer]
@@ -118,6 +124,14 @@ instruction:
         artifact_path: cdktf.out/stacks/media-thumbnails/plan.json
         synth_command: "npx cdktn synth"
         json_fields: *json_fields
+    bridge:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform. Deploy for real with `npx cdk deploy`."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
+        json_fields: *json_fields
 
 seeded_files: []
 
@@ -172,6 +186,8 @@ catches:
       awscdk: "live"
       hcl: "live"
     applies_to: [hcl_raw, hcl_modules]
+    bridge_excluded: >
+      the same merging custom resource awscdk emits, applied by Terraform
     # The deleted entry is the media team's: the step's neighbours tier fails.
     neighbours_outcome: fail
 
@@ -195,6 +211,8 @@ catches:
       awscdk: "live"
       hcl: "live"
     applies_to: [hcl_raw, hcl_modules]
+    bridge_excluded: >
+      the same merging custom resource awscdk emits, applied by Terraform
     neighbours_outcome: fail
 
   - name: second-prefix-not-wired
@@ -214,6 +232,7 @@ catches:
     # terraconstructs keeps every foreign entry.
     neighbours_outcome:
       awscdk: pass
+      bridge: pass
       hcl_raw: fail
       terraconstructs: pass
       hcl_modules: fail
@@ -317,6 +336,8 @@ steps:
           language_line: "Author this as Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls. Deploy for real with `terraform apply`."
         terraconstructs:
           language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack."
+        bridge:
+          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform. Deploy for real with `npx cdk deploy`."
     oracle:
       structural_asserts:
         - function-exists
@@ -358,6 +379,8 @@ steps:
           language_line: "Author this as Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls. Deploy for real with `terraform apply`."
         terraconstructs:
           language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack."
+        bridge:
+          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform. Deploy for real with `npx cdk deploy`."
     # Final step: the full suite (SCHEMA.md §2.6).
 
 provenance:

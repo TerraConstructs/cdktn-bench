@@ -45,7 +45,7 @@ from gen import ARM_DIRNAME, fixture_step_solves, task_dir  # noqa: E402
 from oracle_falsifiability import arm_env  # noqa: E402
 from spec_model import Arm, Spec, Step, load_spec  # noqa: E402
 
-ARMS: tuple[Arm, ...] = ("hcl_raw", "terraconstructs", "awscdk", "hcl_modules")
+ARMS: tuple[Arm, ...] = ("hcl_raw", "terraconstructs", "awscdk", "hcl_modules", "bridge")
 
 # Kept working copies are for reproducing a divergence by hand; the installed
 # dependency trees are ~600 MB per run and reproducible from the lockfiles.

@@ -92,6 +92,12 @@ arms:
       to give the arm a rung would be exactly the proxy-grading this spec's
       header refuses. Tier 0 plus the gating teardown tier is this arm's whole
       oracle, deliberately.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Graded by a real destroy; EmptyOnDelete through the provider is
+      unproven, so it needs a live destroy first.
 
 equipping:
   levels: [pointer]

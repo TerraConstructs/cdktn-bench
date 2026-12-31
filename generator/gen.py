@@ -55,6 +55,7 @@ from neighbours_py import (  # noqa: E402
     mutations_json as neighbours_mutations_json,
 )
 from step_guard_py import STEP_GUARD_PY  # noqa: E402
+from bridge_projection_py import BRIDGE_PROJECTION_PY  # noqa: E402
 from verify_py import (  # noqa: E402
     TIERS_PY,
     build_static_tiers_sh_shim,
@@ -64,6 +65,7 @@ from verify_py import (  # noqa: E402
 import equipping as equipping_material  # noqa: E402
 from spec_model import (  # noqa: E402
     ACCOUNT_ID_PLACEHOLDER,
+    CFN_SHAPED_ARMS,
     TRIAL_SUFFIX_PLACEHOLDER,
     Arm,
     Spec,
@@ -90,6 +92,7 @@ ARM_DIRNAME: dict[Arm, str] = {
     "hcl_raw": "hcl-raw",
     "terraconstructs": "terraconstructs",
     "hcl_modules": "hcl-modules",
+    "bridge": "bridge",
 }
 # An arm generate_arm() refuses to emit a task for, because this module has no
 # per-arm writers for it: no write_environment() branch (so nothing would author
@@ -157,6 +160,7 @@ ARM_WORKSPACE_SUBDIR: dict[Arm, str] = {
     # hcl_modules authors plain .tf files like hcl_raw; only the module source
     # of those files differs, so its Dockerfile COPYs the same subdirectory.
     "hcl_modules": "workspace",
+    "bridge": "workspace",
 }
 # DECISIONS.md Amendment 3 "Memory floor for tsc-heavy arms": awscdk and
 # terraconstructs both run tsc against a large jsii-generated type surface.
@@ -167,6 +171,7 @@ ARM_MEMORY_MB: dict[Arm, int] = {
     # the module bodies it additionally installs are source, not a compiler.
     "hcl_modules": 2048,
     "terraconstructs": 4096,
+    "bridge": 4096,
 }
 
 # terraconstructs' compile gate, injected unconditionally by
@@ -242,6 +247,7 @@ ARM_BOOTSTRAP_FILE: dict[Arm, str] = {
     # configuration, or every cross-arm comparison carries that confound.
     "hcl_modules": "provider.tf",
     "terraconstructs": "main.ts",
+    "bridge": "bin/app.ts",
 }
 
 
@@ -461,7 +467,7 @@ def seed_entry_body(spec: Spec, arm: Arm) -> str | None:
                 "to, so the seed deploy would rewrite bytes that are not the token"
             )
         body = body.replace(TRIAL_SUFFIX_PLACEHOLDER, standin)
-    if arm in ("awscdk", "terraconstructs"):
+    if arm in ("awscdk", "terraconstructs", "bridge"):
         if "export class ScenarioStack" not in body:
             raise SeedContractError(
                 f"workspace_seed.entry_file.{arm}: the seed body IS this arm's "
@@ -489,8 +495,9 @@ def seed_entry_body(spec: Spec, arm: Arm) -> str | None:
     return body
 
 
-def awscdk_stack_skeleton(spec: Spec) -> str:
-    seed = seed_entry_body(spec, "awscdk")
+def awscdk_stack_skeleton(spec: Spec, arm: Arm = "awscdk") -> str:
+    """The awscdk arm's entry file, and byte for byte the bridge arm's."""
+    seed = seed_entry_body(spec, arm)
     if seed is not None:
         return seed
     return textwrap.dedent(
@@ -534,6 +541,41 @@ def awscdk_bin_app_ts(spec: Spec) -> str:
          * the account's standard CDK bootstrap roles.
          */
         const app = new cdk.App();
+
+        new ScenarioStack(app, "ScenarioStack", {{
+          description: {json.dumps(spec.workspace_header())},
+        }});
+        """
+    )
+
+
+def bridge_bin_app_ts(spec: Spec) -> str:
+    """The bridge arm's app entrypoint: awscdk's, with the Terraform synthesis
+    backend. `LocalBackend` without a path keeps state at
+    /app/project/terraform.ScenarioStack.tfstate, which every live tier probes.
+    Agent-visible, so it names neither that file nor any limit of the backend."""
+    return textwrap.dedent(
+        f"""\
+        #!/usr/bin/env node
+        import "source-map-support/register";
+        import {{ CdktnSynthesisBackend }} from "@cdktn/awscdk-backend";
+        import * as cdk from "aws-cdk-lib";
+        import {{ LocalBackend }} from "cdktn";
+        import {{ ScenarioStack }} from "../lib/scenario-stack";
+
+        /**
+         * App and provider configuration; do not edit. The stack's resources
+         * are defined in lib/scenario-stack.ts.
+         *
+         * No `env` is set, so the stack is environment-agnostic and
+         * `cdk synth --no-lookups` needs no AWS credentials.
+         */
+        const app = new cdk.App({{
+          synthesisBackendBeta1: new CdktnSynthesisBackend({{
+            region: "us-east-1",
+            backend: (tf) => new LocalBackend(tf, {{}}),
+          }}),
+        }});
 
         new ScenarioStack(app, "ScenarioStack", {{
           description: {json.dumps(spec.workspace_header())},
@@ -698,6 +740,19 @@ def patch_awscdk_preflight(text: str) -> str:
     return text
 
 
+def patch_bridge_preflight(text: str) -> str:
+    """Point the arm image's self-check at the stack a generated task holds,
+    whose starting skeleton declares no resource to look for."""
+    for old, new in (
+        ('STACK="ExampleStack"', 'STACK="ScenarioStack"'),
+        ('EXPECT_RESOURCE="awscc_s3_bucket"', 'EXPECT_RESOURCE=""'),
+    ):
+        if text.count(old) != 1:
+            raise AssertionError(f"arms/bridge preflight.sh no longer holds {old!r} once")
+        text = text.replace(old, new)
+    return text
+
+
 def patch_terraconstructs_preflight(spec: Spec, text: str) -> str:
     """Same problem as patch_awscdk_preflight(), for terraconstructs:
     arms/terraconstructs/environment/preflight.sh is written for the
@@ -821,8 +876,11 @@ def write_workspace_seed_extras(spec: Spec, arm: Arm, workspace: Path) -> None:
 # same artifacts: an arm source file the gates import (the tf-registry
 # responder) leaves `__pycache__` next to itself, and a .pyc holding a
 # scenario's trap word is a leak the scan must not attribute to arm prose.
-_ARTIFACT_SUFFIXES = (".js", ".d.ts", ".tsbuildinfo", ".pyc")
-_ARTIFACT_DIRS = {"node_modules", "cdk.out", "cdktf.out", "dist", "__pycache__"}
+# `.tgz`: the bridge arm's vendored packages. They are staged into a task by
+# scripts/bridge_tarballs.py at image-build time, never by generation, so a task
+# is the same bytes whether or not this checkout holds them.
+_ARTIFACT_SUFFIXES = (".js", ".d.ts", ".tsbuildinfo", ".pyc", ".tgz")
+_ARTIFACT_DIRS = {"node_modules", "cdk.out", "cdktf.out", "dist", "__pycache__", ".cdk-engine"}
 _JS_ALLOWLIST: set[str] = set()
 
 
@@ -1120,6 +1178,14 @@ def write_environment(spec: Spec, arm: Arm, dest: Path) -> None:
         example_stack = workspace / "lib" / "example-stack.ts"
         if example_stack.exists():
             example_stack.unlink()
+    elif arm == "bridge":
+        assert entry_rel == "lib/scenario-stack.ts", entry_rel
+        (workspace / "lib" / "scenario-stack.ts").write_text(awscdk_stack_skeleton(spec, "bridge"))
+        (workspace / "bin" / "app.ts").write_text(bridge_bin_app_ts(spec))
+        preflight_path = dest / "preflight.sh"
+        preflight_path.write_text(patch_bridge_preflight(preflight_path.read_text()))
+        # The arm image's smoke stack is a hardened bucket: a partial answer key.
+        (workspace / "lib" / "example-stack.ts").unlink()
     elif arm in ("hcl_raw", "hcl_modules"):
         assert entry_rel == "main.tf", (
             f"{arm} output_contract.entry_file must be main.tf (the provider "
@@ -1215,6 +1281,16 @@ def verification_explanation(spec: Spec, arm: Arm) -> str:
             f"compiled from specs/{spec.id}.yaml oracle.structural_asserts) -> "
             f"tier-1 OPA/Rego (oracles/rego-cfn/{spec.id}/policy.rego, "
             "skipped if not yet hand-authored)"
+        )
+    elif arm == "bridge":
+        chain = (
+            "npm run build -> cdk synth -> terraform init/validate/plan in a "
+            "temporary copy -> projection of cdk.tf.json to the CloudFormation "
+            "template shape (tests/bridge_projection.py; a document it cannot "
+            "read voids the trial) -> tier-0 structural asserts (jq, compiled "
+            f"from specs/{spec.id}.yaml oracle.structural_asserts) -> tier-1 "
+            f"OPA/Rego (oracles/rego-cfn/{spec.id}/policy.rego, skipped if not "
+            "yet hand-authored)"
         )
     else:
         chain = (
@@ -1350,7 +1426,9 @@ def workspace_seed_sha256(spec: Spec) -> str | None:
     seed = spec.workspace_seed
     if seed is None:
         return None
-    arms = spec.arms.enabled_arms()
+    # The bridge seed IS awscdk's (spec_model.derive_bridge), so it adds nothing
+    # to the claim; hashing it would split every other arm's rows for no change.
+    arms = [arm for arm in spec.arms.enabled_arms() if arm != "bridge"]
     payload = {
         "entry_file": {arm: seed.body_for(arm) for arm in arms},
         "extra_files": {
@@ -2182,7 +2260,7 @@ def build_tier0_table(
             continue
         if arm not in a.applies_to:
             continue
-        jsonpath = a.cfn_jsonpath if arm == "awscdk" else a.tf_jsonpath
+        jsonpath = a.cfn_jsonpath if arm in CFN_SHAPED_ARMS else a.tf_jsonpath
         if a.tier == "0":
             tier0.append(
                 Tier0Entry(
@@ -2255,7 +2333,7 @@ def build_tier0_rego_file(spec: Spec, arm: Arm, step: Step | None = None) -> str
             continue
         if arm not in a.applies_to or a.tier != "0":
             continue
-        jsonpath = a.cfn_jsonpath if arm == "awscdk" else a.tf_jsonpath
+        jsonpath = a.cfn_jsonpath if arm in CFN_SHAPED_ARMS else a.tf_jsonpath
         assert jsonpath is not None
         entries.append((a.name, jsonpath, a.op, a.expected))
     return build_tier0_rego(tier0_rego_pkg(spec), entries)
@@ -2523,6 +2601,60 @@ def hcl_input_mode(spec: Spec, arm: Arm) -> str | None:
 HCL_MERGED_PATH = "/logs/verifier/oracle-input.json"
 
 
+# The bridge arm's stack directory belongs to its deployment engine, which
+# refuses to deploy one holding a `.terraform` directory or a lock file. Every
+# harness terraform command therefore runs in a temporary copy of the document.
+BRIDGE_STACK_DIR = "cdk.out/terraform/stacks/ScenarioStack"
+BRIDGE_STATE_FILE = "terraform.ScenarioStack.tfstate"
+BRIDGE_COPY = f'd="$(mktemp -d)" && cp {BRIDGE_STACK_DIR}/cdk.tf.json "$d/" && cd "$d"'
+# `-refresh=false`: the workspace can arrive with real state from the agent's own
+# deploy, and a refresh could fail a correct solution on drift. The plan JSON is
+# evidence for blast radius (tests/bridge_projection.py keeps it), not graded.
+BRIDGE_PLAN_COMMAND = (
+    f"{BRIDGE_COPY} \\\n"
+    "  && terraform init -input=false \\\n"
+    "  && terraform validate \\\n"
+    "  && terraform plan -input=false -refresh=false -out=plan.tfplan \\\n"
+    '  && terraform show -json plan.tfplan > "$CDKTN_VERIFIER_LOGS_DIR/plan.json"\n'
+    "TF_RC=$?\n"
+    'cd / && rm -rf "$d"\n'
+    'exit "$TF_RC"\n'
+)
+
+
+def bridge_vendor_missing(environment: Path) -> list[str]:
+    """The vendored packages this environment's `npm ci` needs and does not
+    hold. They are git-ignored, so a gate that installs the workspace asks here
+    first and reports a SKIP, never a pass (`scripts/bridge_tarballs.py stage`)."""
+    listed = (ARMS_DIR / "bridge" / "environment" / "vendor.sha256").read_text().split()
+    names = [name.rsplit("/", 1)[-1] for name in listed if name.endswith(".tgz")]
+    vendor = environment / ARM_WORKSPACE_SUBDIR["bridge"] / "vendor"
+    return [name for name in names if not (vendor / name).is_file()]
+
+
+def bridge_gate_skip(spec: Spec, arm: Arm) -> str | None:
+    """Why a host gate cannot run this arm of this spec, or None."""
+    if arm != "bridge":
+        return None
+    missing = bridge_vendor_missing(task_dir(spec, arm) / "environment")
+    if not missing:
+        return None
+    return (
+        f"{len(missing)} vendored package(s) not staged ({', '.join(missing)}); run "
+        "`uv run python scripts/bridge_tarballs.py stage`"
+    )
+
+
+def bridge_projection_config() -> dict:
+    """Where the projector finds the property map, and the digest that makes a
+    changed or tampered map a voided trial instead of a different grade."""
+    manifest = json.loads((ARMS_DIR / "bridge" / "tarballs.manifest.json").read_text())
+    return {
+        "map_dir": "node_modules/@cdktn/awscc/bridge-data",
+        "map_sha256": manifest["bridge_map_sha256"],
+    }
+
+
 def build_toolchain_steps(spec: Spec, arm: Arm) -> list[tuple[str, str]]:
     """The `(label, command)` steps the verifier runs before it grades anything:
     the arm's build, synth and plan, in that order.
@@ -2648,6 +2780,8 @@ def build_toolchain_steps(spec: Spec, arm: Arm) -> list[tuple[str, str]]:
                 f"the same `terraform show -json` shape as hcl_raw), got "
                 f"{oc.artifact_path!r}"
             )
+    if arm == "bridge":
+        toolchain_steps.append(("tf-plan", BRIDGE_PLAN_COMMAND))
 
     return toolchain_steps
 
@@ -2719,7 +2853,7 @@ def build_verify_config(spec: Spec, arm: Arm, step: Step | None = None) -> dict:
         "spec_id": spec.id,
         "arm": arm,
         "step": None if step is None else step.name,
-        "aws_preflight": arm in ("hcl_raw", "terraconstructs", "hcl_modules")
+        "aws_preflight": arm in ("hcl_raw", "terraconstructs", "hcl_modules", "bridge")
         or live_here.enabled,
         "toolchain": build_toolchain_steps(spec, arm),
         "artifact": oc.artifact_path,
@@ -2739,6 +2873,8 @@ def build_verify_config(spec: Spec, arm: Arm, step: Step | None = None) -> dict:
     # neither break nor satisfy. The scoping (root calls only) and the wording
     # mirror arms/hcl-modules/environment/preflight.sh, which asserts the same
     # thing about the image's own fixtures.
+    if arm == "bridge":
+        config["bridge_projection"] = bridge_projection_config()
     if arm == "hcl_modules":
         config["module_sources"] = {
             "manifest": ".terraform/modules/modules.json",
@@ -2781,7 +2917,11 @@ def step_guard_config(spec: Spec, step: Step) -> dict | None:
     }
 
 
-def verifier_entry(spec: Spec, step: Step | None) -> str:
+def verifier_entry(spec: Spec, arm: Arm, step: Step | None) -> str:
+    # The bridge entry installs its projection, then hands over to whichever of
+    # the entries below this task would have (bridge_projection_py.py).
+    if arm == "bridge":
+        return "bridge_projection"
     if step is not None and step_guard_config(spec, step) is not None:
         return "step_guard"
     return "neighbours" if spec.verifier.neighbours.enabled else "tiers"
@@ -2793,7 +2933,7 @@ def build_verify_py_file(spec: Spec, arm: Arm, step: Step | None = None) -> str:
         arm,
         build_verify_config(spec, arm, step),
         verify_step_note(spec, step),
-        entry=verifier_entry(spec, step),
+        entry=verifier_entry(spec, arm, step),
     )
 
 
@@ -2918,6 +3058,19 @@ IDEMPOTENCE_COMMAND: dict[Arm, str] = {
         "&& terraform plan -input=false -refresh=false -detailed-exitcode"
     ),
     "awscdk": "npx cdk diff --fail --no-lookups ScenarioStack",
+    # `cdk diff` is not implemented by this arm's engine, so its terraform plan
+    # answers, over a fresh synth and against the engine's own state file.
+    "bridge": (
+        "npx cdk synth --no-lookups --quiet -o cdk.out >/dev/null "
+        f"&& {{ [ -s {BRIDGE_STATE_FILE} ] || {{ "
+        f'echo "{IDEMPOTENCE_STATE_VANISHED_MARKER} /app/project/{BRIDGE_STATE_FILE} '
+        "existed before 'npx cdk synth' and does not after it -- there is no "
+        'converged state left to plan against"; '
+        f"exit {IDEMPOTENCE_STATE_VANISHED_RC}; }}; }} "
+        f"&& {BRIDGE_COPY} "
+        "&& terraform init -input=false >/dev/null "
+        "&& terraform plan -input=false -refresh=false -detailed-exitcode"
+    ),
 }
 # The exit code each arm's command uses for "there IS a pending change". The
 # rest of the mapping is uniform: 0 => converged, anything else => not_verifiable
@@ -2927,6 +3080,7 @@ IDEMPOTENCE_PENDING_RC: dict[Arm, int] = {
     "hcl_modules": 2,
     "terraconstructs": 2,
     "awscdk": 1,
+    "bridge": 2,
 }
 # The file whose ABSENCE means "the agent never applied, so there is no
 # converged state to check" -- the offline/never-deployed case, which must be
@@ -2950,6 +3104,7 @@ IDEMPOTENCE_STATE_PROBE: dict[Arm, str] = {
     # same guarantee is delivered after the run instead, by
     # IDEMPOTENCE_COMPLETION_MARKER below.
     "awscdk": "",
+    "bridge": BRIDGE_STATE_FILE,
 }
 # The string an arm's command prints IFF it actually completed its comparison
 # against deployed reality. Non-empty only where the exit code alone is
@@ -2981,6 +3136,7 @@ IDEMPOTENCE_COMPLETION_MARKER: dict[Arm, str] = {
     "hcl_modules": "",
     "terraconstructs": "",
     "awscdk": "Number of stacks with differences:",
+    "bridge": "",
 }
 
 
@@ -3268,6 +3424,7 @@ TEARDOWN_COMMAND: dict[Arm, str] = {
         "&& terraform destroy -input=false -auto-approve"
     ),
     "awscdk": "npx cdk destroy --force ScenarioStack",
+    "bridge": "npx cdk destroy --force ScenarioStack",
 }
 # The never-deployed guard, one per arm, reading the idempotence tier's own map
 # so the two tiers cannot disagree about where an arm keeps its state: the TF
@@ -3291,6 +3448,8 @@ TEARDOWN_COMPLETION_MARKER: dict[Arm, str] = {
     "hcl_modules": "",
     "terraconstructs": "",
     "awscdk": "ScenarioStack: destroyed",
+    # The state-file probe already ruled out a destroy with nothing deployed.
+    "bridge": "",
 }
 
 
@@ -3664,6 +3823,7 @@ SEED_STATE_IDENTITY_JQ: dict[Arm, str] = {
         '.Stacks[0] | "stack_id=" + (.StackId|strings) + ";last_update=" '
         '+ ((.LastUpdatedTime // .CreationTime)|strings)'
     ),
+    "bridge": '"lineage=" + (.lineage|strings) + ";serial=" + (.serial|numbers|tostring)',
 }
 
 
@@ -3731,6 +3891,13 @@ SEED_STATE_PROOF: dict[Arm, str] = {
 # The two Terraform arms keep state at the same path and prove it the same way;
 # aliasing rather than copying is what stops the two proofs drifting apart.
 SEED_STATE_PROOF["hcl_modules"] = SEED_STATE_PROOF["hcl_raw"]
+SEED_STATE_PROOF["bridge"] = (
+    f"[ -s /app/project/{BRIDGE_STATE_FILE} ] \\\n"
+    f'  || fail seed_absent "no terraform state at /app/project/{BRIDGE_STATE_FILE} '
+    "after the seed deploy, so the agent's own cdk deploy would treat this "
+    'workspace as greenfield" 2\n'
+    "__STATE_IDENTITY__"
+)
 
 # The `seed_state_identity=` line each state proof ends with. The
 # SOURCE differs per arm -- a local state file on the TF arms, the
@@ -3742,6 +3909,7 @@ SEED_STATE_IDENTITY_SOURCE: dict[Arm, str] = {
     "hcl_raw": "/app/project/terraform.tfstate",
     "hcl_modules": "/app/project/terraform.tfstate",
     "terraconstructs": "/app/project/terraform.__WORKSPACE_ID__.tfstate",
+    "bridge": f"/app/project/{BRIDGE_STATE_FILE}",
 }
 
 
@@ -4485,6 +4653,8 @@ _GENERATED_TESTS_FILES = (
     # The verifier entry of a step with out-of-band mutations or cross-step
     # receipts (step_guard_py.py).
     "step_guard.py",
+    # The bridge arm's verifier entry (bridge_projection_py.py).
+    "bridge_projection.py",
     "policy.rego",
     # The tier-0 asserts compiled to Rego (generator/jsonpath_rego.py), written
     # only for a spec whose `oracle.tier0_engine` is `rego` -- the one engine
@@ -4625,6 +4795,9 @@ def write_tests_dir(spec: Spec, arm: Arm, tests_dir: Path, step: Step | None = N
         written.append("step_guard.py")
     elif step_guard_dest.exists():
         step_guard_dest.unlink()
+    if arm == "bridge":
+        (tests_dir / "bridge_projection.py").write_text(BRIDGE_PROJECTION_PY)
+        written.append("bridge_projection.py")
     for f in written:
         make_executable(tests_dir / f)
 
@@ -4643,13 +4816,13 @@ def write_tests_dir(spec: Spec, arm: Arm, tests_dir: Path, step: Step | None = N
     # module docstring companion, generator/README.md).
     #
     # Which canonical bundle this arm's tier-1 runs is decided by the arm:
-    #   awscdk                    -> oracles/rego-cfn/<id>/policy.rego
+    #   awscdk / bridge           -> oracles/rego-cfn/<id>/policy.rego
     #   hcl_raw / terraconstructs -> oracles/rego/<id>/policy.rego
     # The two Rego bundles are deliberately SEPARATE files: awscdk's `input`
     # is a synthesized CloudFormation template and the TF arms' is `terraform
     # show -json` plan JSON -- structurally unrelated documents that no single
     # policy body can serve without becoming two policies in a trench coat.
-    subtree = "rego-cfn" if arm == "awscdk" else "rego"
+    subtree = "rego-cfn" if arm in CFN_SHAPED_ARMS else "rego"
     shutil.copy2(ORACLES_DIR / subtree / spec.id / "policy.rego", tests_dir / "policy.rego")
 
     # --- the SHARED tier-1 Rego library ------------------------------------

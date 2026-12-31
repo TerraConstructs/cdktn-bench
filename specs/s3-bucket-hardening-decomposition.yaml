@@ -393,6 +393,13 @@ arms:
       through that input, while the module's other policy input still reaches
       it). Verified against real plans through the loopback registry, not read
       off the module source.
+  bridge:
+    enabled: true
+    reason: >
+      Every construct the ticket needs synthesizes and plans on the
+      Terraform backend with the awscdk arm's own source. Nothing is
+      deployed: this spec checks synthesis and grading, and is not
+      evidence about CloudFormation against Terraform.
 
 # The `arm x equipping` run dimension (ROADMAP M2). `bare` is always emitted;
 # listing a tuned level emits one further task per (arm, level). This scenario is
@@ -450,6 +457,14 @@ instruction:
         entry_file: lib/scenario-stack.ts
         artifact_path: cdktf.out/stacks/document-archive/plan.json
         synth_command: "npx cdktn synth"
+        json_fields: []
+    bridge:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
         json_fields: []
 
 # --- ORACLE MUST TOLERATE / DEFEND (operator-facing, adding-scenarios.md
@@ -1185,6 +1200,9 @@ catches:
       1282, 714) and no input reaches it, so a call cannot point one control
       at a different bucket. A fixture here would be a correct solution.
     applies_to: [hcl_raw, terraconstructs]
+    bridge_excluded: >
+      impossible for the reason it is on awscdk: every setting is a property of
+      the one AWS::S3::Bucket, and the bucket policy is attached by the construct
     predicted_tier_caught:
       awscdk: "1"
       hcl: "1"

@@ -7,7 +7,7 @@ referenced from the file it describes.
 
 `generator/gen.py` reads one spec under `specs/` and (re)writes:
 
-    tasks/<scenario_id>/<id>-{awscdk,hcl-raw,terraconstructs,hcl-modules}/
+    tasks/<scenario_id>/<id>-{awscdk,hcl-raw,terraconstructs,hcl-modules,bridge}/
         task.toml, instruction.md, environment/, tests/, solution/ (stub only)
     oracles/<id>/intent.md
     oracles/rego/<id>/policy.rego        (stub only if missing)
@@ -22,12 +22,20 @@ enables it — the three pilot composition-trap scenarios. It authors the same
 additionally DENIES a root `module` call whose source is not a registry source,
 and its `environment/` carries the vendored module trees and the registry
 sidecar's compose file. `gen.ARMS_PENDING_IMAGE` is now empty; it stays as the
-shape a FIFTH arm is introduced through, refusing generation with a sentence
+shape a new arm is introduced through, refusing generation with a sentence
 rather than a KeyError halfway through a run, and
 `generator/tests/test_hcl_modules_arm.py::test_pending_arms_are_exactly_the_ones_the_generator_cannot_write`
 keeps it honest in both directions. `::test_every_arm_has_an_image` stops
 the Makefile's "skip an arm whose `environment/` is empty" from hiding a deleted
 Dockerfile on a shipped arm.
+
+The fifth arm, `bridge` (`DECISIONS.md` Amendment 71), is awscdk's workspace with a
+Terraform synthesis backend. Its `tests/` carries one more generated file,
+`bridge_projection.py`, the verifier entry that projects the synthesized
+`cdk.tf.json` to a CloudFormation-shaped template before the unchanged tiers run
+(`specs/SCHEMA.md` §1, "The bridge arm"). Its vendored npm packages are git-ignored
+and never written by generation: `scripts/bridge_tarballs.py stage` places them, and
+every image-building path calls it.
 
 It also COPIES (never writes) one shared, hand-authored library into a task's
 `tests/` when the spec asks for it:

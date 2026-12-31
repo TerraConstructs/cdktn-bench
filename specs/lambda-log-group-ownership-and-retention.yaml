@@ -390,6 +390,11 @@ arms:
       `log-group-name-diverges-from-function` traps has no module input that
       produces it -- that catch is excluded on this arm and the shape that
       would have been its fixture is a second, CORRECT reference instead.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Only a reference, fixtures and a projection golden are missing.
 
 equipping:
   levels: [pointer]

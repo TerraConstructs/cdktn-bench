@@ -1,0 +1,171 @@
+{
+ "resources": {
+  "AWS::Lambda::Function": {
+   "attributes": {
+    "Arn": "arn",
+    "SnapStartResponse": "snap_start_response",
+    "SnapStartResponse.ApplyOn": "snap_start_response.apply_on",
+    "SnapStartResponse.OptimizationStatus": "snap_start_response.optimization_status"
+   },
+   "binding": "aws_lambda.CcFunction",
+   "className": "CcFunction",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "Architectures"
+    },
+    {
+     "kind": "map",
+     "path": "Environment.Variables"
+    },
+    {
+     "kind": "list",
+     "path": "FileSystemConfigs"
+    },
+    {
+     "kind": "list",
+     "path": "ImageConfig.Command"
+    },
+    {
+     "kind": "list",
+     "path": "ImageConfig.EntryPoint"
+    },
+    {
+     "kind": "list",
+     "path": "Layers"
+    },
+    {
+     "kind": "set",
+     "path": "Tags"
+    },
+    {
+     "kind": "list",
+     "path": "VpcConfig.SecurityGroupIds"
+    },
+    {
+     "kind": "list",
+     "path": "VpcConfig.SubnetIds"
+    }
+   ],
+   "module": "aws-lambda",
+   "properties": {
+    "AcceleratorConfig": "accelerator_config",
+    "AcceleratorMemorySize": "accelerator_memory_size",
+    "ApplicationLogLevel": "application_log_level",
+    "ApplyOn": "apply_on",
+    "Architectures": "architectures",
+    "Arn": "arn",
+    "CapacityProviderArn": "capacity_provider_arn",
+    "CapacityProviderConfig": "capacity_provider_config",
+    "Code": "code",
+    "CodeSigningConfigArn": "code_signing_config_arn",
+    "Command": "command",
+    "DeadLetterConfig": "dead_letter_config",
+    "Description": "description",
+    "DirectS3Read": "direct_s3_read",
+    "DurableConfig": "durable_config",
+    "EntryPoint": "entry_point",
+    "Environment": "environment",
+    "EphemeralStorage": "ephemeral_storage",
+    "ExecutionEnvironmentMemoryGiBPerVCpu": "execution_environment_memory_gi_b_per_v_cpu",
+    "ExecutionTimeout": "execution_timeout",
+    "FileSystemConfigs": "file_system_configs",
+    "FunctionName": "function_name",
+    "FunctionScalingConfig": "function_scaling_config",
+    "Handler": "handler",
+    "ImageConfig": "image_config",
+    "ImageUri": "image_uri",
+    "Ipv6AllowedForDualStack": "ipv_6_allowed_for_dual_stack",
+    "KMSKeyArn": "kms_key_arn",
+    "Key": "key",
+    "KmsKeyArn": "kms_key_arn",
+    "LambdaManagedInstancesCapacityProviderConfig": "lambda_managed_instances_capacity_provider_config",
+    "Layers": "layers",
+    "LocalMountPath": "local_mount_path",
+    "LogFormat": "log_format",
+    "LogGroup": "log_group",
+    "LoggingConfig": "logging_config",
+    "MaxExecutionEnvironments": "max_execution_environments",
+    "MemorySize": "memory_size",
+    "MinExecutionEnvironments": "min_execution_environments",
+    "Mode": "mode",
+    "PackageType": "package_type",
+    "PerExecutionEnvironmentMaxConcurrency": "per_execution_environment_max_concurrency",
+    "PublishToLatestPublished": "publish_to_latest_published",
+    "RecursiveLoop": "recursive_loop",
+    "ReservedConcurrentExecutions": "reserved_concurrent_executions",
+    "RetentionPeriodInDays": "retention_period_in_days",
+    "Role": "role",
+    "Runtime": "runtime",
+    "RuntimeAlias": "runtime_alias",
+    "RuntimeArn": "runtime_arn",
+    "RuntimeConfig": "runtime_config",
+    "RuntimeManagementConfig": "runtime_management_config",
+    "RuntimeVersionArn": "runtime_version_arn",
+    "S3Bucket": "s3_bucket",
+    "S3FilesConfig": "s3_files_config",
+    "S3Key": "s3_key",
+    "S3ObjectStorageMode": "s3_object_storage_mode",
+    "S3ObjectVersion": "s3_object_version",
+    "SecurityGroupIds": "security_group_ids",
+    "Size": "size",
+    "SnapStart": "snap_start",
+    "SourceKMSKeyArn": "source_kms_key_arn",
+    "SubnetIds": "subnet_ids",
+    "SystemLogLevel": "system_log_level",
+    "Tags": "tags",
+    "TargetArn": "target_arn",
+    "TenancyConfig": "tenancy_config",
+    "TenantIsolationMode": "tenant_isolation_mode",
+    "Timeout": "timeout",
+    "TracingConfig": "tracing_config",
+    "UpdateRuntimeOn": "update_runtime_on",
+    "Value": "value",
+    "Variables": "variables",
+    "VpcConfig": "vpc_config",
+    "WorkingDirectory": "working_directory",
+    "ZipFile": "zip_file"
+   },
+   "ref": {
+    "attributes": [
+     "function_name"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_lambda_function"
+  },
+  "AWS::Lambda::Permission": {
+   "attributes": {
+    "Id": "permission_id"
+   },
+   "binding": "aws_lambda.CcPermission",
+   "className": "CcPermission",
+   "coercions": [],
+   "module": "aws-lambda",
+   "properties": {
+    "Action": "action",
+    "EventSourceToken": "event_source_token",
+    "FunctionName": "function_name",
+    "FunctionUrlAuthType": "function_url_auth_type",
+    "InvokedViaFunctionUrl": "invoked_via_function_url",
+    "Principal": "principal",
+    "PrincipalOrgID": "principal_org_id",
+    "SourceAccount": "source_account",
+    "SourceArn": "source_arn"
+   },
+   "ref": {
+    "attributes": [
+     "function_name",
+     "permission_id"
+    ],
+    "composite": true,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_lambda_permission"
+  }
+ },
+ "overrides": {}
+}

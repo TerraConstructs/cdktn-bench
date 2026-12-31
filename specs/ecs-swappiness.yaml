@@ -56,6 +56,11 @@ arms:
       `hcl_modules_override`; one catch's MECHANISM changes and its verdict does
       not -- see swappiness-nested-attribute's own description for the
       measured drop.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Only a reference, fixtures and a projection golden are missing.
 
 equipping:
   levels: [pointer]

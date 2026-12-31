@@ -47,6 +47,9 @@ library_locations:
     - '\.d\.ts\b'
     # Introspecting an installed package from a one-liner.
     - '\brequire\(\s*[''"][^.''"/][^''"]*[''"]\s*\)'
+  bridge:
+    # The library's packages, kept in the workspace as npm tarballs.
+    - '\bvendor/'
   hcl-modules:
     # The loopback module registry, its responder, the vendored module tree,
     # and /tmp, where agents unpack registry tarballs to read variables.tf.

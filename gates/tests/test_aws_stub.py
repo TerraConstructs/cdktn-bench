@@ -53,6 +53,21 @@ class TestRoutes:
         assert status == 200
         assert b"<Account>123456789012</Account>" in body
 
+    def test_describe_availability_zones_lists_available_zones(self):
+        with running_stub() as env:
+            status, body = _post(env, b"Action=DescribeAvailabilityZones&Version=2016-11-15")
+        assert status == 200
+        assert body.count(b"<zoneState>available</zoneState>") == 3
+        assert b"<zoneName>us-east-1a</zoneName>" in body
+
+    def test_the_account_has_no_default_vpc(self):
+        with running_stub() as env:
+            status, body = _post(env, b"Action=DescribeAccountAttributes&AttributeName.1=default-vpc")
+            subnets = _post(env, b"Action=DescribeSubnets")
+        assert status == 200
+        assert b"<attributeValue>none</attributeValue>" in body
+        assert subnets[0] == 200 and b"<subnetSet/>" in subnets[1]
+
     def test_account_id_override_reaches_the_subprocess(self):
         with running_stub(account_id="210987654321") as env:
             status, body = _post(env, b"Action=GetCallerIdentity")

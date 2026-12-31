@@ -867,3 +867,30 @@ class TestScenarioImagePreflight:
         # Refused before the runner, the asset mirror or budget.json.
         assert not uv_log.exists()
         assert not jobs.exists()
+
+
+def test_a_bridge_run_without_its_packages_is_refused_before_the_runner(tmp_path: Path) -> None:
+    """The whole runner argv reaches the staging step, and its refusal ends the run."""
+    uv_log = tmp_path / "bin" / "uv.log"
+    uv_log.parent.mkdir()
+    fake_uv = tmp_path / "bin" / "uv"
+    fake_uv.write_text(f'#!/usr/bin/env bash\necho "$*" >> "{uv_log}"\nexit 1\n')
+    fake_uv.chmod(0o755)
+    proc = subprocess.run(
+        ["bash", str(RUN_BENCH), "--no-scenario-preflight", "--path", "tasks/anchor",
+         "-o", str(tmp_path / "jobs"), "--include-task-name", "*bridge*"],
+        cwd=REPO_ROOT,
+        env={
+            "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(tmp_path),
+            "CLAUDE_CODE_OAUTH_TOKEN": "unused",
+        },
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    calls = uv_log.read_text().splitlines()
+    assert len(calls) == 1
+    assert calls[0].startswith("run python scripts/bridge_tarballs.py stage --for-run run -a claude-code ")
+    assert "--path tasks/anchor" in calls[0] and calls[0].endswith("--include-task-name *bridge*")

@@ -36,9 +36,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gates"))
 from aws_stub import running_stub  # noqa: E402
 from tf_registry import arm_env  # noqa: E402
-from gen import ARM_WORKSPACE_SUBDIR, task_dir  # noqa: E402
+from gen import ARM_WORKSPACE_SUBDIR, bridge_gate_skip, task_dir  # noqa: E402
 from jsonpath_jq import jsonpath_to_jq  # noqa: E402
-from spec_model import Arm, SeedAssert, Spec, StructuralAssert, load_spec  # noqa: E402
+from spec_model import (  # noqa: E402
+    CFN_SHAPED_ARMS,
+    Arm,
+    SeedAssert,
+    Spec,
+    StructuralAssert,
+    load_spec,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES_DIR = Path(__file__).resolve().parent / "tests" / "fixtures"
@@ -125,7 +132,7 @@ def _prepare_project(
         shutil.copy2(tests_src / driver, tests_dst / driver)
     # A `verifier.neighbours` spec's verify.py imports neighbours.py at load,
     # which imports _live_lib.py.
-    for helper in ("neighbours.py", "_live_lib.py", "step_guard.py"):
+    for helper in ("neighbours.py", "_live_lib.py", "step_guard.py", "bridge_projection.py"):
         if (tests_src / helper).exists():
             shutil.copy2(tests_src / helper, tests_dst / helper)
     # The compiled tier-0 Rego, for a spec whose `oracle.tier0_engine` is
@@ -185,6 +192,17 @@ _NORMALISE_PROBE = (
 )
 
 
+# The bridge arm's tiers read the CloudFormation-shaped projection, never the
+# Terraform JSON the toolchain wrote.
+_BRIDGE_PROBE = (
+    "import json, sys; from pathlib import Path; sys.path.insert(0, 'tests'); "
+    "from bridge_projection import BridgeMap, project; src = Path(sys.argv[1]); "
+    "out = src.with_name('projected.json'); "
+    "m = BridgeMap.from_dir(Path('node_modules/@cdktn/awscc/bridge-data')); "
+    "out.write_text(json.dumps(project(json.loads(src.read_text()), m)[0])); print(out)"
+)
+
+
 def _verifier_config(project: Path) -> dict:
     """The generated `tests/verify.py` CONFIG, read as DATA.
 
@@ -219,10 +237,14 @@ def _graded_artifact(project: Path, artifact: Path) -> tuple[Path, str]:
     `detail` is non-empty only when normalisation failed, which is itself a hard
     failure: an unnormalisable plan is one no tier can grade.
     """
-    if not _verifier_config(project).get("normalise_plan"):
+    config = _verifier_config(project)
+    probe = _NORMALISE_PROBE
+    if config.get("bridge_projection"):
+        probe = _BRIDGE_PROBE
+    elif not config.get("normalise_plan"):
         return artifact, ""
     proc = subprocess.run(
-        [sys.executable, "-c", _NORMALISE_PROBE, str(artifact)],
+        [sys.executable, "-c", probe, str(artifact)],
         cwd=project,
         capture_output=True,
         text=True,
@@ -316,7 +338,7 @@ def check_arm(spec: Spec, arm: Arm, env: dict[str, str]) -> list[PathCheckResult
         for a in spec.oracle.structural_asserts:
             if not _applies(a, arm):
                 continue
-            jsonpath = a.cfn_jsonpath if arm == "awscdk" else a.tf_jsonpath
+            jsonpath = a.cfn_jsonpath if arm in CFN_SHAPED_ARMS else a.tf_jsonpath
             assert jsonpath is not None
             ok, detail = _assert_check_via_driver(project, a.name, jsonpath, a.op, a.expected, artifact)
             label = f"{arm}/{a.name} (tier {a.tier})"
@@ -339,7 +361,7 @@ def check_arm(spec: Spec, arm: Arm, env: dict[str, str]) -> list[PathCheckResult
                     for a in spec.oracle.structural_asserts:
                         if not _applies(a, arm) or a.op != "not_exists":
                             continue
-                        jsonpath = a.cfn_jsonpath if arm == "awscdk" else a.tf_jsonpath
+                        jsonpath = a.cfn_jsonpath if arm in CFN_SHAPED_ARMS else a.tf_jsonpath
                         assert jsonpath is not None
                         passed, _ = _assert_check_via_driver(
                             bad_project, a.name, jsonpath, a.op, a.expected, bad_artifact
@@ -447,7 +469,7 @@ def check_seed_arm(spec: Spec, arm: Arm, env: dict[str, str]) -> list[PathCheckR
                 )
             )
         for a in applicable:
-            jsonpath = a.cfn_jsonpath if arm == "awscdk" else a.tf_jsonpath
+            jsonpath = a.cfn_jsonpath if arm in CFN_SHAPED_ARMS else a.tf_jsonpath
             assert jsonpath is not None
             ok, detail = _assert_check_via_driver(
                 project, a.name, jsonpath, a.op, a.expected, artifact
@@ -470,8 +492,13 @@ def run_seed_mode(spec: Spec, env: dict[str, str]) -> int:
         return 3
 
     all_ok = True
+    skipped = False
     matrix: list[tuple[str, str, bool]] = []
     for arm in spec.arms.enabled_arms():
+        if why := bridge_gate_skip(spec, arm):
+            print(f"[SKIP] {arm}: {why}")
+            skipped = True
+            continue
         for r in check_seed_arm(spec, arm, env):
             status = "PASS" if r.ok else "FAIL"
             first_line = r.detail.splitlines()[0] if r.detail else ""
@@ -489,6 +516,9 @@ def run_seed_mode(spec: Spec, env: dict[str, str]) -> int:
     if not all_ok:
         print(f"\nseed-parity FAILED for {spec.id!r}", file=sys.stderr)
         return 1
+    if skipped:
+        print(f"\nseed-parity INCOMPLETE for {spec.id!r} -- see the SKIP line above", file=sys.stderr)
+        return 3
     print(
         f"\nseed-parity OK for {spec.id!r} -- every arm's seed builds/plans green "
         "offline and satisfies every seed_assert it declares"

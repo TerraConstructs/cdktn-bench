@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -26,9 +27,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "generator"))
 
+from bridge_projection_py import BRIDGE_PROJECTION_PY  # noqa: E402
 from gen import task_dir, write_tests_dir  # noqa: E402
 from spec_model import Arm, Spec, Step  # noqa: E402
 
+BRIDGE_FIXTURES = REPO_ROOT / "generator" / "tests" / "fixtures" / "bridge"
 STUB_TOOLS = ("terraform", "npm", "npx", "node", "cdk")
 
 
@@ -145,7 +148,7 @@ class Box:
         cfg.update(overrides)
         text = (self.tests / "verify.py").read_text()
         head = text[: text.index("CONFIG = ")]
-        entry = next(e for e in ("step_guard", "neighbours", "tiers") if f"\nimport {e}\n" in head)
+        entry = next(e for e in ("bridge_projection", "step_guard", "neighbours", "tiers") if f"\nimport {e}\n" in head)
         self.tests.joinpath("verify.py").write_text(
             head + "CONFIG = " + repr(cfg) + "\n\n"
             f"raise SystemExit({entry}.main(CONFIG, sys.argv[1:]))\n"
@@ -161,11 +164,23 @@ class Box:
         """
         cfg = self.config()
         tier1 = dict(cfg["tier1"], has_asserts=False)
-        self.patch_config(aws_preflight=False, toolchain=[], tier1=tier1)
+        overrides = {}
+        if "bridge_projection" in cfg:
+            # Its projection step reads a property map the image installs.
+            overrides["bridge_projection"] = self.bridge_map()
+        self.patch_config(aws_preflight=False, toolchain=[], tier1=tier1, **overrides)
         self.artifact({})
         self.tests.joinpath("tier0.py").write_text(
             "raise SystemExit(%d)\n" % (0 if verdict == "1.0" else 1)
         )
+
+    def bridge_map(self) -> dict:
+        """Stage the committed property-map excerpt and the config naming it."""
+        rel = "node_modules/@cdktn/awscc/bridge-data"
+        shutil.copytree(BRIDGE_FIXTURES / "map", self.project / rel, dirs_exist_ok=True)
+        module: dict = {"__name__": "bridge_projection"}
+        exec(BRIDGE_PROJECTION_PY, module)
+        return {"map_dir": rel, "map_sha256": module["map_digest"](self.project / rel)}
 
     def artifact(self, document: dict | str) -> Path:
         """Stage the document the toolchain would have produced."""

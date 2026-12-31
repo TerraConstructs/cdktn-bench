@@ -65,6 +65,13 @@ arms:
       surface has no module counterpart, and a rung that claims modules win on
       composition traps has to be measured on a composition trap the modules
       do not cover, not only on ones they do.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      The projection to the CloudFormation shape is unproven on an inline
+      OpenAPI body, and this spec grades that body, so it also needs a
+      live run.
 
 equipping:
   levels: [pointer]

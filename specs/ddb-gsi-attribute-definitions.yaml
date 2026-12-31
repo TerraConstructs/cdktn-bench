@@ -599,6 +599,11 @@ arms:
       default touches either input, so every catch in this spec is exactly
       as representable as on hcl_raw and no catch moves tier
       (`hcl_modules_override` is null on all six).
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Only a reference, fixtures and a projection golden are missing.
 
 equipping:
   levels: [pointer]

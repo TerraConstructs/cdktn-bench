@@ -103,6 +103,16 @@ arms:
       `iam//modules/iam-role` is NOT called: the lambda module's `create_role`
       already builds the execution role, and a second module making the same
       role would be composition theatre rather than composition.
+  bridge:
+    enabled: false
+    state: expected_to_fail
+    reason: >
+      Not authored. The second step replaces the API deployment while the
+      stage still points at it; Terraform destroys a removed resource
+      before it updates the one that used it, and API Gateway refuses to
+      delete a deployment a stage uses. Code in the app alone is not
+      expected to go green, so this spec must be run before any claim
+      about changes to a running stack.
 
 equipping:
   levels: [pointer]

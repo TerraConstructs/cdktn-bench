@@ -334,7 +334,7 @@ def check_spec_assert(document: dict, assert_spec: dict, *, arm: str) -> AssertR
     if arm not in applies_to:
         raise ValueError(f"assert {assert_spec['name']!r} does not apply to arm {arm!r} (applies_to={applies_to!r})")
 
-    if arm == "awscdk":
+    if arm in ("awscdk", "bridge"):
         path_field = "cfn_jsonpath"
     elif arm in ("hcl_raw", "terraconstructs", "hcl_modules"):
         path_field = "tf_jsonpath"
@@ -372,7 +372,7 @@ def run_tier0_asserts(document: dict, structural_asserts: list[dict], *, arm: st
         result = check(
             document,
             name=assert_spec["name"],
-            expression=assert_spec["cfn_jsonpath"] if arm == "awscdk" else assert_spec["tf_jsonpath"],
+            expression=assert_spec["cfn_jsonpath"] if arm in ("awscdk", "bridge") else assert_spec["tf_jsonpath"],
             op=assert_spec["op"],
             expected=assert_spec.get("expected"),
         )

@@ -39,6 +39,7 @@ ARM_ENTRYPOINTS: dict[str, str] = {
     "awscdk": "/usr/local/bin/preflight.sh",
     "hcl-raw": "/opt/preflight/preflight.sh",
     "terraconstructs": "/usr/local/bin/preflight.sh",
+    "bridge": "/usr/local/bin/preflight.sh",
 }
 
 # Applied uniformly to every arm, matching the root Makefile's `preflight`

@@ -1468,6 +1468,13 @@ arms:
       L1 it wraps is `@cdktn/provider-aws`'s `snsTopic.SnsTopic`, i.e.
       `aws_sns_topic`, and `addToResourcePolicy` provisions a real
       `snsTopicPolicy.SnsTopicPolicy` -> `aws_sns_topic_policy`).
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Grades custom-resource properties in detail; their projection to the
+      CloudFormation shape is to be proven on
+      s3-notification-on-unowned-bucket first.
 
 equipping:
   levels: [pointer]

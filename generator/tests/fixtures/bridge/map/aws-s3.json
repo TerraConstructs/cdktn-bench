@@ -1,0 +1,346 @@
+{
+ "resources": {
+  "AWS::S3::Bucket": {
+   "attributes": {
+    "Arn": "arn",
+    "DomainName": "domain_name",
+    "DualStackDomainName": "dual_stack_domain_name",
+    "MetadataConfiguration.AnnotationTableConfiguration.TableArn": "metadata_configuration.annotation_table_configuration.table_arn",
+    "MetadataConfiguration.AnnotationTableConfiguration.TableName": "metadata_configuration.annotation_table_configuration.table_name",
+    "MetadataConfiguration.Destination": "metadata_configuration.destination",
+    "MetadataConfiguration.InventoryTableConfiguration.TableArn": "metadata_configuration.inventory_table_configuration.table_arn",
+    "MetadataConfiguration.InventoryTableConfiguration.TableName": "metadata_configuration.inventory_table_configuration.table_name",
+    "MetadataConfiguration.JournalTableConfiguration.TableArn": "metadata_configuration.journal_table_configuration.table_arn",
+    "MetadataConfiguration.JournalTableConfiguration.TableName": "metadata_configuration.journal_table_configuration.table_name",
+    "MetadataTableConfiguration.S3TablesDestination.TableArn": "metadata_table_configuration.s3_tables_destination.table_arn",
+    "MetadataTableConfiguration.S3TablesDestination.TableNamespace": "metadata_table_configuration.s3_tables_destination.table_namespace",
+    "RegionalDomainName": "regional_domain_name",
+    "WebsiteURL": "website_url"
+   },
+   "binding": "aws_s3.CcBucket",
+   "className": "CcBucket",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "AnalyticsConfigurations"
+    },
+    {
+     "kind": "list",
+     "path": "AnalyticsConfigurations[].TagFilters"
+    },
+    {
+     "kind": "list",
+     "path": "BucketEncryption.ServerSideEncryptionConfiguration"
+    },
+    {
+     "kind": "list",
+     "path": "BucketEncryption.ServerSideEncryptionConfiguration[].BlockedEncryptionTypes.EncryptionType"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.CorsRules"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.CorsRules[].AllowedHeaders"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.CorsRules[].AllowedMethods"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.CorsRules[].AllowedOrigins"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.CorsRules[].ExposedHeaders"
+    },
+    {
+     "kind": "list",
+     "path": "IntelligentTieringConfigurations"
+    },
+    {
+     "kind": "list",
+     "path": "IntelligentTieringConfigurations[].TagFilters"
+    },
+    {
+     "kind": "list",
+     "path": "IntelligentTieringConfigurations[].Tierings"
+    },
+    {
+     "kind": "list",
+     "path": "InventoryConfigurations"
+    },
+    {
+     "kind": "list",
+     "path": "InventoryConfigurations[].OptionalFields"
+    },
+    {
+     "kind": "list",
+     "path": "LifecycleConfiguration.Rules"
+    },
+    {
+     "kind": "list",
+     "path": "LifecycleConfiguration.Rules[].NoncurrentVersionTransitions"
+    },
+    {
+     "kind": "list",
+     "path": "LifecycleConfiguration.Rules[].TagFilters"
+    },
+    {
+     "kind": "list",
+     "path": "LifecycleConfiguration.Rules[].Transitions"
+    },
+    {
+     "kind": "json-string",
+     "path": "LoggingConfiguration.TargetObjectKeyFormat.SimplePrefix"
+    },
+    {
+     "kind": "list",
+     "path": "MetricsConfigurations"
+    },
+    {
+     "kind": "list",
+     "path": "MetricsConfigurations[].TagFilters"
+    },
+    {
+     "kind": "list",
+     "path": "NotificationConfiguration.LambdaConfigurations"
+    },
+    {
+     "kind": "set",
+     "path": "NotificationConfiguration.LambdaConfigurations[].Filter.S3Key.Rules"
+    },
+    {
+     "kind": "list",
+     "path": "NotificationConfiguration.QueueConfigurations"
+    },
+    {
+     "kind": "set",
+     "path": "NotificationConfiguration.QueueConfigurations[].Filter.S3Key.Rules"
+    },
+    {
+     "kind": "list",
+     "path": "NotificationConfiguration.TopicConfigurations"
+    },
+    {
+     "kind": "set",
+     "path": "NotificationConfiguration.TopicConfigurations[].Filter.S3Key.Rules"
+    },
+    {
+     "kind": "list",
+     "path": "OwnershipControls.Rules"
+    },
+    {
+     "kind": "list",
+     "path": "ReplicationConfiguration.Rules"
+    },
+    {
+     "kind": "list",
+     "path": "ReplicationConfiguration.Rules[].Filter.And.TagFilters"
+    },
+    {
+     "kind": "list",
+     "path": "Tags"
+    },
+    {
+     "kind": "list",
+     "path": "WebsiteConfiguration.RoutingRules"
+    }
+   ],
+   "module": "aws-s3",
+   "properties": {
+    "AbacStatus": "abac_status",
+    "AbortIncompleteMultipartUpload": "abort_incomplete_multipart_upload",
+    "AccelerateConfiguration": "accelerate_configuration",
+    "AccelerationStatus": "acceleration_status",
+    "AccessControl": "access_control",
+    "AccessControlTranslation": "access_control_translation",
+    "AccessPointArn": "access_point_arn",
+    "AccessTier": "access_tier",
+    "Account": "account",
+    "AllowedHeaders": "allowed_headers",
+    "AllowedMethods": "allowed_methods",
+    "AllowedOrigins": "allowed_origins",
+    "AnalyticsConfigurations": "analytics_configurations",
+    "And": "and",
+    "AnnotationTableConfiguration": "annotation_table_configuration",
+    "BlockPublicAcls": "block_public_acls",
+    "BlockPublicPolicy": "block_public_policy",
+    "BlockedEncryptionTypes": "blocked_encryption_types",
+    "Bucket": "bucket",
+    "BucketAccountId": "bucket_account_id",
+    "BucketArn": "bucket_arn",
+    "BucketEncryption": "bucket_encryption",
+    "BucketKeyEnabled": "bucket_key_enabled",
+    "BucketName": "bucket_name",
+    "BucketNamePrefix": "bucket_name_prefix",
+    "BucketNamespace": "bucket_namespace",
+    "ConfigurationState": "configuration_state",
+    "CorsConfiguration": "cors_configuration",
+    "CorsRules": "cors_rules",
+    "DataExport": "data_export",
+    "Days": "days",
+    "DaysAfterInitiation": "days_after_initiation",
+    "DefaultEventHold": "default_event_hold",
+    "DefaultRetention": "default_retention",
+    "DeleteMarkerReplication": "delete_marker_replication",
+    "Destination": "destination",
+    "DestinationBucketName": "destination_bucket_name",
+    "Enabled": "enabled",
+    "EncryptionConfiguration": "encryption_configuration",
+    "EncryptionType": "encryption_type",
+    "ErrorDocument": "error_document",
+    "Event": "event",
+    "EventBridgeConfiguration": "event_bridge_configuration",
+    "EventBridgeEnabled": "event_bridge_enabled",
+    "EventThreshold": "event_threshold",
+    "Expiration": "expiration",
+    "ExpirationDate": "expiration_date",
+    "ExpirationInDays": "expiration_in_days",
+    "ExpiredObjectDeleteMarker": "expired_object_delete_marker",
+    "ExposedHeaders": "exposed_headers",
+    "Filter": "filter",
+    "Format": "format",
+    "Function": "function",
+    "HostName": "host_name",
+    "HttpErrorCodeReturnedEquals": "http_error_code_returned_equals",
+    "HttpRedirectCode": "http_redirect_code",
+    "Id": "id",
+    "IgnorePublicAcls": "ignore_public_acls",
+    "IncludedObjectVersions": "included_object_versions",
+    "IndexDocument": "index_document",
+    "IntelligentTieringConfigurations": "intelligent_tiering_configurations",
+    "InventoryConfigurations": "inventory_configurations",
+    "InventoryTableConfiguration": "inventory_table_configuration",
+    "JournalTableConfiguration": "journal_table_configuration",
+    "KMSMasterKeyID": "kms_master_key_id",
+    "Key": "key",
+    "KeyPrefixEquals": "key_prefix_equals",
+    "KmsKeyArn": "kms_key_arn",
+    "LambdaConfigurations": "lambda_configurations",
+    "LifecycleConfiguration": "lifecycle_configuration",
+    "LogFilePrefix": "log_file_prefix",
+    "LoggingConfiguration": "logging_configuration",
+    "MaxAge": "max_age",
+    "MetadataConfiguration": "metadata_configuration",
+    "MetadataTableConfiguration": "metadata_table_configuration",
+    "Metrics": "metrics",
+    "MetricsConfigurations": "metrics_configurations",
+    "Minutes": "minutes",
+    "Mode": "mode",
+    "Name": "name",
+    "NewerNoncurrentVersions": "newer_noncurrent_versions",
+    "NoncurrentDays": "noncurrent_days",
+    "NoncurrentVersionExpiration": "noncurrent_version_expiration",
+    "NoncurrentVersionExpirationInDays": "noncurrent_version_expiration_in_days",
+    "NoncurrentVersionTransition": "noncurrent_version_transition",
+    "NoncurrentVersionTransitions": "noncurrent_version_transitions",
+    "NotificationConfiguration": "notification_configuration",
+    "ObjectLockConfiguration": "object_lock_configuration",
+    "ObjectLockEnabled": "object_lock_enabled",
+    "ObjectOwnership": "object_ownership",
+    "ObjectSizeGreaterThan": "object_size_greater_than",
+    "ObjectSizeLessThan": "object_size_less_than",
+    "OptionalFields": "optional_fields",
+    "OutputSchemaVersion": "output_schema_version",
+    "Owner": "owner",
+    "OwnershipControls": "ownership_controls",
+    "PartitionDateSource": "partition_date_source",
+    "PartitionedPrefix": "partitioned_prefix",
+    "Prefix": "prefix",
+    "Priority": "priority",
+    "Protocol": "protocol",
+    "PublicAccessBlockConfiguration": "public_access_block_configuration",
+    "Queue": "queue",
+    "QueueConfigurations": "queue_configurations",
+    "RecordExpiration": "record_expiration",
+    "RedirectAllRequestsTo": "redirect_all_requests_to",
+    "RedirectRule": "redirect_rule",
+    "ReplaceKeyPrefixWith": "replace_key_prefix_with",
+    "ReplaceKeyWith": "replace_key_with",
+    "ReplicaKmsKeyID": "replica_kms_key_id",
+    "ReplicaModifications": "replica_modifications",
+    "ReplicationConfiguration": "replication_configuration",
+    "ReplicationTime": "replication_time",
+    "RestrictPublicBuckets": "restrict_public_buckets",
+    "Role": "role",
+    "RoutingRuleCondition": "routing_rule_condition",
+    "RoutingRules": "routing_rules",
+    "Rule": "rule",
+    "Rules": "rules",
+    "S3Key": "s3_key",
+    "S3TablesDestination": "s3_tables_destination",
+    "SSEAlgorithm": "sse_algorithm",
+    "ScheduleFrequency": "schedule_frequency",
+    "ServerSideEncryptionByDefault": "server_side_encryption_by_default",
+    "ServerSideEncryptionConfiguration": "server_side_encryption_configuration",
+    "SimplePrefix": "simple_prefix",
+    "SourceSelectionCriteria": "source_selection_criteria",
+    "SseAlgorithm": "sse_algorithm",
+    "SseKmsEncryptedObjects": "sse_kms_encrypted_objects",
+    "Status": "status",
+    "StorageClass": "storage_class",
+    "StorageClassAnalysis": "storage_class_analysis",
+    "TableArn": "table_arn",
+    "TableBucketArn": "table_bucket_arn",
+    "TableBucketType": "table_bucket_type",
+    "TableName": "table_name",
+    "TableNamespace": "table_namespace",
+    "TagFilter": "tag_filter",
+    "TagFilters": "tag_filters",
+    "Tags": "tags",
+    "TargetObjectKeyFormat": "target_object_key_format",
+    "Tierings": "tierings",
+    "Time": "time",
+    "Topic": "topic",
+    "TopicConfigurations": "topic_configurations",
+    "Transition": "transition",
+    "TransitionDate": "transition_date",
+    "TransitionDefaultMinimumObjectSize": "transition_default_minimum_object_size",
+    "TransitionInDays": "transition_in_days",
+    "Transitions": "transitions",
+    "Value": "value",
+    "VersioningConfiguration": "versioning_configuration",
+    "WebsiteConfiguration": "website_configuration",
+    "Years": "years"
+   },
+   "ref": {
+    "attributes": [
+     "bucket_name"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_s3_bucket"
+  },
+  "AWS::S3::BucketPolicy": {
+   "attributes": {},
+   "binding": "aws_s3.CcBucketPolicy",
+   "className": "CcBucketPolicy",
+   "coercions": [
+    {
+     "kind": "json-string",
+     "path": "PolicyDocument"
+    }
+   ],
+   "module": "aws-s3",
+   "properties": {
+    "Bucket": "bucket",
+    "PolicyDocument": "policy_document"
+   },
+   "ref": {
+    "attributes": [
+     "bucket"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_s3_bucket_policy"
+  }
+ },
+ "overrides": {}
+}

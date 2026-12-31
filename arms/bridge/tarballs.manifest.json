@@ -1,0 +1,105 @@
+{
+  "note": "The source fields are recorded from the checkouts the tarballs were packed in; no rebuild has been compared with content_sha256. Rows produced under two different manifests are never pooled.",
+  "awscc_provider_version": "1.112.1",
+  "bridge_map_sha256": "b51c63c59b564dc44ed85702f24fdd36788f321e230973ffe52fd34648fc5d8d",
+  "tarballs": [
+    {
+      "file": "aws-cdk-lib.tgz",
+      "name": "aws-cdk-lib",
+      "version": "2.278.0",
+      "bytes": 28327916,
+      "sha256": "5de7ccd9de1e1178fe8567c7df58673626e566982f4cf4f6e7e65ab5f8f9807d",
+      "integrity": "sha512-AnVqZ+lbV5jAfnySqSKRDg1JoaLDlbzadIpdgiDmjno/ZXVzHjr/VW+wo5Dg3hg+/Yv1Rn19m/PIb4OD7wSVZw==",
+      "content_sha256": "4438cabd6d0367d1355a5eaaf3368a2aefc23b69f483849632425e6913534824",
+      "source": {
+        "repo": "https://github.com/cdktn-io/aws-cdk",
+        "branch": "fix/backend-owns-explicit-synthesizer",
+        "commit": "fca58f887462b28640b29490a3517e7e860ba214",
+        "build": "build aws-cdk-lib in the fork, then scripts/local-deps.sh aws-cdk-lib of cdktn-io/cdktn-awscdk-backend",
+        "build_command_documented_upstream": true
+      }
+    },
+    {
+      "file": "cdktn.tgz",
+      "name": "cdktn",
+      "version": "0.26.0-awscdkbridge.6",
+      "bytes": 1086243,
+      "sha256": "20883d0a67e03eba1b9b261f2091d1ecae3172bd3c9bfdc86690f40ef05c9912",
+      "integrity": "sha512-BRyjwZiGS9npVkYCtBiKeCzhZIgk60GlWT6TlsVEkZPJFloRPe/aBRaNdsEo1D1qi4HhIzqOnGEYwPbKeGFm3Q==",
+      "content_sha256": "cd9e0aa2ac833c3ba7728530f96f322b8c5bf5ebba083ec1e4443b8206ac6efa",
+      "source": {
+        "repo": "https://github.com/open-constructs/cdk-terrain",
+        "branch": "bridge/hosted-stacks",
+        "commit": "320e4d1f3f6adb8798abecccaa993bc3cfeb81b1",
+        "build": "pnpm install && pnpm build && pnpm package:js; packages/cdktn/dist/js/cdktn@<version>.jsii.tgz",
+        "build_command_documented_upstream": true,
+        "patch": "patches/cdktn-0.26.0-awscdkbridge.6.patch",
+        "patch_sha256": "9928b1f7109c050040381cd851a6a40e3bda5e172f31acf4fa0d546b9b2ada67"
+      }
+    },
+    {
+      "file": "cdktn-awscc.tgz",
+      "name": "@cdktn/awscc",
+      "version": "0.0.0",
+      "bytes": 24204407,
+      "sha256": "def21127ccd35059854e5ded1fe5f8f0dfe5f1f57f2c25244722bc3b10da8f2a",
+      "integrity": "sha512-ARdEBIBtZVZt3QdOk9ZGlCwakDMN5p6G14hFW51phAuYLx6O6BkYoWCch64KR8+h8oHkiGRlxDd82RqQdcZZ/Q==",
+      "content_sha256": "1d200a653eb27dd6a2dc89c927c4b3730fbe120ff481c5ae32b1e44543cd95fd",
+      "source": {
+        "repo": "https://github.com/cdktn-io/cdktn-awscc",
+        "branch": "feat/provider-class",
+        "commit": "39e97762490640a5f1a91e98d9e3e96f97997da7",
+        "build": "pnpm install && pnpm package --targets js; dist/js/awscc@*.jsii.tgz",
+        "build_command_documented_upstream": true
+      }
+    },
+    {
+      "file": "cdktn-awscdk-backend.tgz",
+      "name": "@cdktn/awscdk-backend",
+      "version": "0.0.0",
+      "bytes": 150601,
+      "sha256": "d8c97cfd76db63b3eae2b639a9770798bf0ba573a16c527a0786905c5c15672e",
+      "integrity": "sha512-V2Fq8rmwic4KR/r8PJpV3MZJg1KXujgqCy3FYCdCsHGocnuh+H6SvPRpLjfi38jc5yAf1hooznXRFEEdRk/0uA==",
+      "content_sha256": "b08bdc14b2caaa3ef57f657e35a43492289708889c6f103e59340f608a59e3fb",
+      "source": {
+        "repo": "https://github.com/cdktn-io/cdktn-awscdk-backend",
+        "branch": "test/semantic-probes",
+        "commit": "ec5fcdbdae5122d462599659eb1a3710000703c9",
+        "build": "pnpm install && (cd bridge && pnpm build && pnpm pack)",
+        "build_command_documented_upstream": true
+      }
+    },
+    {
+      "file": "cdktn-awscdk-engine.tgz",
+      "name": "@cdktn/awscdk-engine",
+      "version": "0.0.0",
+      "bytes": 17669,
+      "sha256": "8f18ce6e85c733b7cc58378e657160a9b8b9cd87af6e5d2171c1b8d8cbeba746",
+      "integrity": "sha512-LxE8iYzQsd++s04+grGmQnZ/6RUCBby+B7jAcQNawZ6gW9F5+VHyMhXiLnWlf9uo3MVDKwxJfx7CfTB7fDR1Eg==",
+      "content_sha256": "eae609f4dae24f93ffc5343955182efb49754943ded6ae86801c5e14de351fe0",
+      "source": {
+        "repo": "https://github.com/cdktn-io/cdktn-awscdk-backend",
+        "branch": "test/semantic-probes",
+        "commit": "ec5fcdbdae5122d462599659eb1a3710000703c9",
+        "build": "(cd engine && pnpm pack)",
+        "build_command_documented_upstream": true
+      }
+    },
+    {
+      "file": "aws-cdk-cli.tgz",
+      "name": "aws-cdk",
+      "version": "0.0.0",
+      "bytes": 8302088,
+      "sha256": "b0804be64e0c737467271f61b3b84dfcef1d8b942f07aba0e8549fbd1276c6a0",
+      "integrity": "sha512-eAL0fcfqIhK45xViatSL+YvHsJ8O66IJZvsfyHLV84kmoLQmHe+t5hiY1mJX4bDGI0ZtC/yqtJsa9LkKt/62oA==",
+      "content_sha256": "cf7bf0bd08a0545a313c662611ac5f61f2e204b4530e729a394b73bdafc360ce",
+      "source": {
+        "repo": "https://github.com/cdktn-io/aws-cdk-cli",
+        "branch": "seam/deployment-engine",
+        "commit": "58eec105c410307dbac6c431becd20dd92e05d3a",
+        "build": "yarn install && yarn workspace aws-cdk run build && yarn workspace aws-cdk pack",
+        "build_command_documented_upstream": false
+      }
+    }
+  ]
+}

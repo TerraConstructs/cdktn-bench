@@ -1,0 +1,23 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "awscc_s3_bucket.Bucket83908E77",
+      "type": "awscc_s3_bucket",
+      "change": {
+        "actions": [
+          "create"
+        ]
+      }
+    },
+    {
+      "address": "awscc_s3_bucket_policy.BucketPolicyE9A3008A",
+      "type": "awscc_s3_bucket_policy",
+      "change": {
+        "actions": [
+          "create"
+        ]
+      }
+    }
+  ]
+}

@@ -33,6 +33,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "generator"))
+from gen import bridge_gate_skip  # noqa: E402
 from spec_model import Arm, Spec, load_spec  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -171,12 +172,17 @@ def main(argv: list[str]) -> int:
     spec = load_spec(args.spec_path)
 
     all_ok = True
+    skipped = False
     proofs: list[tuple[str, str]] = []  # (arm, proof kind)
     rows: list[tuple[str, str, float | None, str]] = []  # (arm, kind, reward, status)
 
     # ONE stub for the whole gate process; every arm's check_arm run shares it.
     with running_stub() as env:
         for arm in spec.arms.enabled_arms():
+            if why := bridge_gate_skip(spec, arm):
+                rows.append((arm, f"not run: {why}", None, "SKIP"))
+                skipped = True
+                continue
             # hcl_modules resolves its modules from the loopback registry
             # responder, never from registry.terraform.io -- one per arm, inside
             # the one stub per process. Every other arm is handed `env` as is.
@@ -257,6 +263,9 @@ def main(argv: list[str]) -> int:
         )
         return 1
 
+    if all_ok and skipped:
+        print(f"\ngrading-proof INCOMPLETE for {spec.id!r} -- see the SKIP row above", file=sys.stderr)
+        return 3
     if all_ok:
         proof_line = ", ".join(f"{arm} via {kind}" for arm, kind in proofs)
         print(f"\ngrading-proof OK for {spec.id!r} -- every arm is GRADEABLE ({proof_line})")

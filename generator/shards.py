@@ -40,7 +40,7 @@ SCENARIO_BASE = "anchor"
 # here rather than read from a dict whose insertion order could shift.
 # A new arm is APPENDED: `ARM_ORDER.index(arm)` is the shard offset, so inserting
 # one anywhere else would move every later arm's task to a different account.
-ARM_ORDER: tuple[str, ...] = ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules")
+ARM_ORDER: tuple[str, ...] = ("awscdk", "hcl_raw", "terraconstructs", "hcl_modules", "bridge")
 
 
 class ShardDrift(RuntimeError):

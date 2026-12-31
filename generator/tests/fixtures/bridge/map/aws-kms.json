@@ -1,0 +1,49 @@
+{
+ "resources": {
+  "AWS::KMS::Key": {
+   "attributes": {
+    "Arn": "arn",
+    "KeyId": "key_id"
+   },
+   "binding": "aws_kms.CcKey",
+   "className": "CcKey",
+   "coercions": [
+    {
+     "kind": "json-string",
+     "path": "KeyPolicy"
+    },
+    {
+     "kind": "set",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-kms",
+   "properties": {
+    "BypassPolicyLockoutSafetyCheck": "bypass_policy_lockout_safety_check",
+    "Description": "description",
+    "EnableKeyRotation": "enable_key_rotation",
+    "Enabled": "enabled",
+    "Key": "key",
+    "KeyPolicy": "key_policy",
+    "KeySpec": "key_spec",
+    "KeyUsage": "key_usage",
+    "MultiRegion": "multi_region",
+    "Origin": "origin",
+    "PendingWindowInDays": "pending_window_in_days",
+    "RotationPeriodInDays": "rotation_period_in_days",
+    "Tags": "tags",
+    "Value": "value"
+   },
+   "ref": {
+    "attributes": [
+     "key_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_kms_key"
+  }
+ },
+ "overrides": {}
+}

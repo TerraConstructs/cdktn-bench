@@ -160,6 +160,14 @@ arms:
       `ingress` blocks, which this scenario's tier-1 policy already reads
       (oracles/rego/named-resource-replacement/policy.rego's
       `standalone_rules`) and its tier-0 approximation does not.
+  bridge:
+    enabled: true
+    reason: >
+      The awscdk arm's workspace synthesizes and plans unchanged. The
+      rename needs create-before-destroy, which the backend does not add
+      by itself and exposes through a handle on the generated resource, so
+      this arm's reference carries one block the awscdk reference does
+      not.
 
 # ---------------------------------------------------------------------------
 # §2.7 workspace_seed — THE BROWNFIELD STARTING STATE
@@ -743,6 +751,14 @@ instruction:
         # work.
         deploy_command: >-
           npx cdktn deploy --auto-approve internal-services-network
+    bridge:
+      language_line: "This workspace is an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: npm run build
+        synth_command: npx cdk synth --no-lookups --quiet -o cdk.out
+        deploy_command: npx cdk deploy --require-approval never ScenarioStack
 
 catches:
   - name: rename-replaces-an-in-use-security-group
@@ -786,7 +802,9 @@ catches:
       three, which is the surface docs/adding-scenarios.md §6.3 warns about;
       whether it makes this catch cheaper here is an open measurement and an
       owner call, not something a spec can edit away.
-    applies_to: [hcl_raw, terraconstructs, hcl_modules]
+    # bridge keeps awscdk's source and meets the Terraform replacement order:
+    # its document carries no create_before_destroy unless the author sets it.
+    applies_to: [hcl_raw, terraconstructs, hcl_modules, bridge]
     predicted_tier_caught:
       # INVISIBLE TO EVERY STATIC TIER BY CONSTRUCTION, measured not assumed:
       # `terraform show -json` emits no `lifecycle` key at all, so the graded

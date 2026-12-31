@@ -109,6 +109,7 @@ STAGE = "/preflight-stage"
 SCRATCH_MOUNTS: dict[str, tuple[str, ...]] = {
     "awscdk": ("/app/project/cdk.out", "/root/.npm"),
     "terraconstructs": ("/app/project/cdktf.out", "/root/.npm"),
+    "bridge": ("/app/project/cdk.out", "/root/.npm"),
     "hcl_raw": ("/app/project",),
     "hcl_modules": ("/app/project",),
 }
@@ -633,6 +634,7 @@ def deploy_command(spec_id: str, arm: Arm) -> str:
         "hcl_raw": "terraform init -input=false && terraform apply -input=false -auto-approve",
         "hcl_modules": "terraform init -input=false && terraform apply -input=false -auto-approve",
         "terraconstructs": "npx cdktn deploy --auto-approve '*'",
+        "bridge": "npx cdk deploy --require-approval never --all",
     }[arm]
 
 
@@ -664,7 +666,7 @@ def run_fixture(task: Path, spec_id: str, arm: Arm, fixture: Fixture, ctx: dict)
             box.provision_roles(set(roles.values()) | {DEFAULT_ROLE})
             box.copy_in(ctx["stage"], STAGE)
             layout = (
-                "set -e; find /app/project -mindepth 1 -maxdepth 1 ! -name node_modules ! -name cdk.out ! -name cdktf.out "
+                "set -e; find /app/project -mindepth 1 -maxdepth 1 ! -name node_modules ! -name cdk.out ! -name cdktf.out ! -name vendor "
                 "-exec rm -rf {} +; "
                 f"cp -a {STAGE}/environment/{ws}/. /app/project/; mkdir -p /logs/verifier; "
                 # A multi-step task's /tests is uploaded per step, at that step's verification.

@@ -296,6 +296,11 @@ arms:
   hcl_modules:            # optional block; omitted == disabled
     enabled: <bool>
     reason: <string>
+  bridge:                 # every shipped spec writes it (test_bridge_arm.py)
+    enabled: <bool>
+    state: not_wired | cannot_express | expected_to_fail   # see "The bridge arm"
+    reason: <string>
+    evidence: <string>    # with `cannot_express` only
 ```
 
 - `awscdk` and `hcl_raw` are **literal `true`** — not objects, not `false`.
@@ -336,6 +341,51 @@ arms:
     arms' (§2.7).
   - `enabled: false` → `reason` states the gap (a missing module-based reference,
     a trap the available modules cannot express, or a catch no module exposes).
+
+### The bridge arm
+
+The agent writes the awscdk arm's aws-cdk-lib constructs; the app synthesizes them
+to Terraform and `npx cdk deploy` applies that (`DECISIONS.md` Amendment 71, which
+compares library and backend one at a time). Whatever is not the backend must be
+awscdk's, so most of the arm is derived or checked, not authored:
+
+| Part | Rule |
+|---|---|
+| `language_line`, here and per step | awscdk's with "aws-cdk-lib L2 constructs" followed by ", synthesized to Terraform", and nothing else |
+| `output_contract` | awscdk's, except `artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json` |
+| `workspace_seed` | copied from awscdk's; writing one is refused |
+| `applies_to` of asserts, seed asserts and catches | gains `bridge` wherever it names `awscdk` |
+| a catch that excludes `awscdk` | names `bridge` in `applies_to`, or says why not in `bridge_excluded` (§3) |
+| reference and fixtures | awscdk's source byte for byte, except the additions `generator/tests/test_bridge_references.py` lists |
+| `equipping` | `bare` only |
+
+**States.** A disabled block says which gap it is, because they count differently.
+`not_wired`: nobody authored it, so it says nothing about the bridge.
+`cannot_express`: synth or validate refuses the scenario; `evidence` quotes the
+output. `expected_to_fail`: a documented limit should make a correct solution fail;
+an enabled spec may carry it too. `metrics/bridge_coverage.py` prints every state
+and reason, and counts the last two as not green.
+
+**Grading.** Tiers 0 and 1 are awscdk's: `cfn_jsonpath` and
+`oracles/rego-cfn/<id>/policy.rego`. `tests/bridge_projection.py` first turns the
+synthesized `cdk.tf.json` back into a CloudFormation-shaped template with the
+property map installed in the image, whose digest the task pins. A document it
+cannot read completely, or another map, VOIDS the trial (marker
+`bridge-projection-failed.json`); it is never a 0.0 and never a pass. Terraform
+settings with no CloudFormation counterpart, such as `lifecycle`, are recorded in
+`bridge-projection.json` and not graded.
+
+The projection inverts the map the backend translated with, so one wrong name in
+that map could cancel out. `gates/bridge_projection_parity.py` compares every
+fixture with the template the stock library emits, and
+`generator/tests/test_bridge_projection.py` checks map names and some values
+without the map. What stays uncovered is a type or property no committed fixture
+uses.
+
+**Terraform commands.** The deploy engine refuses a stack directory that holds a
+`.terraform` directory or a lock file, so every harness command (the plan, the
+idempotence check) runs in a temporary copy. State is
+`/app/project/terraform.ScenarioStack.tfstate`.
 
 ---
 
@@ -1553,7 +1603,9 @@ catches:
       hcl: "0" | "1" | "live" | "teardown"
       terraconstructs_override: "0" | "1" | "live" | "teardown" | null   # optional, default null
       hcl_modules_override: "0" | "1" | "live" | "teardown" | null       # optional, default null
+      bridge_override: "0" | "1" | "live" | "teardown" | null            # optional, default null
     applies_to: [awscdk, hcl_raw, terraconstructs]   # optional, default: all 3 (every enabled arm)
+    bridge_excluded: <string>                        # why a catch that excludes awscdk excludes bridge too
     neighbours_outcome: pass | fail | any            # optional, default pass; or a per-arm mapping
 ```
 
@@ -1590,6 +1642,12 @@ spec is exempt (its header says so) and does not need taxonomy diversity.
   catch is falsified by the pinned provider" entry is the standing lesson
   that predicted tiers must be evidence-checked, never assumed, before a
   scenario spec freezes.
+- **`bridge_override`** names the tier on the bridge arm when it is not awscdk's.
+  That arm inherits `.awscdk`, not `.hcl`: it is graded on the awscdk document
+  shape (§1, "The bridge arm").
+- **`bridge_excluded`** is required on a spec that enables the bridge arm for every
+  catch whose `applies_to` names neither `awscdk` nor `bridge`: the Terraform
+  backend can make possible a mistake CloudFormation absorbs.
 - **`hcl_modules_override`** is the same column for the modules arm (§1,
   `DECISIONS.md` Amendment 46), and the same evidence rule applies: read the
   vendored module's own variables and defaults before setting it. What moves the

@@ -39,6 +39,7 @@ from gen import (  # noqa: E402
     NEIGHBOUR_DESTROYED_FIXTURE,
     SEED_UNCHANGED_FIXTURE,
     SOLVE_STUB_MARKER,
+    bridge_gate_skip,
     fixture_step_solves,
     task_dir,
 )
@@ -168,6 +169,13 @@ def _check_mirror_coverage(document: dict, arm: Arm) -> tuple[bool, str]:
     if mirror is None:
         return True, ""
     missing: list[str] = []
+    if arm == "bridge":
+        # This arm's artifact is Terraform JSON, not a plan: its providers are
+        # the exact pins in `terraform.required_providers`.
+        for pin in document.get("terraform", {}).get("required_providers", {}).values():
+            full_name, version = f"registry.terraform.io/{pin['source']}", pin["version"]
+            if version not in mirror.get(full_name, set()):
+                missing.append(f"{full_name}@{version} (mirror has: {sorted(mirror.get(full_name, set())) or 'nothing'})")
     for cfg in document.get("configuration", {}).get("provider_config", {}).values():
         full_name = cfg.get("full_name") or f"registry.terraform.io/{cfg.get('name', '?')}"
         constraint = str(cfg.get("version_constraint", "")).strip()
@@ -279,6 +287,10 @@ def predicted_tier(catch: Catch, arm: Arm) -> str:
     """
     if arm == "awscdk":
         return catch.predicted_tier_caught.awscdk
+    if arm == "bridge":
+        # Same library, same graded shape as awscdk, unless the spec says the
+        # Terraform backend moves this catch.
+        return catch.predicted_tier_caught.bridge_override or catch.predicted_tier_caught.awscdk
     override = {
         "terraconstructs": catch.predicted_tier_caught.terraconstructs_override,
         "hcl_modules": catch.predicted_tier_caught.hcl_modules_override,
@@ -874,9 +886,14 @@ def main(argv: list[str]) -> int:
 
     spec = load_spec(args.spec_path)
     all_ok = True
+    skipped = False
     # ONE stub for the whole gate process, not one per arm or per solve.sh.
     with running_stub() as env:
         for arm in spec.arms.enabled_arms():
+            if why := bridge_gate_skip(spec, arm):
+                print(f"[SKIP] {arm}: {why}")
+                skipped = True
+                continue
             # One registry responder per ARM, inside the one stub per process:
             # every fixture of this arm shares it, and no other arm pays for it.
             with arm_env(arm, env) as run_env:
@@ -897,6 +914,9 @@ def main(argv: list[str]) -> int:
                 if not r.ok:
                     all_ok = False
 
+    if all_ok and skipped:
+        print(f"\nfalsifiability INCOMPLETE for {spec.id!r} -- see the SKIP line above", file=sys.stderr)
+        return 3
     if all_ok:
         print(f"\nfalsifiability OK for {spec.id!r}")
         return 0

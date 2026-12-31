@@ -37,6 +37,11 @@ arms:
       3-arm code path end-to-end, which is this file's only job. A real
       scenario needing SSM must verify terraconstructs' actual SSM
       construct coverage before setting enabled: true.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Harness toy: it exercises the generator, not an arm comparison.
 
 instruction:
   shared_body: |

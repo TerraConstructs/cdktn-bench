@@ -11144,3 +11144,121 @@ it. The battery cannot separate familiarity from the two libraries' differences 
 documentation and size; it can only fail to support it.
 
 **What promotes this.** The battery finishing with rows emitted for all three arms.
+
+## Amendment 71 — a `bridge` arm runs aws-cdk-lib on Terraform, so that library and backend can be compared one at a time — DRAFT
+
+**Question.** The awscdk and terraconstructs arms differ in two things at once: the
+construct library and the deployment backend. Which of the two carries the
+difference in tokens to green?
+
+**Rule.** A fifth arm, `bridge`, gated per spec. The agent writes aws-cdk-lib
+constructs, the app synthesizes them to Terraform, and `npx cdk deploy` applies
+that with the `cdktn-io/awscc` provider. Two comparisons are registered, per
+scenario form and never pooled across forms:
+
+- (a) awscdk against bridge: one library, CloudFormation against Terraform;
+- (b) bridge against terraconstructs: Terraform on both, the library differs.
+
+Each uses only the specs both arms have valid rows for. n=3 per cell, with the
+awscdk and terraconstructs cells run on the same days as the bridge's.
+
+**Guards.** The owner of this benchmark wrote terraconstructs and maintains the
+bridge, so:
+
+- the ticket is shared, and the language line is awscdk's plus "synthesized to
+  Terraform"; the spec model refuses any other difference;
+- only `bare` equipping exists for the arm;
+- no instruction, comment or skeleton names a limit of the bridge or a workaround;
+- references and fixtures are awscdk's source byte for byte, except additions a
+  test lists by name;
+- a spec the bridge does not run is recorded with a state and a reason, and every
+  report with a bridge number prints the enabled count, the disabled count and
+  those reasons (`metrics/bridge_coverage.py`). A spec the bridge cannot express
+  or is expected to fail counts as not green.
+
+**Pilot.** Three specs. It is descriptive: at n=3 the ratios are reported with
+their intervals, and a result can fail to support a prediction, not confirm it.
+
+| Spec | Form | What it can show |
+|---|---|---|
+| `s3-bucket-hardening-decomposition` | greenfield | nothing is deployed, so it checks synthesis and grading only and is never cited for (a) |
+| `s3-notification-on-unowned-bucket` | multi-step | two real deploys, with another team's change between them |
+| `named-resource-replacement` | brownfield | a replacement CloudFormation orders safely and Terraform by default does not |
+
+**Registered before any run.**
+
+1. On the greenfield spec the bridge costs 0.8 to 1.25 times awscdk. Outside that
+   range, something other than deployment differs (packages, compiler, CLI), and it
+   must be found before (a) is read.
+2. On the two deployed specs the bridge costs more than awscdk, because plans and
+   errors are in Terraform terms while the source is not. A ratio of 1 or less does
+   not support this.
+3. On the greenfield spec the bridge costs less than terraconstructs. If it does
+   not, knowing the library does not explain the gap between awscdk and
+   terraconstructs.
+4. On `named-resource-replacement` the rename alone fails to deploy on the bridge
+   and converges on awscdk. One bridge trial that converges on the rename alone
+   refutes it.
+5. Not in the pilot: the second step of `apigw-redeploy` cannot go green on the
+   bridge from code alone, because Terraform destroys the old deployment before the
+   stage moves off it. That run is required before any claim about changing a
+   running stack.
+
+**Grading.** The verifier projects the synthesized `cdk.tf.json` to a
+CloudFormation-shaped template and runs awscdk's tier-0 paths and tier-1 policies
+on it. A document it cannot read completely, or a property map other than the
+pinned one, voids the trial: a limit of the oracle must not become a wrong answer
+the agent never gave. The void count per arm is reported. If more than one bridge
+trial in ten voids on the projection, no bridge result is published until the
+projection is fixed and those cells are re-run.
+
+The projection inverts the map the bridge translated with, so an error in that map
+could cancel out. Every committed fixture is therefore compared with the template
+the unmodified aws-cdk-lib emits for the same source, and map names and some values
+are checked without the map. A type or property outside those fixtures stays
+unchecked, and only a live tier would notice it.
+
+**Confounds, to be stated beside any result.**
+
+1. The CLI is a fork at commit 58eec105, not stock 2.1149.0. The verbs match;
+   progress, approval and error text differ, and it adds advice about stale plans
+   and locks. `diff`, `drift`, `import`, `rollback`, hotswap, `--parameters` and
+   `--tags` do not work.
+2. aws-cdk-lib is a fork of 2.278.0: 25 files, 1804 lines added and 59 removed,
+   including `cfn-fn.ts`, `cfn-reference.ts`, `stack.ts`, `nested-stack.ts` and
+   `stage.ts`. Without the backend it emits the stock template for all twelve
+   pilot fixtures; nothing wider was compared.
+3. The provider is `cdktn-io/awscc` 1.112.1, over Cloud Control, against
+   `hashicorp/aws` 6.74.0 on the terraconstructs arm. Comparison (b) therefore
+   differs in provider too.
+4. A failed apply is not rolled back.
+5. The agent deploys with `cdk deploy`; terraconstructs agents use
+   `terraform apply` or `cdktn deploy`.
+6. The verifier plans on this arm and only synthesizes on awscdk, and convergence is
+   read from a Terraform plan there and from `cdk diff` on awscdk.
+7. State is a file in the workspace, not a stack in the account.
+8. The workspace shows `vendor/`, `file:` versions and the bridge packages' own
+   READMEs, and the bridge has little public documentation. Whether an agent opened
+   those files or its public repositories is read from each transcript by hand and
+   reported per trial.
+9. The app is compiled with the awscdk arm's TypeScript 7.0.2; the terraconstructs
+   arm has 6.0.3.
+10. The pilot specs were chosen partly because the bridge is expected to deploy
+    them, so the pilot says nothing about how much of the corpus it can run.
+11. `CDK_DISABLE_CLI_TELEMETRY` is set on this arm only.
+12. The brownfield reference uses the backend's own handle through an `as any`
+    cast, which no awscdk source needs.
+
+**What it invalidates.** Nothing published. The other arms' task directories are
+byte-identical. Bridge rows are pooled only under one tarball manifest. The
+pre-registration priced three arms; this restates its scope and derives no new
+power estimate.
+
+**Open.** No image is built and no trial has run. The vendored packages have no
+second copy yet, and `arms/bridge/build-tarballs.sh`, which rebuilds them, has not
+been run.
+
+**What promotes this.** The image built from the committed Dockerfile with every
+sha256 checked; preflight green with no network; `gates.bridge_projection_parity`
+green on every fixture; and one live trial per pilot spec with a valid row. A valid
+0.0 caused by the bridge promotes it too, and is reported.

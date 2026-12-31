@@ -463,7 +463,7 @@ if [ "${#CLI_EQUIP_FLAGS[@]}" -gt 0 ]; then
         *"$_level") _base="${_base%"$_level"}" ;;
       esac
     done
-    for _suffix in -awscdk -hcl-raw -hcl-modules -terraconstructs; do
+    for _suffix in -awscdk -hcl-raw -hcl-modules -terraconstructs -bridge; do
       case "$_base" in
         *"$_suffix") CANDIDATE_SPEC_IDS+=("${_base%"$_suffix"}") ;;
       esac
@@ -616,6 +616,13 @@ print(json.dumps(cli_equipping_digests(sys.argv[1:])))
 fi
 printf '{\n  "max_iters": %s,\n  "max_tokens": %s,\n  "cli_equipping": %s\n}\n' \
   "${MAX_ITERS:-null}" "$MAX_TOKENS_JSON" "$CLI_EQUIPPING_JSON" > "$JOBS_DIR/budget.json"
+
+# --- bridge arm packages ------------------------------------------------------
+# Harbor builds a task image itself when a layer is missing, so the bridge arm's
+# git-ignored packages must be in the task's build context even without a
+# prebuild. A run whose task set holds a bridge task refuses to start without
+# them; any other run neither needs nor touches them.
+uv run python scripts/bridge_tarballs.py stage --for-run "${ARGS[@]}" || exit 1
 
 # --- asset mirror + task-image prebuild -------------------------------------
 # Harbor voids a trial whose compose build exceeds its build timeout, and a

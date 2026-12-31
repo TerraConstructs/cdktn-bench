@@ -115,7 +115,7 @@ def _every_prefix(step: str) -> set[str]:
 @pytest.mark.parametrize("step", STEPS)
 def test_every_enabled_arm_ships_the_same_bytes(step: str) -> None:
     paths = _paths(step)
-    assert len(paths) == 4
+    assert len(paths) == 5
     assert len({p.read_bytes() for p in paths}) == 1
 
 

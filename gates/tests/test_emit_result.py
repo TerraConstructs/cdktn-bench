@@ -122,14 +122,14 @@ def test_infra_kinds_are_distinct_across_arm_fixtures() -> None:
     """The infra-failure fixtures were deliberately authored so that every kind
     in the classifier's pattern table (oom / docker-daemon / env-auth) is
     exercised, not just its first entry. The table has three kinds and the bench
-    has four arms, so hcl-modules repeats hcl-raw's: both are terraform arms
-    whose trajectory differs only in the module source it writes."""
+    has more arms than that, so hcl-modules and bridge repeat hcl-raw's kind."""
     kinds = {arm: classify_infra_failure(trial_dir(arm, "infra-failure"))["kind"] for arm in ARMS}
     assert kinds == {
         "awscdk": "docker-daemon",
         "hcl-raw": "env-auth",
         "terraconstructs": "oom",
         "hcl-modules": "env-auth",
+        "bridge": "env-auth",
     }
     assert set(kinds.values()) == {kind for kind, _ in _INFRA_SIGNS}
 
@@ -273,6 +273,7 @@ def test_toolchain_command_not_found_is_invalid_infra_not_bypass(arm: str, task_
         "hcl-raw": ("terraform validate", "bash: terraform: command not found\nExit code 127"),
         "terraconstructs": ("npx --no-install cdktn synth", "bash: cdktn: command not found\nExit code 127"),
         "hcl-modules": ("terraform validate", "bash: terraform: command not found\nExit code 127"),
+        "bridge": ("npx --no-install cdk synth", "bash: cdk: command not found\nExit code 127"),
     }
     command, observation_text = tool_by_arm[arm]
     trial = Path(__file__).resolve().parent / "fixtures" / arm / "_tmp-degraded-proof"

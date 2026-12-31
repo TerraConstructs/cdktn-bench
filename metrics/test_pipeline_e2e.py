@@ -170,7 +170,7 @@ def test_the_profile_columns_reach_benchmark_json_and_the_markdown(tmp_path: Pat
 
     report = json.loads((tmp_path / "benchmark.json").read_text())
     profiles = {c["arm"]: c["profile"] for c in report["cells"]}
-    assert set(profiles) == {"awscdk", "hcl-raw", "terraconstructs", "hcl-modules"}
+    assert set(profiles) == {"awscdk", "hcl-raw", "terraconstructs", "hcl-modules", "bridge"}
 
     for arm, profile in profiles.items():
         # One valid fixture per arm carries a transcript; its two invalid
@@ -184,6 +184,9 @@ def test_the_profile_columns_reach_benchmark_json_and_the_markdown(tmp_path: Pat
     assert list(profiles["awscdk"]["blast_radius_by_source"]) == ["cloudformation-template"]
     assert profiles["awscdk"]["blast_radius_by_source"]["cloudformation-template"]["replaced"] is None
     assert profiles["awscdk"]["escape_hatch"]["yes"] == 1
+
+    # The bridge arm is graded on a template but deploys a plan, which is what counts.
+    assert list(profiles["bridge"]["blast_radius_by_source"]) == ["terraform-plan"]
 
     plan_block = profiles["hcl-modules"]["blast_radius_by_source"]["terraform-plan"]
     assert plan_block["replaced"]["mean"] == 1.0

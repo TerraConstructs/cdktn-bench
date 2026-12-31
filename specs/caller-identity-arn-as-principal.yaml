@@ -95,6 +95,12 @@ arms:
       still reachable and every one is still decided at tier 1 -- measured
       against real plans through the loopback registry, and the module
       moves no tier.
+  bridge:
+    enabled: false
+    state: not_wired
+    reason: >
+      Pseudo parameters project to the CloudFormation shape; only a
+      reference, fixtures and a projection golden are missing.
 
 equipping:
   levels: [pointer]

@@ -116,7 +116,9 @@ def _enable(d: dict, *, with_a_catch: bool = True) -> None:
     d["arms"]["hcl_modules"] = {"enabled": True, "reason": "a composition trap"}
     d["instruction"]["per_arm"]["hcl_modules"] = _per_arm_block(d)
     if with_a_catch:
-        d["catches"][0]["applies_to"] = ["hcl_raw", "hcl_modules"]
+        # A spec that also runs the bridge arm must keep its decision about it.
+        others = [a for a in d["catches"][0].get("applies_to", []) if a == "bridge"]
+        d["catches"][0]["applies_to"] = ["hcl_raw", "hcl_modules", *others]
 
 
 # ---------------------------------------------------------------------------
@@ -411,7 +413,7 @@ class TestEnumSites:
         """`ARM_ORDER.index(arm)` is the shard offset: inserting an arm anywhere
         but the end moves every later arm's task to a different AWS account."""
         assert ARM_ORDER[:3] == ("awscdk", "hcl_raw", "terraconstructs")
-        assert ARM_ORDER[-1] == "hcl_modules"
+        assert ARM_ORDER[3:] == ("hcl_modules", "bridge")
 
     def test_the_audit_patterns_are_the_terraform_ones(self) -> None:
         assert ARM_TOKEN_PATTERNS["hcl-modules"] == ARM_TOKEN_PATTERNS["hcl-raw"]
