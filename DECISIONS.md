@@ -11145,7 +11145,12 @@ documentation and size; it can only fail to support it.
 
 **What promotes this.** The battery finishing with rows emitted for all three arms.
 
-## Amendment 71 — a `bridge` arm runs aws-cdk-lib on Terraform, so that library and backend can be compared one at a time — DRAFT
+## Amendment 71 — a `bridge` arm runs aws-cdk-lib on Terraform, so that library and backend can be compared one at a time — ACCEPTED
+
+**ACCEPTED 2026-12-31** by the owner on `jobs/bridge-pilot/2026-12-31__04-59-33`: the image built and
+passed its offline preflight, and the three pilot specs each ran once on claude-sonnet-5 with
+a deploy, a live grade and a clean reset (3 of 3 valid, reward 1.0, no exception). One trial per
+spec validates the harness; it is not a result for the arm.
 
 **Question.** The awscdk and terraconstructs arms differ in two things at once: the
 construct library and the deployment backend. Which of the two carries the
@@ -11263,7 +11268,12 @@ sha256 checked; preflight green with no network; `gates.bridge_projection_parity
 green on every fixture; and one live trial per pilot spec with a valid row. A valid
 0.0 caused by the bridge promotes it too, and is reported.
 
-## Amendment 72 — resets leave the container slot, and mutating trials may take any clean account, both opt-in — DRAFT
+## Amendment 72 — resets leave the container slot, and mutating trials may take any clean account, both opt-in — ACCEPTED
+
+**ACCEPTED 2026-12-31** by the owner on `jobs/pool-promo/2026-12-31__09-40-39`: 60 awscdk trials with both
+variables set and the pool on `anchor-1..4` (60 valid, no exception, 2 h 35 min against 3.8 h
+for the same arm without the pool). No two trials overlapped on a mutating account, at most
+five trials ran at once under `-n 5`, and every row names the account it used.
 
 **Finding.** Battery wall time is the serial chain of its busiest account. In R0 to
 R4 (one arm, 60 trials) `anchor-1` was busy for 3.6 to 4.2 of 3.7 to 4.4 hours

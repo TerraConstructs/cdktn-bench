@@ -4,7 +4,7 @@
 Terraform instead of CloudFormation and deployed by `npx cdk deploy`. The agent
 writes the same library as in `arms/awscdk`; the backend is Terraform with the
 `cdktn-io/awscc` provider. The two comparisons this arm exists for, and what
-confounds them, are in `../../DECISIONS.md` Amendment 71 (the bridge arm, DRAFT).
+confounds them, are in `../../DECISIONS.md` Amendment 71 (the bridge arm).
 
 ## Layout
 

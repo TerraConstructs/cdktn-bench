@@ -176,7 +176,7 @@ Full rules: `docs/adding-scenarios.md` §1 item 3a. The short form:
 
 ## The bridge arm (quick reference)
 
-- `arms/bridge` (Amendment 71, DRAFT, no image built yet): the agent writes
+- `arms/bridge` (Amendment 71): the agent writes
   awscdk's constructs, `npx cdk deploy` applies them with Terraform. Rules:
   `specs/SCHEMA.md` §1, "The bridge arm"; operator steps: `arms/bridge/README.md`.
 - Its packages are git-ignored tarballs pinned by `arms/bridge/tarballs.manifest.json`.
