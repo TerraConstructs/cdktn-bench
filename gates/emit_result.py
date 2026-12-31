@@ -998,12 +998,20 @@ def _terminal_api_error(events: list[dict[str, Any]]) -> tuple[bool, int | None]
     return ended, status if ended else None
 
 
+def _no_call_answered(events: list[dict[str, Any]]) -> bool:
+    """No call reported prompt tokens: the endpoint never answered the model,
+    so whatever ended the session was not something the model produced."""
+    calls = _prompt_tokens_per_call(events)
+    return not calls or max(calls.values()) == 0
+
+
 def read_scored_api_error_status(trial_dir: str | Path) -> int | None:
     """The HTTP status of a terminal API error that does not void an endpoint
     trial, so a record can show a scored failure ended this way; else ``None``."""
     for _label, agent_dir in _agent_dirs(Path(trial_dir)):
-        ended, status = _terminal_api_error(_stream_events(agent_dir / TRANSCRIPT_NAME))
-        if ended and status is not None and status not in ENDPOINT_INFRA_STATUSES:
+        events = _stream_events(agent_dir / TRANSCRIPT_NAME)
+        ended, status = _terminal_api_error(events)
+        if ended and status is not None and status not in ENDPOINT_INFRA_STATUSES and not _no_call_answered(events):
             return status
     return None
 
@@ -1023,7 +1031,8 @@ def read_endpoint_void(trial_dir: str | Path, context_limit: int) -> dict[str, A
     - ``endpoint-failure:<status>``: the session's last ``result`` event ended
       on an API error (``terminal_reason`` ``api_error``, or ``is_error`` with
       an ``api_error_status``) whose status is in ``ENDPOINT_INFRA_STATUSES``,
-      or that has no status (``unknown``). Any other status is scored.
+      or that has no status (``unknown``), or any status at all when no call
+      was answered first. Any other status after an answered call is scored.
     - ``endpoint-failure:retrying-at-exit``: no ``result`` event, and the last
       event is an ``api_retry``: the session was killed while waiting.
     - ``endpoint-truncation``: a call's prompt reached ``context_limit``, where
@@ -1042,12 +1051,14 @@ def read_endpoint_void(trial_dir: str | Path, context_limit: int) -> dict[str, A
             continue
         last = events[-1]
         ended, status = _terminal_api_error(events)
-        if ended and (status is None or status in ENDPOINT_INFRA_STATUSES):
+        unanswered = _no_call_answered(events)
+        if ended and (status is None or status in ENDPOINT_INFRA_STATUSES or unanswered):
             final = [e for e in events if e.get("type") == "result"][-1]
+            match = f"the session ended on an API error after {_token_count(final.get('num_turns'))} turn(s)"
             return {
                 "kind": f"endpoint-failure:{'unknown' if status is None else status}",
                 "file": rel,
-                "match": f"the session ended on an API error after {_token_count(final.get('num_turns'))} turn(s)",
+                "match": match + (", before any call was answered" if unanswered else ""),
             }
         if not any(e.get("type") == "result" for e in events) and (
             last.get("type") == "system" and last.get("subtype") == "api_retry"

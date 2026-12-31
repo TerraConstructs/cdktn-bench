@@ -369,6 +369,7 @@ colon in the path would be read as a separator in the trial's bind mounts.
 prompt and reports the shortened size is invisible to the truncation void
 (`docs/gates.md`, "Validity classes"). Count the server's truncation log lines
 for the run; the smoke protocol in Amendment 74 requires none. A session that
+ended on any status before one call was answered is void. After an answered call, one that
 ended on HTTP 500 is scored, because a server answers 500 for a tool call it
 cannot parse; a server crash answers 500 as well, so also check the server's log
 for a crash or restart during the run.

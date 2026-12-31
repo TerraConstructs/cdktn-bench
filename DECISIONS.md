@@ -11547,3 +11547,34 @@ the arm files; the recorded command shapes are valid; `terraform fmt`, `node -e`
 unrelated scripts are not), the table above reproduced from the recorded trials,
 and the four rows re-emitted with non-zero tokens and accepted by
 `metrics/validate_result.py`.
+
+## Amendment 76 — an endpoint trial that ends before any call is answered is void, and local-model trials run at effort `high` — DRAFT
+
+Two corrections to Amendment 74, made before it has a valid trial.
+
+**An error before the first answered call voids the trial, whatever its status.**
+Amendment 74 scores a session that ended on HTTP 400, 413, 422 or 500, because a
+model can cause those with its own output. That reasoning needs the model to have
+produced output. The first request of a session is shaped by the harness alone, so
+a server that refuses it has said nothing about the model. `read_endpoint_void`
+now returns `endpoint-failure:<status>` for any terminal API error when no call
+reported prompt tokens, and `scored_api_error_status` stays empty for it
+(`gates/tests/test_emit_result_endpoint.py`). A terminal 400, 413, 422 or 500
+after an answered call is scored as before.
+
+The case that showed it: the first smoke passed Claude Code's `--effort medium`,
+the served model's chat template accepts only `xhigh`, `high`, `low` and `off`,
+and the server answered every first call with 500. All three trials were classed
+`invalid-bypass`, which reads as the model skipping the toolchain.
+
+**Effort for the local-model stratum is `high`.** The bench's standard level,
+`medium`, is not one the served model accepts. Effort is already a pooling
+dimension, so these rows are compared with other models' rows as a different
+effort level and the report names it; the arm ratios the amendment registers are
+taken within the model and are unaffected. A served model with a different set of
+accepted levels registers its own.
+
+**Does not change:** any first-party row, the void statuses of Amendment 74, or
+the smoke protocol.
+
+**Promotion:** with Amendment 74, on its first valid endpoint trial.

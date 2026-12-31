@@ -519,7 +519,9 @@ event is an `api_retry`), `endpoint-truncation` (a call's prompt, per distinct
 `message.id`, or per event when the server sends no id, reached the recorded
 context limit) and `endpoint-usage-missing` (calls were made and none reported
 usable prompt tokens). A retry followed by a completed session matches nothing.
-A session that ended on any other status (400, 413, 422, 500) is scored, since
+A session that ended on any status before a single call was answered is void
+too: the harness shaped that request, not the model. After an answered call, a
+session that ended on any other status (400, 413, 422, 500) is scored, since
 the model shaped the request that was refused; the record keeps the status as
 `model_endpoint.scored_api_error_status`. The void's `match`, which reaches the
 row's `validity_reason`, is built from the status and counts only and never

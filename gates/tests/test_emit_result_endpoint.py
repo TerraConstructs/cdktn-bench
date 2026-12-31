@@ -173,6 +173,24 @@ def test_a_session_ended_by_a_model_shaped_error_is_scored(
     assert "cost_usd" not in row
 
 
+@pytest.mark.parametrize("status", [400, 500])
+def test_an_error_before_any_answered_call_voids_whatever_its_status(
+    tmp_path: Path, task_dir: Path, status: int
+) -> None:
+    """The first request is shaped by the harness, so a server that refuses it
+    (a chat template rejecting the effort level answers 500) says nothing about
+    the model. Scoring it would also read as a toolchain bypass."""
+    refused = {**call("m1", 0), "message": {**call("m1", 0)["message"], "model": "<synthetic>"}}
+    final = {**ENDED_ON_524, "api_error_status": status, "num_turns": 1, "result": f"API Error: {status}"}
+    trial = endpoint_trial(tmp_path, [INIT, refused, final])
+    void = read_endpoint_void(trial, LIMIT)
+    assert void["kind"] == f"endpoint-failure:{status}"
+    assert "before any call was answered" in void["match"]
+    record, _row = record_and_row(trial, task_dir)
+    assert record["validity_class"] == INVALID_INFRA
+    assert record["model_endpoint"]["scored_api_error_status"] is None
+
+
 def test_a_completed_session_records_no_scored_api_error(tmp_path: Path, task_dir: Path) -> None:
     trial = endpoint_trial(tmp_path, [INIT, call("m1", 9000), COMPLETED])
     assert record_and_row(trial, task_dir)[0]["model_endpoint"]["scored_api_error_status"] is None

@@ -678,6 +678,27 @@ amendment's promotion, not a bare code change.
 
 ---
 
+### M12 — the bridge arm: from three pilots to the full spec set
+
+The `bridge` arm (DECISIONS.md Amendment 71, ACCEPTED) runs three specs. The
+other 19 are disabled per spec with a `state` and a `reason` under the spec's
+`bridge:` block, and `metrics/bridge_coverage.py` prints the list beside any
+bridge number. Each group below is one work item; a spec leaves the list when
+its reference, broken fixtures and projection golden pass `make falsifiability`
+and one live trial.
+
+| # | Item | Specs | What unblocks it |
+|---|---|---|---|
+| B1 | Author only | `apigwv2-route-settings-zero-vs-unset`, `caller-identity-arn-as-principal`, `ddb-gsi-attribute-definitions`, `ecs-swappiness`, `lambda-log-group-ownership-and-retention`, `s3-lambda-log-retention` | Nothing technical: a reference, fixtures and a projection golden each. First, because six read-only or simple specs give the arm a greenfield stratum. |
+| B2 | Brownfield seeds | `s3-acl-vs-object-ownership-log-delivery`, `singleton-child-resource-clobber`, `sg-inline-vs-standalone-rules` | Seed parity on this arm (`make seed-parity`), then the B1 material. `sg-inline-vs-standalone-rules` is also multi-step. |
+| B3 | Custom-resource grading | `s3-notification-authoritative-singleton`, `s3-notification-custom-resource-tax` | Projection of custom-resource properties to the CloudFormation shape, proven on the `s3-notification-on-unowned-bucket` pilot first. |
+| B4 | Backend behaviour to prove live | `acm-dns-validation-record-wiring` (validation record exposed), `apigw-openapi` (inline OpenAPI body), `asg-launch-template-tag-propagation` (Auto Scaling update policy replacement), `ecr-repo-destroy-force-delete` (EmptyOnDelete on a real destroy), `lambda-alias-tracks-unpublished-latest` (version replacement on a code change), `sfn-jsonata` (needs a later provider release) | One live reference deploy per spec. A failure here is a finding for the bridge maintainers, recorded as `cannot_express` or `expected_to_fail`, not hidden. |
+| B5 | Expected to fail | `apigw-redeploy` (Terraform deletes a deployment the stage still uses), `iam-managed-policy-exclusive-vs-attachment` (an attached managed policy cannot be replaced) | Author and run them anyway. They are the day-2 cases the arm exists to measure; the claim about changes to a running stack cannot be made without them. |
+
+Order: B1, then B5, then B2, B4, B3. B5 comes early because it tests the
+hypothesis that a construct library's value shows on day-2 changes, on the arm
+where the backend is the variable.
+
 ## 5. Scenario authoring queue
 
 From the 225-candidate mining pass, graded to 26 by the operator
