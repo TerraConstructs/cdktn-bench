@@ -11474,3 +11474,76 @@ input is uncached and only the input total compares between arms.
 
 **What promotes this.** Both smoke sets passing on one served configuration, with
 rows emitted that validate and carry the three endpoint fields.
+
+## Amendment 75 — one toolchain-evidence rule for every CDK-shaped arm, so a terraconstructs trial that compiled and ran its app is no longer a bypass — DRAFT
+
+**Defect.** The audit gate classes a trial `invalid-bypass` when it finds no run of
+the arm's toolchain, and its evidence differed by arm. On awscdk and bridge a bare
+`tsc` counted. On terraconstructs only `cdktn synth|deploy|diff` and
+`npm run synth` did. The gate also resolved `npx aws-cdk` to `cdk` but not
+`npx cdktn-cli` to `cdktn`. Four terraconstructs trials the verifier scored 1.0
+were dropped from pass rate and cost; no awscdk trial was.
+
+**Rule.** On every CDK-shaped arm, evidence is that the arm's program was compiled
+or synthesized by the arm's own toolchain:
+
+- `tsc`;
+- the arm's CLI with `synth`, `deploy` or `diff`, by binary or npm package name;
+- node on the app entry the arm's `cdk.json` or `cdktf.json` declares
+  (`bin/app.js` on awscdk and bridge, `main.js` on terraconstructs);
+- the compile and synth scripts the arm's `package.json` defines.
+
+**Why running the entry counts.** `cdk synth` and `cdktn synth` run the `app`
+command, which is `tsc` and then node on that file, so an agent that types it has
+synthesized. The match is on the declared path, not on node: `node -e` and
+`node script.js` stay no evidence. `ts-node` and `tsx` do not count, because one
+arm ships the first and none the second. The images ship a compiled entry, so
+`node main.js` without a compile can run the unedited skeleton; it still counts,
+as a failed synth does, and the reward judges the result. No trial below depends
+on the entry alone.
+
+**What it does not change.** The HCL arms: `terraform fmt` alone stays a bypass,
+and the six hcl-raw trials that did only that stay out. Everything that counted on
+awscdk and bridge still counts; the app entry is added there too. The degraded-arm
+and void rules, prompts, images, oracles and equipping hashes are untouched.
+
+**Rows.** Both rules were run over every recorded trial of these jobs. The old rule
+reproduced the class of every emitted row in `rows/`. Valid trials, and those with
+reward 1.0, before and after:
+
+| Job | Arm | Changed | Valid | Reward 1.0 |
+|---|---|---:|---:|---:|
+| haiku-b1 | terraconstructs | 3 | 57 → 60 | 52 → 55 |
+| haiku-b1 | awscdk | 0 | 60 | 55 |
+| haiku-b1 | hcl-raw | 0 | 54 | 42 |
+| tcons-r3 | terraconstructs | 1 | 59 → 60 | 51 → 52 |
+| tcons-r0, r1, r2, r4 | terraconstructs | 0 | 60 each | 49, 50, 50, 52 |
+| pool-promo | awscdk | 0 | 60 | 55 |
+| bridge-pilot | bridge | 0 | 3 | 3 |
+| battery-1, 1b to 1e | all four | 0 | unchanged | unchanged |
+
+These are raw counts, before Amendment 69 removes the
+`asg-launch-template-tag-propagation` rows of R0 to R4. The changed trials:
+
+| Trial | Evidence now |
+|---|---|
+| haiku-b1 `lambda-log-group-ownership-and-r__msK568U` | `tsc`, `node main.js` |
+| haiku-b1 `asg-launch-template-tag-propagat__au2WM3f` | `tsc` |
+| haiku-b1 `s3-notification-custom-resource__pm7ABBX` | `tsc`, `node main.js` |
+| tcons-r3 `singleton-child-resource-clobber__ReEapdz` | `npx cdktn-cli deploy` |
+
+**Published figures.** Every figure from haiku-b1 and tcons-r3 that includes the
+terraconstructs arm is re-emitted under this rule and says so. A bypass row holds
+zero tokens, zero reward and no cost as placeholders, so the four rows are emitted
+again from their trial directories; changing the class alone would pool zeros. No
+row was rewritten for this amendment.
+
+**Open.** `tsc --version` counts on all three arms, as it did on awscdk. No valid
+trial above rests on it.
+
+**What promotes this.** It changes a host gate and nothing inside a trial, so no
+live run is needed. The proof is `gates/tests/test_audit.py` green (the rule equals
+the arm files; the recorded command shapes are valid; `terraform fmt`, `node -e` and
+unrelated scripts are not), the table above reproduced from the recorded trials,
+and the four rows re-emitted with non-zero tokens and accepted by
+`metrics/validate_result.py`.

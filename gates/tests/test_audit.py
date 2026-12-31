@@ -8,10 +8,12 @@ running the arm's tool -> invalid-bypass). See gates/tests/fixtures/<arm>/.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from gates.audit import (
+    ARM_TOKEN_PATTERNS,
     KNOWN_ARMS,
     audit_trajectory,
     audit_trial,
@@ -330,6 +332,120 @@ def test_other_package_scripts_and_foreign_deploys_are_not_evidence(arm: str, co
     report = audit_trajectory(_single_bash_trajectory(command), arm)
     assert report["valid"] is False, f"{command!r} must NOT count as {arm} toolchain evidence"
     assert report["evidence"] == []
+
+
+# The arm files the CDK-shaped rule is derived from: the workspace dir and the
+# config whose `app` command the arm's CLI runs to synthesize.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+CDK_SHAPED_ARMS = {
+    "awscdk": ("workspace", "cdk.json"),
+    "bridge": ("workspace", "cdk.json"),
+    "terraconstructs": ("app", "cdktf.json"),
+}
+
+
+@pytest.mark.parametrize("arm", sorted(CDK_SHAPED_ARMS))
+def test_cdk_shaped_rule_matches_the_arm_files(arm: str) -> None:
+    """Every CDK-shaped arm gets the same four kinds of evidence, instantiated
+    from its own files. An arm file that moves without the table fails here,
+    before it can class that arm's trials by a different rule."""
+    workspace_dir, config = CDK_SHAPED_ARMS[arm]
+    workspace = _REPO_ROOT / "arms" / arm / "environment" / workspace_dir
+    app = json.loads((workspace / config).read_text())["app"]
+    compile_step, run_step = app.split(" && ")
+    assert compile_step == "npx tsc -p tsconfig.json"
+    assert run_step.startswith("node ")
+
+    scripts = json.loads((workspace / "package.json").read_text())["scripts"]
+    cli = config.split(".")[0].replace("cdktf", "cdktn")
+    expected = {"tsc", f"{cli} synth", run_step}
+    expected |= {f"npm run {name}" for name in ("build", "synth") if name in scripts}
+    assert {name for name, _, _ in ARM_TOKEN_PATTERNS[arm]} == expected
+
+    # The app command itself, typed by the agent, is what the CLI would have run.
+    report = audit_trajectory(_single_bash_trajectory(app), arm)
+    assert {e["pattern"] for e in report["evidence"]} == {"tsc", run_step}
+
+
+@pytest.mark.parametrize(
+    "command,patterns",
+    [
+        (
+            'cd /app/project && npx tsc -p tsconfig.json 2>&1 | tail -20; echo "tsc exit=$?"; '
+            "timeout 300 node main.js 2>&1 | tail -20; echo \"node exit=${PIPESTATUS[0]}\"; ls cdktf.out 2>/dev/null",
+            {"tsc", "node main.js"},
+        ),
+        (
+            "cd /tmp/synthcheck && rm -rf out cdktf.out && /app/project/node_modules/.bin/tsc -p tsconfig.json "
+            "--rootDir . --outDir out --incremental false && node out/main.js; echo SYNTH_EXIT=$?",
+            {"tsc"},
+        ),
+        (
+            'npx tsc -p tsconfig.json && node main.js; echo "synth exit: $?"; '
+            "f=$(find cdktf.out -name 'cdk.tf.json' | head -1); node -e '\nconst j=require(process.argv[1]);\n' \"$PWD/$f\"",
+            {"tsc", "node main.js"},
+        ),
+        ("npx cdktn-cli deploy --auto-approve 2>&1 | tail -100", {"cdktn synth"}),
+    ],
+)
+def test_command_shapes_of_verified_terraconstructs_trials_are_evidence(command: str, patterns: set[str]) -> None:
+    """Shapes agents used in trials the verifier passed: compile and run the app
+    by hand, or call the arm's CLI by its npm package name."""
+    report = audit_trajectory(_single_bash_trajectory(command), "terraconstructs")
+    assert report["valid"] is True
+    assert {e["pattern"] for e in report["evidence"]} == patterns
+
+
+@pytest.mark.parametrize("arm", sorted(CDK_SHAPED_ARMS))
+def test_only_node_on_the_declared_entry_is_app_evidence(arm: str) -> None:
+    entry = next(tool for _, tool, _ in ARM_TOKEN_PATTERNS[arm] if tool.startswith("app-entry:")).split(":")[1]
+    stem = entry.removesuffix(".js")
+    for command in (
+        f"node {entry}",
+        f"node ./{entry}",
+        f"node {stem}",
+        f"node /app/project/{entry}",
+        f"node --enable-source-maps -r source-map-support/register {entry}",
+    ):
+        assert audit_trajectory(_single_bash_trajectory(command), arm)["valid"] is True, command
+    for command in (
+        "node",
+        "node --version",
+        "node script.js",
+        "node -e 'require(process.argv[1])' " + entry,
+        f"node --eval='1' {entry}",
+        f"node --check {entry}",
+        f"node script.js {entry}",
+        f"node /tmp/other/{entry}",
+        f"node node_modules/pkg/{entry}",
+        f"cat {entry}",
+        f"npx tsx {stem}.ts",
+        f"npx ts-node {stem}.ts",
+    ):
+        report = audit_trajectory(_single_bash_trajectory(command), arm)
+        assert report["valid"] is False, command
+        assert report["degraded"] is False, command
+
+
+@pytest.mark.parametrize("arm,entry", [("awscdk", "main.js"), ("bridge", "main.js"), ("terraconstructs", "bin/app.js")])
+def test_another_arms_app_entry_is_not_evidence(arm: str, entry: str) -> None:
+    assert audit_trajectory(_single_bash_trajectory(f"node {entry}"), arm)["valid"] is False
+
+
+@pytest.mark.parametrize("arm", ["hcl-raw", "hcl-modules"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "terraform fmt main.tf && terraform fmt -check main.tf",
+        '(command -v terraform >/dev/null && terraform fmt -check -diff main.tf; echo "fmt exit: $?")',
+        "npx tsc -p tsconfig.json && node main.js",
+    ],
+)
+def test_formatting_or_a_cdk_shaped_command_stays_a_bypass_on_the_hcl_arms(arm: str, command: str) -> None:
+    report = audit_trajectory(_single_bash_trajectory(command), arm)
+    assert report["valid"] is False
+    assert report["evidence"] == []
+    assert "invalid-bypass" in report["reason"]
 
 
 def test_unknown_arm_raises() -> None:
