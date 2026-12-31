@@ -872,6 +872,206 @@ def read_cli_version(trial_dir: str | Path) -> tuple[str | None, str | None]:
     return ran, requested
 
 
+# --- model endpoint ----------------------------------------------------------
+#
+# scripts/run-bench.sh --model-endpoint passes these two through `--ae`, so
+# Harbor writes them into config.json; the endpoint's URL and token are in the
+# runner's environment only and are recorded nowhere.
+ENDPOINT_LABEL_ENV = "CDKTN_BENCH_ENDPOINT_LABEL"
+CONTEXT_LIMIT_ENV = "CDKTN_BENCH_CONTEXT_LIMIT"
+SYNTHETIC_MODEL = "<synthetic>"
+
+
+class ModelEndpointUndeterminable(ValueError):
+    """The trial records half of an endpoint configuration, or a malformed one."""
+
+
+def read_model_endpoint(trial_dir: str | Path) -> dict[str, Any] | None:
+    """``{"label", "context_limit"}`` for a trial that ran Claude Code against
+    an operator-supplied endpoint, else ``None``.
+
+    Read from ``config.json``'s ``agent.env``. Either variable without the
+    other, or a limit that is not a positive integer, raises
+    ``ModelEndpointUndeterminable``: such a row would carry a price or skip
+    the endpoint voids without saying which configuration served it.
+    """
+    config = _json_or_none(Path(trial_dir) / "config.json")
+    agent_cfg = config.get("agent") if isinstance(config, dict) else None
+    env = (agent_cfg.get("env") or {}) if isinstance(agent_cfg, dict) else {}
+    label, limit = env.get(ENDPOINT_LABEL_ENV), env.get(CONTEXT_LIMIT_ENV)
+    if label is None and limit is None:
+        return None
+    if not (isinstance(label, str) and label and re.fullmatch(r"[1-9][0-9]*", str(limit or ""))):
+        raise ModelEndpointUndeterminable(
+            f"read_model_endpoint: config.json agent.env needs both {ENDPOINT_LABEL_ENV} and a "
+            f"positive integer {CONTEXT_LIMIT_ENV} (got {label!r}, {limit!r})"
+        )
+    return {"label": label, "context_limit": int(limit)}
+
+
+def _stream_events(path: Path) -> list[dict[str, Any]]:
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return []
+    events = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def _token_count(value: Any) -> int:
+    """A usage field as a non-negative integer; anything a server might send
+    in its place (a string, null, a negative number) counts as nothing."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return max(int(value), 0)
+
+
+def _prompt_tokens_per_call(events: list[dict[str, Any]]) -> dict[str, int]:
+    """Prompt size of each model call: the uncached, cache-read and
+    cache-written input together. Keyed by assistant ``message.id``, since
+    streaming repeats one id across events and the largest value stands for
+    the call; an event without an id is its own call. A call without usable
+    usage is kept at 0, so a transcript whose calls report nothing is told
+    apart from one with no calls. Claude Code's own ``<synthetic>`` messages
+    are not calls."""
+    calls: dict[str, int] = {}
+    for index, event in enumerate(events):
+        message = event.get("message") if event.get("type") == "assistant" else None
+        if not isinstance(message, dict) or message.get("model") == SYNTHETIC_MODEL:
+            continue
+        mid, usage = message.get("id"), message.get("usage")
+        key = mid if isinstance(mid, str) and mid else f"event-{index}"
+        prompt = (
+            sum(
+                _token_count(usage.get(k))
+                for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+            )
+            if isinstance(usage, dict)
+            else 0
+        )
+        calls[key] = max(calls.get(key, 0), prompt)
+    return calls
+
+
+def read_max_prompt_tokens(trial_dir: str | Path) -> int | None:
+    """The largest prompt any one model call of the trial reported, over every
+    agent dir's stream transcript; ``None`` when no call reported usage."""
+    sizes = [
+        size
+        for _label, agent_dir in _agent_dirs(Path(trial_dir))
+        for size in _prompt_tokens_per_call(_stream_events(agent_dir / TRANSCRIPT_NAME)).values()
+    ]
+    return max(sizes) if sizes and max(sizes) > 0 else None
+
+
+# HTTP statuses of a terminal API error that the serving side alone produces:
+# the credential or model id it was given (401, 403, 404, 407), its queue (408,
+# 429, 529) and the proxy or tunnel in front of it (502-504, 520-527). A
+# session that ended on any other status is scored: 400, 413 and 422 answer a
+# request the model shaped, and 500 is what a server returns for a tool call it
+# cannot parse (DECISIONS.md Amendment 74, the void rules of the local-model
+# comparison).
+ENDPOINT_INFRA_STATUSES = frozenset({401, 403, 404, 407, 408, 429, 502, 503, 504, 529, *range(520, 528)})
+
+
+def _terminal_api_error(events: list[dict[str, Any]]) -> tuple[bool, int | None]:
+    """``(ended_on_api_error, http_status)`` from the session's last ``result``
+    event; the status is ``None`` when Claude Code recorded none (connection
+    refused or reset, TLS failure, name resolution)."""
+    results = [e for e in events if e.get("type") == "result"]
+    if not results:
+        return False, None
+    last = results[-1]
+    status = last.get("api_error_status")
+    status = status if isinstance(status, int) and not isinstance(status, bool) else None
+    ended = last.get("terminal_reason") == "api_error" or (last.get("is_error") is True and status is not None)
+    return ended, status if ended else None
+
+
+def read_scored_api_error_status(trial_dir: str | Path) -> int | None:
+    """The HTTP status of a terminal API error that does not void an endpoint
+    trial, so a record can show a scored failure ended this way; else ``None``."""
+    for _label, agent_dir in _agent_dirs(Path(trial_dir)):
+        ended, status = _terminal_api_error(_stream_events(agent_dir / TRANSCRIPT_NAME))
+        if ended and status is not None and status not in ENDPOINT_INFRA_STATUSES:
+            return status
+    return None
+
+
+def read_endpoint_void(trial_dir: str | Path, context_limit: int) -> dict[str, Any] | None:
+    """``{"kind", "file", "match"}`` when an endpoint trial's stream transcript
+    shows the serving side, not the model, decided the outcome; else ``None``.
+
+    Only for a trial ``read_model_endpoint`` recognises. Evidence is the
+    structure of top-level stream events, which Claude Code writes itself;
+    model text and tool output sit inside message content and are never read,
+    so an agent writing "524" anywhere does not match. ``match`` is built from
+    structured fields only: the ``result`` text of a failed session can be the
+    proxy's error page, which names the endpoint's host, and ``match`` is
+    written to the row. Kinds, first hit wins:
+
+    - ``endpoint-failure:<status>``: the session's last ``result`` event ended
+      on an API error (``terminal_reason`` ``api_error``, or ``is_error`` with
+      an ``api_error_status``) whose status is in ``ENDPOINT_INFRA_STATUSES``,
+      or that has no status (``unknown``). Any other status is scored.
+    - ``endpoint-failure:retrying-at-exit``: no ``result`` event, and the last
+      event is an ``api_retry``: the session was killed while waiting.
+    - ``endpoint-truncation``: a call's prompt reached ``context_limit``, where
+      a server that truncates silently has dropped part of it.
+    - ``endpoint-usage-missing``: calls were made and none reported prompt
+      tokens, so the row's token counts would be zeros.
+
+    A retry that was followed by a completed session matches nothing. The
+    transcript is written inside the agent's container, so a deliberate
+    forgery of a top-level event is possible; docs/gates.md#emit-result.
+    """
+    for label, agent_dir in _agent_dirs(Path(trial_dir)):
+        rel = f"{label}/{TRANSCRIPT_NAME}"
+        events = _stream_events(agent_dir / TRANSCRIPT_NAME)
+        if not events:
+            continue
+        last = events[-1]
+        ended, status = _terminal_api_error(events)
+        if ended and (status is None or status in ENDPOINT_INFRA_STATUSES):
+            final = [e for e in events if e.get("type") == "result"][-1]
+            return {
+                "kind": f"endpoint-failure:{'unknown' if status is None else status}",
+                "file": rel,
+                "match": f"the session ended on an API error after {_token_count(final.get('num_turns'))} turn(s)",
+            }
+        if not any(e.get("type") == "result" for e in events) and (
+            last.get("type") == "system" and last.get("subtype") == "api_retry"
+        ):
+            return {
+                "kind": "endpoint-failure:retrying-at-exit",
+                "file": rel,
+                "match": (
+                    f"attempt {_token_count(last.get('attempt'))}, "
+                    f"error_status {_token_count(last.get('error_status')) or 'none'}"
+                ),
+            }
+        calls = _prompt_tokens_per_call(events)
+        if calls and max(calls.values()) >= context_limit:
+            return {
+                "kind": "endpoint-truncation",
+                "file": rel,
+                "match": f"a call's prompt was {max(calls.values())} tokens; the context limit is {context_limit}",
+            }
+        if calls and max(calls.values()) == 0:
+            return {"kind": "endpoint-usage-missing", "file": rel, "match": f"{len(calls)} call(s), no prompt tokens"}
+    return None
+
+
 # --- runner version ----------------------------------------------------------
 #
 # Written into each trial dir at trial creation by
@@ -1439,9 +1639,24 @@ def build_result_record(
         raise FileNotFoundError(f"trial_dir does not exist or is not a directory: {trial_dir}")
 
     infra = classify_infra_failure(trial_dir)
+    # Null-plus-error like effort below: a half-recorded endpoint is refused by
+    # to_result_row, and until then the trial is treated as first-party.
+    try:
+        model_endpoint = read_model_endpoint(trial_dir)
+        model_endpoint_error = None
+    except ModelEndpointUndeterminable as exc:
+        model_endpoint = None
+        model_endpoint_error = str(exc)
+    # Checked whatever the reward: a session the endpoint ended, or a prompt it
+    # cut, measured the serving side even when the workspace happens to grade.
+    endpoint_void = (
+        read_endpoint_void(trial_dir, model_endpoint["context_limit"])
+        if infra is None and model_endpoint is not None
+        else None
+    )
     void = (
         read_verifier_void(trial_dir)
-        if infra is None and _extract_score_fields(trial_dir)["reward"] is None
+        if infra is None and endpoint_void is None and _extract_score_fields(trial_dir)["reward"] is None
         else None
     )
 
@@ -1457,6 +1672,10 @@ def build_result_record(
     if infra is not None:
         validity_class = INVALID_INFRA
         reason = f"infra failure detected: {infra['kind']} (in {infra['file']}: {infra['match']!r})"
+    elif endpoint_void is not None:
+        validity_class = INVALID_INFRA
+        infra = endpoint_void
+        reason = f"model endpoint voided the trial: {infra['kind']} (in {infra['file']}: {infra['match']!r})"
     elif void is not None:
         # The verifier refused to grade: no measurement exists, so the trial
         # is never a scored row, whatever the audit would say (Amendment 35).
@@ -1600,6 +1819,15 @@ def build_result_record(
         record["effort_error"] = effort_error
     if cli_version_error is not None:
         record["cli_version_error"] = cli_version_error
+    # Present only on an endpoint trial, so every other record is unchanged.
+    if model_endpoint is not None:
+        record["model_endpoint"] = {
+            **model_endpoint,
+            "max_prompt_tokens": read_max_prompt_tokens(trial_dir),
+            "scored_api_error_status": read_scored_api_error_status(trial_dir),
+        }
+    if model_endpoint_error is not None:
+        record["model_endpoint_error"] = model_endpoint_error
     if runner_error is not None:
         record["runner_error"] = runner_error
 
@@ -1610,6 +1838,9 @@ def build_result_record(
     # field would be a schema-version bump.
     step_summary = read_step_summary(trial_dir, task_dir)
     if step_summary is not None:
+        if model_endpoint is not None:
+            for step in step_summary["per_step"]:
+                step["cost_usd"] = None
         record["steps"] = step_summary
 
     if validity_class != VALID:
@@ -1619,6 +1850,10 @@ def build_result_record(
 
     record["score_emitted"] = True
     record.update(_extract_score_fields(trial_dir))
+    # Claude Code prices a session from its own table of Anthropic models; for
+    # another model on another server that figure is not a cost anyone paid.
+    if model_endpoint is not None:
+        record["cost_usd"] = None
     record["n_llm_calls"] = extract_n_llm_calls(trial_dir)
     return record
 
@@ -1709,6 +1944,11 @@ def to_result_row(
         raise ValueError(
             f"to_result_row: {record['runner_error']} -- a row names the one runner "
             "that ran its trial, or none."
+        )
+    if record.get("model_endpoint_error") is not None:
+        raise ValueError(
+            f"to_result_row: {record['model_endpoint_error']} -- a row from a model "
+            "endpoint names its served configuration and context limit, or is not one."
         )
 
     # The equipping axis is DERIVED, never taken on trust: `harness_for_task`
@@ -1801,7 +2041,14 @@ def to_result_row(
         row["tokens_cached"] = tokens_cached
     if record.get("tier1_not_verifiable_detail"):
         row["tier1_not_verifiable_detail"] = record["tier1_not_verifiable_detail"]
-    if record.get("cost_usd") is not None:
+    endpoint = record.get("model_endpoint")
+    if endpoint is not None:
+        row["custom_endpoint"] = True
+        row["endpoint_label"] = endpoint["label"]
+        row["context_limit_tokens"] = endpoint["context_limit"]
+        if endpoint.get("max_prompt_tokens") is not None:
+            row["max_prompt_tokens"] = endpoint["max_prompt_tokens"]
+    elif record.get("cost_usd") is not None:
         row["cost_usd"] = record["cost_usd"]
     if record.get("n_llm_calls") is not None:
         row["n_llm_calls"] = record["n_llm_calls"]

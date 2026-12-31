@@ -301,3 +301,50 @@ class TestCli:
 
         rc = main([str(array_path)])
         assert rc == 1  # one of the two rows is invalid
+
+
+# A row from an operator-supplied model endpoint (DECISIONS.md Amendment 74,
+# the local-model comparison): labelled, limit recorded, never priced.
+ENDPOINT_ROW = {
+    **VALID_ROW,
+    "model": "fam-35b:q8-5x200k",
+    "custom_endpoint": True,
+    "endpoint_label": "server-1.2.3/fam-35b/q8/5x204800",
+    "context_limit_tokens": 204800,
+    "max_prompt_tokens": 61234,
+}
+
+
+def test_endpoint_row_is_accepted():
+    assert validate_result(ENDPOINT_ROW) == []
+
+
+def test_endpoint_row_with_a_cost_is_rejected():
+    errors = validate_result({**ENDPOINT_ROW, "cost_usd": 0.12})
+    assert len(errors) == 1 and "cost_usd" in errors[0]
+
+
+@pytest.mark.parametrize("missing", ["endpoint_label", "context_limit_tokens"])
+def test_endpoint_row_without_its_configuration_is_rejected(missing):
+    row = {k: v for k, v in ENDPOINT_ROW.items() if k != missing}
+    errors = validate_result(row)
+    assert len(errors) == 1 and missing in errors[0]
+
+
+@pytest.mark.parametrize("field", ["endpoint_label", "context_limit_tokens", "max_prompt_tokens"])
+def test_endpoint_field_on_a_first_party_row_is_rejected(field):
+    errors = validate_result({**VALID_ROW, field: ENDPOINT_ROW[field]})
+    assert len(errors) == 1 and field in errors[0]
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"custom_endpoint": False},
+        {"endpoint_label": "https://models.example.invalid/v1"},
+        {"endpoint_label": "has space"},
+        {"context_limit_tokens": 0},
+    ],
+)
+def test_malformed_endpoint_fields_are_rejected(override):
+    assert validate_result({**ENDPOINT_ROW, **override})

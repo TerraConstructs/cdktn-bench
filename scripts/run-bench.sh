@@ -107,6 +107,11 @@
 #      pin read from scripts/claude-code.version unless --claude-code-version /
 #      CDKTN_CLAUDE_CODE_VERSION overrides it (DECISIONS.md Amendment 57).
 #
+#   6. Optionally points the same Claude Code harness at an Anthropic-compatible
+#      endpoint serving another model (--model-endpoint; docs/runner.md "Model
+#      endpoint", DECISIONS.md Amendment 74, the local-model comparison). Off by
+#      default; without it the argv is the one every existing row was run with.
+#
 # This script makes a real (billed) Claude Code call and, via cdktn-bench,
 # expects a real AWS account for the scenario side — it does not run
 # anything on its own. See mk/rails.mk's `run-smoke` target for the intended
@@ -120,6 +125,12 @@
 # argument-assembly and default logic without a live trial.
 
 set -euo pipefail
+
+# A trace prints the endpoint's URL and token wherever they are read, so it is
+# suspended until the arguments say whether this is a --model-endpoint run, and
+# stays off for one (test/test_run_bench_wrapper.py, TestModelEndpoint).
+_xtrace=0
+case "$-" in *x*) _xtrace=1; set +x ;; esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/resolve-claude-token.sh
@@ -174,6 +185,20 @@ Options (env var alternatives in parentheses; all optional):
                               scripts/claude-code.version. Applied only with
                               the claude-code agent (DECISIONS.md Amendment
                               57). (CDKTN_CLAUDE_CODE_VERSION)
+      --model-endpoint URL   Run Claude Code against an Anthropic-compatible
+                              https endpoint instead of Anthropic, with -m (required
+                              here) passed through unchanged as the served model id. The
+                              bearer token is read from CDKTN_MODEL_ENDPOINT_TOKEN
+                              only; there is no flag for it. No Claude credential
+                              is resolved or forwarded. Requires the two flags
+                              below. See "Model endpoint" further down.
+                              (CDKTN_MODEL_ENDPOINT)
+      --context-limit N      Tokens of context the endpoint serves per request.
+                              No default. (CDKTN_MODEL_CONTEXT_LIMIT)
+      --endpoint-label LABEL Name of the served configuration, recorded on
+                              every row, e.g. server-version/model/quantisation/
+                              slots-x-context. Never a hostname.
+                              (CDKTN_MODEL_ENDPOINT_LABEL)
       --no-prebuild          Skip the task-image prebuild below. (CDKTN_PREBUILD=0)
       --no-scenario-preflight
                              Skip the scenario-image build below.
@@ -213,11 +238,19 @@ set, a warning is printed to stderr (the run still proceeds — see
 scripts/lib/resolve-claude-token.sh). The token value itself is never
 printed by this script, including in --dry-run output.
 
+Model endpoint: with --model-endpoint the trial gets ANTHROPIC_BASE_URL, the
+token as ANTHROPIC_AUTH_TOKEN, every Claude Code model role set to -m,
+CLAUDE_CODE_MAX_CONTEXT_TOKENS from --context-limit and
+CLAUDE_CODE_ATTRIBUTION_HEADER=0. The URL and token reach the runner through
+its environment, never its argv, and --dry-run prints neither. The default
+jobs dir replaces `/` and `:` in the model id with `-`.
+
 Requires AWS credentials (for the scenario/environment side) and a real
 Claude Code credential. Makes a paid Claude Code API call.
 EOF
 }
 
+MODEL_GIVEN="${MODEL:+1}"
 MODEL="${MODEL:-claude-sonnet-5}"
 AGENT="claude-code"
 N_ATTEMPTS=""
@@ -249,11 +282,14 @@ MAX_ITERS="${MAX_ITERS:-100}"
 MAX_TOKENS="${MAX_TOKENS:-}"
 EFFORT="${EFFORT:-}"
 CLAUDE_CODE_VERSION="${CDKTN_CLAUDE_CODE_VERSION:-}"
+MODEL_ENDPOINT="${CDKTN_MODEL_ENDPOINT:-}"
+CONTEXT_LIMIT="${CDKTN_MODEL_CONTEXT_LIMIT:-}"
+ENDPOINT_LABEL="${CDKTN_MODEL_ENDPOINT_LABEL:-}"
 EXTRA=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -m|--model) MODEL="$2"; shift 2 ;;
+    -m|--model) MODEL="$2"; MODEL_GIVEN=1; shift 2 ;;
     -k|--n-attempts) N_ATTEMPTS="$2"; shift 2 ;;
     -o|--jobs-dir) JOBS_DIR="$2"; shift 2 ;;
     --path) TASK_PATH="$2"; shift 2 ;;
@@ -268,6 +304,9 @@ while [ $# -gt 0 ]; do
     --max-tokens) MAX_TOKENS="$2"; shift 2 ;;
     --effort) EFFORT="$2"; shift 2 ;;
     --claude-code-version) CLAUDE_CODE_VERSION="$2"; shift 2 ;;
+    --model-endpoint) MODEL_ENDPOINT="$2"; shift 2 ;;
+    --context-limit) CONTEXT_LIMIT="$2"; shift 2 ;;
+    --endpoint-label) ENDPOINT_LABEL="$2"; shift 2 ;;
     --no-prebuild) PREBUILD=0; shift ;;
     --no-scenario-preflight) SCENARIO_PREFLIGHT=0; shift ;;
     --include-tuned) INCLUDE_TUNED=1; shift ;;
@@ -278,6 +317,19 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$_xtrace" -eq 1 ]; then
+  if [ -z "$MODEL_ENDPOINT" ]; then
+    set -x
+  else
+    echo "note: shell tracing is off for a --model-endpoint run" >&2
+  fi
+fi
+
+# A served model id may hold `/` and `:` ("family:tag"); a colon in the jobs
+# path would be read as a separator in the trial's bind mounts.
+if [ -n "$MODEL_ENDPOINT" ] && [ -z "$JOBS_DIR" ]; then
+  JOBS_DIR="jobs/$(printf '%s' "$MODEL" | tr '/:' '--')"
+fi
 : "${JOBS_DIR:=jobs/${MODEL}}"
 
 # Effort is a pooling dimension (DECISIONS.md Amendment 54), so --effort is its
@@ -334,7 +386,115 @@ for _arg in ${EXTRA[@]+"${EXTRA[@]}"}; do
   _prev="$_arg"
 done
 
-resolve_claude_token
+# --- model endpoint ----------------------------------------------------------
+# These names are how gates/emit_result.py::read_model_endpoint recognises an
+# endpoint trial, so only this script may set them: a pass-through copy would
+# mark a first-party row as an endpoint one, or write the URL into config.json.
+_prev=""
+for _arg in ${EXTRA[@]+"${EXTRA[@]}"}; do
+  case "$_prev|$_arg" in
+    --ae\|*|--agent-env\|*) _assignment="$_arg" ;;
+    *\|--ae=*|*\|--agent-env=*) _assignment="${_arg#*=}" ;;
+    *) _assignment="" ;;
+  esac
+  case "$_assignment" in
+    ANTHROPIC_BASE_URL=*|ANTHROPIC_AUTH_TOKEN=*|\
+    CLAUDE_CODE_MAX_CONTEXT_TOKENS=*|CDKTN_BENCH_ENDPOINT_LABEL=*|CDKTN_BENCH_CONTEXT_LIMIT=*)
+      echo "error: '${_assignment%%=*}' cannot be passed through to the agent;" \
+           "use --model-endpoint, --context-limit and --endpoint-label" >&2
+      exit 2
+      ;;
+  esac
+  # Harbor applies a pass-through --ae last, so one of these would send a
+  # Claude credential to the endpoint or run a model the row does not name.
+  if [ -n "$MODEL_ENDPOINT" ]; then
+    case "$_assignment" in
+      ANTHROPIC_*=*|CLAUDE_CODE_OAUTH_TOKEN=*|CLAUDE_CODE_USE_*=*|AWS_BEARER_TOKEN_BEDROCK=*|\
+      CLAUDE_CODE_SUBAGENT_MODEL=*|CLAUDE_CODE_ATTRIBUTION_HEADER=*)
+        echo "error: '${_assignment%%=*}' cannot be passed through to the agent on a" \
+             "--model-endpoint run: the wrapper sets the credential and every model role" >&2
+        exit 2
+        ;;
+    esac
+  fi
+  _prev="$_arg"
+done
+
+if [ -z "$MODEL_ENDPOINT" ]; then
+  if [ -n "$CONTEXT_LIMIT" ] || [ -n "$ENDPOINT_LABEL" ]; then
+    echo "error: --context-limit and --endpoint-label apply only with --model-endpoint" >&2
+    exit 2
+  fi
+  # Harbor forwards a host ANTHROPIC_BASE_URL without recording it, so the rows
+  # would carry a price and no sign of the endpoint that served them.
+  if [ -n "${ANTHROPIC_BASE_URL:-}" ]; then
+    echo "error: ANTHROPIC_BASE_URL is set in this shell; Harbor would apply it to the agent" \
+         "without recording it. Unset it, or pass --model-endpoint." >&2
+    exit 2
+  fi
+  resolve_claude_token
+else
+  case "$MODEL_ENDPOINT" in
+    https://?*) ;;
+    *) echo "error: --model-endpoint must be an https:// URL (the token is sent to it)" >&2; exit 2 ;;
+  esac
+  # Without this the default Claude model id would be requested from the
+  # endpoint and the rows would land in a first-party jobs dir.
+  if [ -z "$MODEL_GIVEN" ]; then
+    echo "error: --model-endpoint needs -m, the id the endpoint serves the model under" >&2
+    exit 2
+  fi
+  if [ "$AGENT" != "claude-code" ]; then
+    echo "error: --model-endpoint is wired for the claude-code agent only (got -a $AGENT)" >&2
+    exit 2
+  fi
+  if [ -z "${CDKTN_MODEL_ENDPOINT_TOKEN:-}" ]; then
+    echo "error: --model-endpoint needs the endpoint's bearer token in \$CDKTN_MODEL_ENDPOINT_TOKEN" >&2
+    exit 2
+  fi
+  if ! [[ "$CONTEXT_LIMIT" =~ ^[1-9][0-9]*$ ]]; then
+    echo "error: --model-endpoint needs --context-limit N, the tokens of context the endpoint" \
+         "serves per request; there is no default (got '$CONTEXT_LIMIT')" >&2
+    exit 2
+  fi
+  # The label is written to every row, so the host is compared without case
+  # and a URL with credentials in it (`user:pass@host`) is not accepted.
+  _endpoint_host="${MODEL_ENDPOINT#https://}"
+  _endpoint_host="${_endpoint_host%%[/?#]*}"
+  case "$_endpoint_host" in
+    *@*) echo "error: --model-endpoint must not carry credentials; the token goes in \$CDKTN_MODEL_ENDPOINT_TOKEN" >&2; exit 2 ;;
+  esac
+  _endpoint_host="$(printf '%s' "${_endpoint_host%%:*}" | tr '[:upper:]' '[:lower:]')"
+  if [ -z "$_endpoint_host" ]; then
+    echo "error: --model-endpoint names no host" >&2
+    exit 2
+  fi
+  if ! [[ "$ENDPOINT_LABEL" =~ ^[A-Za-z0-9][A-Za-z0-9._/:+-]{0,119}$ ]]; then
+    echo "error: --model-endpoint needs --endpoint-label, 1-120 characters of" \
+         "letters, digits and . _ / : + - naming the served configuration" >&2
+    exit 2
+  fi
+  case "$(printf '%s' "$ENDPOINT_LABEL" | tr '[:upper:]' '[:lower:]')" in
+    *"$_endpoint_host"*|*://*)
+      echo "error: --endpoint-label is written to every row and must not name the endpoint's host" >&2
+      exit 2
+      ;;
+  esac
+  # Harbor's Bedrock mode rewrites the model id and forwards AWS credentials.
+  if [ -n "${CLAUDE_CODE_USE_BEDROCK:-}" ] || [ -n "${AWS_BEARER_TOKEN_BEDROCK:-}" ]; then
+    echo "error: CLAUDE_CODE_USE_BEDROCK/AWS_BEARER_TOKEN_BEDROCK are set in this shell;" \
+         "unset them for a --model-endpoint run" >&2
+    exit 2
+  fi
+  # Harbor sends CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY wherever
+  # ANTHROPIC_BASE_URL points, and prefers the API key over the endpoint's own
+  # token, so a Claude credential left in this shell would reach a third party.
+  # Harbor reads the URL from this process's environment: only then does it
+  # keep the model id whole and point every model alias at it.
+  unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY
+  export ANTHROPIC_BASE_URL="$MODEL_ENDPOINT"
+  export ANTHROPIC_AUTH_TOKEN="$CDKTN_MODEL_ENDPOINT_TOKEN"
+fi
 
 # Neither credential resolved: warn (stderr, not stdout — never mixed into
 # --dry-run's argv/status output) but don't hard-fail. ANTHROPIC_API_KEY is
@@ -344,7 +504,7 @@ resolve_claude_token
 # make that call. Without this, a trial proceeds to resolve the AWS
 # environment and build/start the agent container (real AWS work, real
 # wall-clock) only to fail at `claude --print` auth with zero prior signal.
-if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+if [ -z "$MODEL_ENDPOINT" ] && [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; then
   echo "warn: no Claude credential resolved (checked \$CLAUDE_CODE_OAUTH_TOKEN," \
        "\$AWS_BENCH_CLAUDE_TOKEN_FILE=${AWS_BENCH_CLAUDE_TOKEN_FILE:-$HOME/.anthropic}," \
        "\$ANTHROPIC_API_KEY); the trial will fail at agent auth" >&2
@@ -407,6 +567,23 @@ fi
 # by it. DECISIONS.md Amendment 38, foreground-only agent commands.
 ARGS+=(--ae "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1")
 ARGS+=(--ae "BASH_DEFAULT_TIMEOUT_MS=1800000" --ae "BASH_MAX_TIMEOUT_MS=3000000")
+if [ -n "$MODEL_ENDPOINT" ]; then
+  # Single-quoted on purpose: Harbor resolves the `${VAR}` template from the
+  # runner's environment, so the token is in no argv and config.json keeps the
+  # template. Harbor alone would deliver the token only as an API key header.
+  # shellcheck disable=SC2016
+  ARGS+=(--ae 'ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN}')
+  # Harbor maps the sonnet/opus/haiku aliases and the subagent model to -m;
+  # this is the one remaining role that would otherwise name a Claude model.
+  ARGS+=(--ae "ANTHROPIC_SMALL_FAST_MODEL=$MODEL")
+  ARGS+=(--ae "CLAUDE_CODE_MAX_CONTEXT_TOKENS=$CONTEXT_LIMIT")
+  ARGS+=(--ae "CLAUDE_CODE_ATTRIBUTION_HEADER=0")
+  # Harbor redacts any variable whose name holds TOKEN when it writes
+  # config.json, so the limit and the label are recorded under these two names,
+  # which gates/emit_result.py::read_model_endpoint reads back for the row.
+  ARGS+=(--ae "CDKTN_BENCH_ENDPOINT_LABEL=$ENDPOINT_LABEL")
+  ARGS+=(--ae "CDKTN_BENCH_CONTEXT_LIMIT=$CONTEXT_LIMIT")
+fi
 # bash 3.2 (macOS system bash) treats "${EXTRA[@]}" on a genuinely empty
 # array as an unbound-variable error under `set -u`; guard with a length
 # check instead of relying on the bash-4.4+ ${arr[@]:-} safe-expansion.
@@ -559,6 +736,12 @@ if [ "$DRY_RUN" = "1" ]; then
   printf 'EFFORT=%s\n' "${EFFORT:-default}"
   printf 'CLAUDE_CODE_VERSION=%s\n' "$CLAUDE_CODE_VERSION"
   printf 'SCENARIO_PREFLIGHT=%s\n' "${PREFLIGHT_SCENARIOS[*]+${PREFLIGHT_SCENARIOS[*]}}"
+  if [ -n "$MODEL_ENDPOINT" ]; then
+    printf 'MODEL_ENDPOINT=<redacted>\n'
+    printf 'MODEL_ENDPOINT_TOKEN=<redacted>\n'
+    printf 'CONTEXT_LIMIT=%s\n' "$CONTEXT_LIMIT"
+    printf 'ENDPOINT_LABEL=%s\n' "$ENDPOINT_LABEL"
+  fi
   exit 0
 fi
 

@@ -473,6 +473,32 @@ failure from the scored denominator. If agent-authored evidence is ever needed
 for infra detection, drive it off structured signals (container exit code,
 docker error return codes, harbor exception type), not free-text scanning.
 
+**The one exception: a trial on an operator-supplied model endpoint**
+(DECISIONS.md Amendment 74, the local-model comparison). A proxy or tunnel
+failure never reaches the harness-owned logs: Harbor records a truncated command
+line, and the trial would be scored. For a trial whose `config.json` records an
+endpoint (`read_model_endpoint`), and only for those, `read_endpoint_void` reads
+`agent/claude-code.txt`. It follows the rule above: it reads the structure of
+top-level stream events, which Claude Code writes, and never message content,
+where model text and tool output live. Kinds, first hit wins:
+`endpoint-failure:<status>` (the last `result` event has `terminal_reason`
+`api_error`, or `is_error` with an `api_error_status`, and the status is one of
+`ENDPOINT_INFRA_STATUSES`: 401, 403, 404, 407, 408, 429, 502 to 504, 520 to 527,
+529; `unknown` without a status), `endpoint-failure:retrying-at-exit` (no `result` event and the last
+event is an `api_retry`), `endpoint-truncation` (a call's prompt, per distinct
+`message.id`, or per event when the server sends no id, reached the recorded
+context limit) and `endpoint-usage-missing` (calls were made and none reported
+usable prompt tokens). A retry followed by a completed session matches nothing.
+A session that ended on any other status (400, 413, 422, 500) is scored, since
+the model shaped the request that was refused; the record keeps the status as
+`model_endpoint.scored_api_error_status`. The void's `match`, which reaches the
+row's `validity_reason`, is built from the status and counts only and never
+from the `result` text: a proxy's error page names the endpoint's host. The void applies whatever the verifier
+graded. The transcript is written inside the agent's container, so a forged
+top-level event is possible; it takes deliberate self-sabotage, and first-party
+trials are not exposed to it because the reader never runs for them. Such a
+record's `cost_usd` is null and its row carries none.
+
 Only `valid` trials get score/reward fields; invalid ones get
 `score_emitted: false` and no score fields, so a caller that sums a job's
 rewards without checking `validity_class` cannot silently pool them. Every

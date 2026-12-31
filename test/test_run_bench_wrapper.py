@@ -894,3 +894,281 @@ def test_a_bridge_run_without_its_packages_is_refused_before_the_runner(tmp_path
     assert len(calls) == 1
     assert calls[0].startswith("run python scripts/bridge_tarballs.py stage --for-run run -a claude-code ")
     assert "--path tasks/anchor" in calls[0] and calls[0].endswith("--include-task-name *bridge*")
+
+
+class TestModelEndpoint:
+    """--model-endpoint points the same harness at an Anthropic-compatible
+    endpoint (DECISIONS.md Amendment 74, the local-model comparison). The URL
+    and token reach the runner through its environment only, and no Claude
+    credential travels with them."""
+
+    URL = "https://models.example.invalid/v1"
+    TOKEN = "fake-endpoint-bearer-token"
+    MODEL = "fam-35b:q8-5x200k"
+    LABEL = "server-1.2.3/fam-35b/q8/5x204800"
+    FLAGS = ["--model-endpoint", URL, "-m", MODEL, "--context-limit", "204800", "--endpoint-label", LABEL]
+
+    def _run(self, tmp_path: Path, args: list[str] | None = None, **env: str):
+        return run_dry(
+            self.FLAGS if args is None else args,
+            env={"CDKTN_MODEL_ENDPOINT_TOKEN": self.TOKEN, **env},
+            tmp_path=tmp_path,
+        )
+
+    def test_argv_carries_the_settings_and_neither_url_nor_token(self, tmp_path: Path) -> None:
+        proc = self._run(tmp_path)
+
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.splitlines()[0] == (
+            f"uv run cdktn-bench run -a claude-code -m {self.MODEL} "
+            "-o jobs/fam-35b-q8-5x200k --ak max_turns=100 "
+            f"--ak version={PINNED_CLI_VERSION} "
+            "--ae CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "
+            "--ae BASH_DEFAULT_TIMEOUT_MS=1800000 --ae BASH_MAX_TIMEOUT_MS=3000000 "
+            "--ae ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN} "
+            f"--ae ANTHROPIC_SMALL_FAST_MODEL={self.MODEL} "
+            "--ae CLAUDE_CODE_MAX_CONTEXT_TOKENS=204800 "
+            "--ae CLAUDE_CODE_ATTRIBUTION_HEADER=0 "
+            f"--ae CDKTN_BENCH_ENDPOINT_LABEL={self.LABEL} "
+            "--ae CDKTN_BENCH_CONTEXT_LIMIT=204800"
+        )
+        for secret in (self.TOKEN, self.URL, "models.example.invalid"):
+            assert secret not in proc.stdout
+            assert secret not in proc.stderr
+        assert "MODEL_ENDPOINT=<redacted>" in proc.stdout
+        assert "MODEL_ENDPOINT_TOKEN=<redacted>" in proc.stdout
+
+    def test_env_vars_are_equivalent_to_the_flags(self, tmp_path: Path) -> None:
+        by_flag = self._run(tmp_path)
+        by_env = self._run(
+            tmp_path,
+            ["-m", self.MODEL],
+            CDKTN_MODEL_ENDPOINT=self.URL,
+            CDKTN_MODEL_CONTEXT_LIMIT="204800",
+            CDKTN_MODEL_ENDPOINT_LABEL=self.LABEL,
+        )
+
+        assert by_env.returncode == 0, by_env.stderr
+        assert by_env.stdout == by_flag.stdout
+
+    def test_a_claude_credential_in_the_shell_is_not_forwarded(self, tmp_path: Path) -> None:
+        token_file = tmp_path / "tok"
+        token_file.write_text("fake-claude-file-token\n")
+        proc = self._run(
+            tmp_path,
+            CLAUDE_CODE_OAUTH_TOKEN="fake-claude-oauth-token",
+            ANTHROPIC_API_KEY="fake-anthropic-api-key",
+            AWS_BENCH_CLAUDE_TOKEN_FILE=str(token_file),
+        )
+
+        assert proc.returncode == 0, proc.stderr
+        assert "CLAUDE_CODE_OAUTH_TOKEN_SET=0" in proc.stdout
+        assert "no Claude credential resolved" not in proc.stderr
+        for secret in ("fake-claude-oauth-token", "fake-anthropic-api-key", "fake-claude-file-token"):
+            assert secret not in proc.stdout + proc.stderr
+
+    def test_the_runner_environment_holds_only_the_endpoint_credential(self, tmp_path: Path) -> None:
+        """What Harbor reads from the runner's environment, observed through a
+        stand-in `uv` on a real (non-dry) run that stops at the first `uv` call."""
+        fake_bin = tmp_path / "bin"
+        fake_bin.mkdir()
+        seen = tmp_path / "seen.txt"
+        (fake_bin / "uv").write_text(
+            "#!/bin/sh\n"
+            f'{{ echo "base=${{ANTHROPIC_BASE_URL-}}"; echo "auth=${{ANTHROPIC_AUTH_TOKEN-}}";'
+            f' echo "oauth=${{CLAUDE_CODE_OAUTH_TOKEN-}}"; echo "key=${{ANTHROPIC_API_KEY-}}"; }} > {seen}\n'
+            "exit 1\n"
+        )
+        (fake_bin / "uv").chmod(0o755)
+        proc = subprocess.run(
+            ["bash", str(RUN_BENCH), *self.FLAGS, "--no-scenario-preflight", "-o", str(tmp_path / "jobs")],
+            cwd=REPO_ROOT,
+            env={
+                "PATH": f"{fake_bin}:/usr/bin:/bin",
+                "HOME": str(tmp_path),
+                "CDKTN_MODEL_ENDPOINT_TOKEN": self.TOKEN,
+                "CLAUDE_CODE_OAUTH_TOKEN": "fake-claude-oauth-token",
+                "ANTHROPIC_API_KEY": "fake-anthropic-api-key",
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+        assert proc.returncode == 1, proc.stderr
+        assert seen.read_text().splitlines() == [f"base={self.URL}", f"auth={self.TOKEN}", "oauth=", "key="]
+        assert self.TOKEN not in proc.stdout + proc.stderr
+        assert self.TOKEN not in (tmp_path / "jobs" / "budget.json").read_text()
+
+    def test_missing_token_limit_or_label_is_refused(self, tmp_path: Path) -> None:
+        no_token = run_dry(self.FLAGS, env={}, tmp_path=tmp_path)
+        assert no_token.returncode == 2
+        assert "CDKTN_MODEL_ENDPOINT_TOKEN" in no_token.stderr
+
+        no_limit = self._run(tmp_path, ["--model-endpoint", self.URL, "-m", self.MODEL, "--endpoint-label", self.LABEL])
+        assert no_limit.returncode == 2
+        assert "--context-limit" in no_limit.stderr and "no default" in no_limit.stderr
+
+        no_label = self._run(tmp_path, ["--model-endpoint", self.URL, "-m", self.MODEL, "--context-limit", "204800"])
+        assert no_label.returncode == 2
+        assert "--endpoint-label" in no_label.stderr
+
+    def test_a_label_naming_the_host_or_a_plain_http_url_is_refused(self, tmp_path: Path) -> None:
+        host_label = self._run(tmp_path, [*self.FLAGS, "--endpoint-label", "models.example.invalid/q8"])
+        assert host_label.returncode == 2
+        assert "must not name the endpoint's host" in host_label.stderr
+
+        http = self._run(tmp_path, [*self.FLAGS, "--model-endpoint", "http://models.example.invalid"])
+        assert http.returncode == 2
+        assert "https://" in http.stderr
+
+    def test_the_served_model_must_be_named(self, tmp_path: Path) -> None:
+        """The default is a Claude model id, which would be requested from the
+        endpoint and filed under the first-party jobs dir."""
+        without = [a for a in self.FLAGS if a not in ("-m", self.MODEL)]
+        missing = self._run(tmp_path, without)
+        assert missing.returncode == 2
+        assert "needs -m" in missing.stderr
+        assert "claude-sonnet-5" not in missing.stdout
+
+        by_env = self._run(tmp_path, without, MODEL=self.MODEL)
+        assert by_env.returncode == 0, by_env.stderr
+        assert by_env.stdout == self._run(tmp_path).stdout
+
+    def test_the_label_check_ignores_case_and_refuses_url_credentials(self, tmp_path: Path) -> None:
+        upper_url = self._run(
+            tmp_path,
+            [*self.FLAGS, "--model-endpoint", "https://Models.Example.INVALID:8443/v1",
+             "--endpoint-label", "srv/models.example.invalid/q8"],
+        )
+        assert upper_url.returncode == 2
+        assert "must not name the endpoint's host" in upper_url.stderr
+
+        upper_label = self._run(tmp_path, [*self.FLAGS, "--endpoint-label", "srv/MODELS.example.invalid/q8"])
+        assert upper_label.returncode == 2
+        assert "must not name the endpoint's host" in upper_label.stderr
+
+        userinfo = self._run(
+            tmp_path,
+            [*self.FLAGS, "--model-endpoint", "https://user:fake-pass@models.example.invalid/v1"],
+        )
+        assert userinfo.returncode == 2
+        assert "must not carry credentials" in userinfo.stderr
+        assert "fake-pass" not in userinfo.stdout + userinfo.stderr
+
+        no_host = self._run(tmp_path, [*self.FLAGS, "--model-endpoint", "https://:8443/v1"])
+        assert no_host.returncode == 2
+        assert "names no host" in no_host.stderr
+
+    def test_no_credential_or_model_role_can_be_passed_through(self, tmp_path: Path) -> None:
+        """Harbor applies a pass-through --ae after the wrapper's own, so each
+        of these would undo the mode."""
+        for assignment in (
+            "ANTHROPIC_API_KEY=fake-anthropic-api-key",
+            "CLAUDE_CODE_OAUTH_TOKEN=fake-claude-oauth-token",
+            "ANTHROPIC_MODEL=claude-sonnet-5",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-4-5",
+            "ANTHROPIC_SMALL_FAST_MODEL=claude-haiku-4-5",
+            "CLAUDE_CODE_SUBAGENT_MODEL=claude-sonnet-5",
+            "CLAUDE_CODE_USE_BEDROCK=1",
+            "CLAUDE_CODE_ATTRIBUTION_HEADER=1",
+        ):
+            for extra in (["--ae", assignment], [f"--agent-env={assignment}"]):
+                proc = self._run(tmp_path, [*self.FLAGS, "--", *extra])
+                assert proc.returncode == 2, (extra, proc.stdout)
+                assert "cannot be passed through" in proc.stderr
+                assert assignment.split("=", 1)[1] not in proc.stdout + proc.stderr
+
+        unrelated = self._run(tmp_path, [*self.FLAGS, "--", "--ae", "MY_FLAG=1"])
+        assert unrelated.returncode == 0, unrelated.stderr
+        assert unrelated.stdout.splitlines()[0].endswith("--ae MY_FLAG=1")
+
+    def test_a_shell_trace_prints_neither_url_nor_token(self, tmp_path: Path) -> None:
+        def traced(args: list[str], **env: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                ["bash", "-x", str(RUN_BENCH), "--dry-run", *args],
+                cwd=REPO_ROOT,
+                env={
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "HOME": str(tmp_path),
+                    "MISE_TRUSTED_CONFIG_PATHS": str(Path.home()),
+                    **env,
+                },
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+
+        by_flag = traced(self.FLAGS, CDKTN_MODEL_ENDPOINT_TOKEN=self.TOKEN)
+        by_env = traced(
+            [a for a in self.FLAGS if a not in ("--model-endpoint", self.URL)],
+            CDKTN_MODEL_ENDPOINT_TOKEN=self.TOKEN,
+            CDKTN_MODEL_ENDPOINT=self.URL,
+        )
+        refused = traced([*self.FLAGS, "--endpoint-label", "models.example.invalid"], CDKTN_MODEL_ENDPOINT_TOKEN=self.TOKEN)
+        for proc, rc in ((by_flag, 0), (by_env, 0), (refused, 2)):
+            assert proc.returncode == rc, proc.stderr
+            for secret in (self.TOKEN, self.URL, "models.example.invalid"):
+                assert secret not in proc.stdout + proc.stderr
+            assert "shell tracing is off" in proc.stderr
+
+        first_party = traced([], CDKTN_MODEL_ENDPOINT_TOKEN=self.TOKEN)
+        assert first_party.returncode == 0
+        assert "+ ARGS+=(" in first_party.stderr
+        assert self.TOKEN not in first_party.stderr
+
+    def test_endpoint_variables_cannot_be_passed_through(self, tmp_path: Path) -> None:
+        for assignment in (
+            "ANTHROPIC_BASE_URL=https://elsewhere.invalid",
+            "CDKTN_BENCH_ENDPOINT_LABEL=forged",
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1",
+        ):
+            for extra in (["--ae", assignment], [f"--ae={assignment}"]):
+                proc = run_dry(["--", *extra], env={}, tmp_path=tmp_path)
+                assert proc.returncode == 2, (extra, proc.stdout)
+                assert "cannot be passed through" in proc.stderr
+
+    def test_bedrock_mode_or_another_agent_is_refused(self, tmp_path: Path) -> None:
+        bedrock = self._run(tmp_path, CLAUDE_CODE_USE_BEDROCK="1")
+        assert bedrock.returncode == 2
+        assert "BEDROCK" in bedrock.stderr
+
+        other = self._run(tmp_path, [*self.FLAGS, "-a", "oracle"])
+        assert other.returncode == 2
+        assert "claude-code agent only" in other.stderr
+
+
+class TestWithoutModelEndpoint:
+    """Off by default: endpoint settings that are present without the endpoint
+    change nothing or refuse, and never reach the argv."""
+
+    def test_a_leftover_endpoint_token_changes_nothing(self, tmp_path: Path) -> None:
+        plain = run_dry([], env={}, tmp_path=tmp_path)
+        with_token = run_dry([], env={"CDKTN_MODEL_ENDPOINT_TOKEN": "fake-leftover-token"}, tmp_path=tmp_path)
+
+        assert plain.returncode == 0, plain.stderr
+        assert plain.stdout.splitlines()[0] == TestEffortWiring.DEFAULT_ARGV
+        assert with_token.stdout == plain.stdout
+        assert with_token.stderr == plain.stderr
+        assert "MODEL_ENDPOINT" not in plain.stdout
+
+    def test_limit_or_label_without_an_endpoint_is_refused(self, tmp_path: Path) -> None:
+        for args in (["--context-limit", "204800"], ["--endpoint-label", "server/model"]):
+            proc = run_dry(args, env={}, tmp_path=tmp_path)
+            assert proc.returncode == 2
+            assert "only with --model-endpoint" in proc.stderr
+
+    def test_model_role_pass_through_is_still_accepted(self, tmp_path: Path) -> None:
+        proc = run_dry(["--", "--ae", "ANTHROPIC_SMALL_FAST_MODEL=claude-haiku-4-5"], env={}, tmp_path=tmp_path)
+
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.splitlines()[0] == (
+            TestEffortWiring.DEFAULT_ARGV + " --ae ANTHROPIC_SMALL_FAST_MODEL=claude-haiku-4-5"
+        )
+
+    def test_a_host_base_url_without_the_flag_is_refused(self, tmp_path: Path) -> None:
+        proc = run_dry([], env={"ANTHROPIC_BASE_URL": "https://elsewhere.invalid"}, tmp_path=tmp_path)
+
+        assert proc.returncode == 2
+        assert "--model-endpoint" in proc.stderr
+        assert "elsewhere.invalid" not in proc.stdout + proc.stderr

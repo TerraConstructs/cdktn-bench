@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from metrics.activity_breakdown import (
+    _cell,
     AgentTrace,
     AtifReader,
     ClaudeCodeStreamReader,
@@ -304,3 +305,18 @@ def test_atif_result_is_what_the_model_received() -> None:
     assert _atif_model_results(step) == {"t1": "abc"}
     del step["extra"]
     assert _atif_model_results(step) == {"t1": "abc\n\n[stdout]\nabc\n[metadata] {}"}
+
+
+def test_a_served_configuration_is_part_of_the_cell() -> None:
+    """Same key as metrics/tokens_to_green.py::row_model, so a breakdown cell
+    lines up with the report cell of the same rows."""
+    from metrics.tokens_to_green import cell_key
+
+    row = {"arm": "awscdk", "model": "fam-35b:q8", "harness": "empty", "scenario_form": "greenfield"}
+    q8 = {**row, "custom_endpoint": True, "endpoint_label": "server/q8/5x204800"}
+    q4 = {**row, "custom_endpoint": True, "endpoint_label": "server/q4/5x204800"}
+    assert _cell(row) == ("awscdk", "fam-35b:q8", "empty", "default")
+    assert _cell(q8) == ("awscdk", "fam-35b:q8 @ server/q8/5x204800", "empty", "default")
+    assert _cell(q8) != _cell(q4)
+    for r in (row, q8, q4):
+        assert _cell(r)[1] == cell_key(r)[2]

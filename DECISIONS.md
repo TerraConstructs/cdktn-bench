@@ -11361,3 +11361,116 @@ stay valid and they need no new `env setup`.
 **What promotes this.** `env init` adopts both tagged accounts and creates none;
 `env setup` succeeds on both; and one live mutating trial on each of `anchor-5` and
 `anchor-6` emits a valid row and is followed by a successful reset.
+
+## Amendment 74 — the same harness may run an open-weight model behind an Anthropic-compatible endpoint, compared on tokens, calls and arm ratios and never on dollars — DRAFT
+
+**Question.** Every row so far was produced by an Anthropic model. Does the order
+of the arms hold on a model a laptop-class machine can serve? Registered before
+any such trial.
+
+**Hypothesis.** Within one served configuration and per scenario form, the mean
+output tokens per valid trial of terraconstructs over awscdk, and of hcl-raw over
+awscdk, fall on the same side of 1 as on claude-sonnet-5. A ratio on the other
+side, or an arm whose valid trials never go green, is a result and is reported as
+one. A lower pass rate on every arm is expected and is not the test.
+
+**Change.** `scripts/run-bench.sh --model-endpoint URL` runs the pinned Claude
+Code CLI against an Anthropic-compatible endpoint, with `-m` passed through as the
+served model id. `-m`, `--context-limit` and `--endpoint-label` are required with
+it and have no default; the bearer token is read from `CDKTN_MODEL_ENDPOINT_TOKEN`
+only. No Claude credential is resolved or forwarded, every Claude Code model role
+is set to the served model, and the URL and token appear in no argv, `config.json`
+or row. The model id, context size, slot count and server version are run-time
+parameters; none is in the repo. Mechanism: `docs/runner.md`, "Model endpoint".
+
+Without the flag the argv is byte-identical to before. Three invocations that
+used to run are now refused, because each would produce a row that hides what
+served it: an `ANTHROPIC_BASE_URL` left in the shell, `--context-limit` or
+`--endpoint-label` without the endpoint flag, and a pass-through `--ae` of
+`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`,
+`CDKTN_BENCH_ENDPOINT_LABEL` or `CDKTN_BENCH_CONTEXT_LIMIT`.
+
+**Measure.** Tokens (output, uncached input, cached input), LLM calls and pass
+rate with its Wilson interval, per scenario form, and the ratio between arms of
+each. No dollars: an endpoint row never carries `cost_usd`, because Claude Code
+prices a session from its own table of Anthropic models and nobody paid that
+figure. Dollars stay on rows from a priced API and are never summed or compared
+across models. Absolute token counts of two models are not comparable either,
+since each model counts with its own tokenizer. What compares across models is
+the ratio between arms within one model, and calls. The report computes it:
+"Tokens and calls against awscdk" in each form's section
+(`metrics/tokens_to_green.py::build_arm_ratio`) gives, per served configuration,
+the median over scenarios of each arm's mean per valid trial over awscdk's, for
+output tokens, uncached input, cached input, input total and LLM calls.
+
+**Strata.** A row from an endpoint carries `custom_endpoint`, `endpoint_label`
+and `context_limit_tokens`. The label is the operator's name for the served
+configuration: server and version, model, quantisation, slots and context per
+slot. It is a pooling dimension together with `model`, so the same model id at
+another quantisation or context size is another cell. A quantised model served
+locally and the same weights at full precision on a hosted API are separate
+strata and are never pooled; the label says which. Effort stays a dimension as
+in Amendment 54, and the rows say what the served model did with it.
+
+**Void rules.** All apply only to a trial whose `config.json` records an
+endpoint, read from the structure of the events Claude Code writes to its stream
+transcript and never from text the model produced, so an agent writing "524" in
+a file voids nothing. Each is `invalid-infra`, whatever the verifier graded.
+
+| Kind | Evidence | Why it is not a score |
+|---|---|---|
+| `endpoint-failure:<status>` | The session's last `result` event ended on an API error whose HTTP status only the serving side produces: 502 to 504 and 520 to 527 (a proxy or tunnel; 524 is a tunnel whose origin timed out), 408, 429 and 529 (its queue), 401, 403, 404 and 407 (the credential or model id it was given). `unknown` when Claude Code recorded no status (connection refused or reset, TLS failure, name resolution). | The serving side ended the session; the model did not finish or give up. |
+| `endpoint-failure:retrying-at-exit` | No `result` event, and the last event is a retry. | The session was killed while waiting for the endpoint. |
+| `endpoint-truncation` | One call's prompt reached the context limit. | A server that truncates silently answered from part of the conversation. |
+| `endpoint-usage-missing` | Calls were made and none reported usable prompt tokens. | The row's token counts would be zeros. |
+
+A session that ended on any other status is scored as the verifier graded it,
+normally a failure. 400, 413 and 422 answer a request the model shaped. 500 is
+scored too: it is what such a server returns for a tool call it cannot parse,
+which is the model's output, and voiding it would take a weak model's own
+failures out of the denominator, more on the arm with more tool calls. A server
+crash also answers 500 and cannot be told apart in the transcript, so the
+operator checks the server's log for a crash or restart during the run; one
+voids the battery segment it falls in. The record keeps the status of a scored
+terminal error (`model_endpoint.scored_api_error_status`).
+
+No void reason quotes the error text. A proxy's error page names the endpoint's
+host, and the reason is written to the row; it is built from the status and the
+turn count only.
+
+A trial in which Claude Code retried a failed request and the session then
+completed is not void. The retry costs wall time, which is not a measure here,
+and no tokens that the server did not count. A trial that ended on the error is
+void even when the workspace graded green: its token and call counts stop at an
+arbitrary point, and counting it would reward the arm that happened to be done.
+
+The transcript is written inside the agent's container, so an agent could forge
+a top-level event. That is deliberate sabotage of its own trial, not something a
+model's ordinary output can do, and is accepted as such.
+
+**What the truncation rule cannot see.** A server that truncates and then
+reports the shortened prompt's size shows a count below the limit. The operator
+therefore also counts the server's own truncation log lines for the run; any one
+voids the battery segment it falls in. `max_prompt_tokens` on each row, read
+against `context_limit_tokens`, shows how close the trials came.
+
+**Smoke, before any battery.** One read-only spec, one arm, three trials at
+`-n 1`, then three at `-n` equal to the number of slots. Each set passes when:
+every trial made tool calls and the audit found toolchain evidence; the
+transcript's init event names the served model and no call names another;
+`tokens_input`, `tokens_output` and `n_llm_calls` per trial agree with the
+server's own request log for the same period; no row carries `cost_usd`; no
+trial is void under the table above; no session ended on a scored API error; and
+the server logged no truncation, crash or restart. The
+second set also shows whether a full queue produces `endpoint-failure` voids; if
+it does, the battery runs at the highest `-n` that produced none.
+
+**Limits.** One model and one quantisation. A void rate that differs between
+arms biases the ratios, because the arm with longer sessions meets more
+failures; the report prints each arm's valid and invalid-infra row counts, and
+awscdk's, on the line of every ratio. Prompt
+caching on such a server may report no cached tokens, in which case the whole
+input is uncached and only the input total compares between arms.
+
+**What promotes this.** Both smoke sets passing on one served configuration, with
+rows emitted that validate and carry the three endpoint fields.
