@@ -1,0 +1,296 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_apigateway_deployment": {
+   "ManualDeployment": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ManualDeployment/Cc",
+      "uniqueId": "ManualDeployment"
+     }
+    },
+    "rest_api_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id}"
+   }
+  },
+  "awscc_apigateway_method": {
+   "RedeployApihelloGET12F555FA": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/hello/GET/Resource/Cc",
+      "uniqueId": "RedeployApihelloGET12F555FA"
+     }
+    },
+    "authorization_type": "NONE",
+    "http_method": "GET",
+    "integration": {
+     "integration_http_method": "POST",
+     "type": "AWS_PROXY",
+     "uri": "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":apigateway:\", data.cfncompat_pseudo_parameters.pseudo.region, \":lambda:path/2015-03-31/functions/\", awscc_lambda_function.HelloFn7942DF23.arn, \"/invocations\"])}"
+    },
+    "resource_id": "${awscc_apigateway_resource.RedeployApihello3B2967A9.resource_id}",
+    "rest_api_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id}"
+   },
+   "RedeployApistatusGET7325A73F": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/status/GET/Resource/Cc",
+      "uniqueId": "RedeployApistatusGET7325A73F"
+     }
+    },
+    "authorization_type": "NONE",
+    "http_method": "GET",
+    "integration": {
+     "integration_responses": [
+      {
+       "response_templates": {
+        "application/json": "{\"status\":\"ok\",\"routes\":3}"
+       },
+       "status_code": "200"
+      }
+     ],
+     "passthrough_behavior": "NEVER",
+     "request_templates": {
+      "application/json": "{\"statusCode\": 200}"
+     },
+     "type": "MOCK"
+    },
+    "method_responses": [
+     {
+      "status_code": "200"
+     }
+    ],
+    "resource_id": "${awscc_apigateway_resource.RedeployApistatusA5B5732A.resource_id}",
+    "rest_api_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id}"
+   },
+   "RedeployApiversionGETB05F546E": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/version/GET/Resource/Cc",
+      "uniqueId": "RedeployApiversionGETB05F546E"
+     }
+    },
+    "authorization_type": "NONE",
+    "http_method": "GET",
+    "integration": {
+     "integration_http_method": "POST",
+     "type": "AWS_PROXY",
+     "uri": "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":apigateway:\", data.cfncompat_pseudo_parameters.pseudo.region, \":lambda:path/2015-03-31/functions/\", awscc_lambda_function.VersionFnA2A568BD.arn, \"/invocations\"])}"
+    },
+    "resource_id": "${awscc_apigateway_resource.RedeployApiversion70AD4C01.resource_id}",
+    "rest_api_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id}"
+   }
+  },
+  "awscc_apigateway_resource": {
+   "RedeployApihello3B2967A9": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/hello/Resource/Cc",
+      "uniqueId": "RedeployApihello3B2967A9"
+     }
+    },
+    "parent_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.root_resource_id}",
+    "path_part": "hello",
+    "rest_api_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id}"
+   },
+   "RedeployApistatusA5B5732A": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/status/Resource/Cc",
+      "uniqueId": "RedeployApistatusA5B5732A"
+     }
+    },
+    "parent_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.root_resource_id}",
+    "path_part": "status",
+    "rest_api_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id}"
+   },
+   "RedeployApiversion70AD4C01": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/version/Resource/Cc",
+      "uniqueId": "RedeployApiversion70AD4C01"
+     }
+    },
+    "parent_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.root_resource_id}",
+    "path_part": "version",
+    "rest_api_id": "${awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id}"
+   }
+  },
+  "awscc_apigateway_rest_api": {
+   "RedeployApiBBB22592": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Resource/Cc",
+      "uniqueId": "RedeployApiBBB22592"
+     }
+    },
+    "name": "greeting-service-api"
+   }
+  },
+  "awscc_iam_role": {
+   "HelloFnServiceRoleDA97FE56": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/HelloFn/ServiceRole/Resource/Cc",
+      "uniqueId": "HelloFnServiceRoleDA97FE56"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole\"])}"
+    ]
+   },
+   "VersionFnServiceRole7372854E": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/VersionFn/ServiceRole/Resource/Cc",
+      "uniqueId": "VersionFnServiceRole7372854E"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole\"])}"
+    ]
+   }
+  },
+  "awscc_lambda_function": {
+   "HelloFn7942DF23": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/HelloFn/Resource/Cc",
+      "uniqueId": "HelloFn7942DF23"
+     }
+    },
+    "code": {
+     "zip_file": "exports.handler = async () => ({ statusCode: 200, body: 'hello' });"
+    },
+    "depends_on": [
+     "awscc_iam_role.HelloFnServiceRoleDA97FE56"
+    ],
+    "handler": "index.handler",
+    "role": "${awscc_iam_role.HelloFnServiceRoleDA97FE56.arn}",
+    "runtime": "nodejs20.x"
+   },
+   "VersionFnA2A568BD": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/VersionFn/Resource/Cc",
+      "uniqueId": "VersionFnA2A568BD"
+     }
+    },
+    "code": {
+     "zip_file": "exports.handler = async () => ({ statusCode: 200, body: JSON.stringify({ version: '1.0.0' }) });"
+    },
+    "depends_on": [
+     "awscc_iam_role.VersionFnServiceRole7372854E"
+    ],
+    "handler": "index.handler",
+    "role": "${awscc_iam_role.VersionFnServiceRole7372854E.arn}",
+    "runtime": "nodejs20.x"
+   }
+  },
+  "awscc_lambda_permission": {
+   "RedeployApihelloGETApiPermissionScenarioStackRedeployApi3EBC96F0GEThello8ECC8114": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/hello/GET/ApiPermission.ScenarioStackRedeployApi3EBC96F0.GET..hello/Cc",
+      "uniqueId": "RedeployApihelloGETApiPermissionScenarioStackRedeployApi3EBC96F0GEThello8ECC8114"
+     }
+    },
+    "action": "lambda:InvokeFunction",
+    "function_name": "${awscc_lambda_function.HelloFn7942DF23.arn}",
+    "principal": "apigateway.amazonaws.com",
+    "source_arn": "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":execute-api:\", data.cfncompat_pseudo_parameters.pseudo.region, \":\", data.cfncompat_pseudo_parameters.pseudo.account_id, \":\", awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id, \"/*/GET/hello\"])}"
+   },
+   "RedeployApihelloGETApiPermissionTestScenarioStackRedeployApi3EBC96F0GEThello0E0BC570": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/hello/GET/ApiPermission.Test.ScenarioStackRedeployApi3EBC96F0.GET..hello/Cc",
+      "uniqueId": "RedeployApihelloGETApiPermissionTestScenarioStackRedeployApi3EBC96F0GEThello0E0BC570"
+     }
+    },
+    "action": "lambda:InvokeFunction",
+    "function_name": "${awscc_lambda_function.HelloFn7942DF23.arn}",
+    "principal": "apigateway.amazonaws.com",
+    "source_arn": "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":execute-api:\", data.cfncompat_pseudo_parameters.pseudo.region, \":\", data.cfncompat_pseudo_parameters.pseudo.account_id, \":\", awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id, \"/test-invoke-stage/GET/hello\"])}"
+   },
+   "RedeployApiversionGETApiPermissionScenarioStackRedeployApi3EBC96F0GETversionBACE2CAF": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/version/GET/ApiPermission.ScenarioStackRedeployApi3EBC96F0.GET..version/Cc",
+      "uniqueId": "RedeployApiversionGETApiPermissionScenarioStackRedeployApi3EBC96F0GETversionBACE2CAF"
+     }
+    },
+    "action": "lambda:InvokeFunction",
+    "function_name": "${awscc_lambda_function.VersionFnA2A568BD.arn}",
+    "principal": "apigateway.amazonaws.com",
+    "source_arn": "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":execute-api:\", data.cfncompat_pseudo_parameters.pseudo.region, \":\", data.cfncompat_pseudo_parameters.pseudo.account_id, \":\", awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id, \"/*/GET/version\"])}"
+   },
+   "RedeployApiversionGETApiPermissionTestScenarioStackRedeployApi3EBC96F0GETversion18C122C4": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/RedeployApi/Default/version/GET/ApiPermission.Test.ScenarioStackRedeployApi3EBC96F0.GET..version/Cc",
+      "uniqueId": "RedeployApiversionGETApiPermissionTestScenarioStackRedeployApi3EBC96F0GETversion18C122C4"
+     }
+    },
+    "action": "lambda:InvokeFunction",
+    "function_name": "${awscc_lambda_function.VersionFnA2A568BD.arn}",
+    "principal": "apigateway.amazonaws.com",
+    "source_arn": "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":execute-api:\", data.cfncompat_pseudo_parameters.pseudo.region, \":\", data.cfncompat_pseudo_parameters.pseudo.account_id, \":\", awscc_apigateway_rest_api.RedeployApiBBB22592.rest_api_id, \"/test-invoke-stage/GET/version\"])}"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

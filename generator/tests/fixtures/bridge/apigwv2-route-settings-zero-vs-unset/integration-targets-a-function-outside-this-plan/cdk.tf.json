@@ -1,0 +1,149 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_apigatewayv2_api": {
+   "OrdersApi48294D44": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/OrdersApi/Resource/Cc",
+      "uniqueId": "OrdersApi48294D44"
+     }
+    },
+    "name": "OrdersApi",
+    "protocol_type": "HTTP"
+   }
+  },
+  "awscc_apigatewayv2_integration": {
+   "OrdersApiGETordersOrdersIntegrationEAADB248": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/OrdersApi/GET--orders/OrdersIntegration/Resource/Cc",
+      "uniqueId": "OrdersApiGETordersOrdersIntegrationEAADB248"
+     }
+    },
+    "api_id": "${awscc_apigatewayv2_api.OrdersApi48294D44.api_id}",
+    "integration_type": "AWS_PROXY",
+    "integration_uri": "arn:aws:lambda:us-east-1:123456789012:function:orders",
+    "payload_format_version": "2.0"
+   }
+  },
+  "awscc_apigatewayv2_route": {
+   "OrdersApiGETorders234C7826": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/OrdersApi/GET--orders/Resource/Cc",
+      "uniqueId": "OrdersApiGETorders234C7826"
+     }
+    },
+    "api_id": "${awscc_apigatewayv2_api.OrdersApi48294D44.api_id}",
+    "authorization_type": "NONE",
+    "route_key": "GET /orders",
+    "target": "${join(\"\", [\"integrations/\", awscc_apigatewayv2_integration.OrdersApiGETordersOrdersIntegrationEAADB248.integration_id])}"
+   }
+  },
+  "awscc_apigatewayv2_stage": {
+   "Prod7A5F3219": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/Prod/Resource/Cc",
+      "uniqueId": "Prod7A5F3219"
+     }
+    },
+    "api_id": "${awscc_apigatewayv2_api.OrdersApi48294D44.api_id}",
+    "auto_deploy": true,
+    "default_route_settings": {
+     "throttling_burst_limit": 200,
+     "throttling_rate_limit": 100
+    },
+    "stage_name": "prod"
+   }
+  },
+  "awscc_iam_role": {
+   "OrdersServiceRoleF2087E22": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/Orders/ServiceRole/Resource/Cc",
+      "uniqueId": "OrdersServiceRoleF2087E22"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole\"])}"
+    ]
+   }
+  },
+  "awscc_lambda_function": {
+   "OrdersA9B65338": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/Orders/Resource/Cc",
+      "uniqueId": "OrdersA9B65338"
+     }
+    },
+    "code": {
+     "zip_file": "exports.handler = async () => ({ statusCode: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orders: [] }) });"
+    },
+    "depends_on": [
+     "awscc_iam_role.OrdersServiceRoleF2087E22"
+    ],
+    "handler": "index.handler",
+    "role": "${awscc_iam_role.OrdersServiceRoleF2087E22.arn}",
+    "runtime": "nodejs22.x"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

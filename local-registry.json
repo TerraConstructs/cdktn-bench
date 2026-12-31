@@ -83,6 +83,10 @@
         "path": "tasks/anchor-3/apigw-redeploy-awscdk"
       },
       {
+        "name": "apigw-redeploy-bridge",
+        "path": "tasks/anchor-1/apigw-redeploy-bridge"
+      },
+      {
         "name": "apigw-redeploy-hcl-modules",
         "path": "tasks/anchor-6/apigw-redeploy-hcl-modules"
       },
@@ -101,6 +105,10 @@
       {
         "name": "apigwv2-route-settings-zero-vs-unset-awscdk",
         "path": "tasks/anchor/apigwv2-route-settings-zero-vs-unset-awscdk"
+      },
+      {
+        "name": "apigwv2-route-settings-zero-vs-unset-bridge",
+        "path": "tasks/anchor/apigwv2-route-settings-zero-vs-unset-bridge"
       },
       {
         "name": "apigwv2-route-settings-zero-vs-unset-hcl-modules",
@@ -135,6 +143,10 @@
         "path": "tasks/anchor/caller-identity-arn-as-principal-awscdk"
       },
       {
+        "name": "caller-identity-arn-as-principal-bridge",
+        "path": "tasks/anchor/caller-identity-arn-as-principal-bridge"
+      },
+      {
         "name": "caller-identity-arn-as-principal-hcl-modules",
         "path": "tasks/anchor/caller-identity-arn-as-principal-hcl-modules"
       },
@@ -153,6 +165,10 @@
       {
         "name": "ddb-gsi-attribute-definitions-awscdk",
         "path": "tasks/anchor/ddb-gsi-attribute-definitions-awscdk"
+      },
+      {
+        "name": "ddb-gsi-attribute-definitions-bridge",
+        "path": "tasks/anchor/ddb-gsi-attribute-definitions-bridge"
       },
       {
         "name": "ddb-gsi-attribute-definitions-hcl-modules",
@@ -195,6 +211,10 @@
         "path": "tasks/anchor/ecs-swappiness-awscdk"
       },
       {
+        "name": "ecs-swappiness-bridge",
+        "path": "tasks/anchor/ecs-swappiness-bridge"
+      },
+      {
         "name": "ecs-swappiness-hcl-modules",
         "path": "tasks/anchor/ecs-swappiness-hcl-modules"
       },
@@ -213,6 +233,10 @@
       {
         "name": "iam-managed-policy-exclusive-vs-attachment-awscdk",
         "path": "tasks/anchor/iam-managed-policy-exclusive-vs-attachment-awscdk"
+      },
+      {
+        "name": "iam-managed-policy-exclusive-vs-attachment-bridge",
+        "path": "tasks/anchor/iam-managed-policy-exclusive-vs-attachment-bridge"
       },
       {
         "name": "iam-managed-policy-exclusive-vs-attachment-hcl-modules",
@@ -253,6 +277,10 @@
       {
         "name": "lambda-log-group-ownership-and-retention-awscdk",
         "path": "tasks/anchor/lambda-log-group-ownership-and-retention-awscdk"
+      },
+      {
+        "name": "lambda-log-group-ownership-and-retention-bridge",
+        "path": "tasks/anchor/lambda-log-group-ownership-and-retention-bridge"
       },
       {
         "name": "lambda-log-group-ownership-and-retention-hcl-modules",
@@ -365,6 +393,10 @@
       {
         "name": "s3-lambda-log-retention-awscdk",
         "path": "tasks/anchor/s3-lambda-log-retention-awscdk"
+      },
+      {
+        "name": "s3-lambda-log-retention-bridge",
+        "path": "tasks/anchor/s3-lambda-log-retention-bridge"
       },
       {
         "name": "s3-lambda-log-retention-hcl-modules",

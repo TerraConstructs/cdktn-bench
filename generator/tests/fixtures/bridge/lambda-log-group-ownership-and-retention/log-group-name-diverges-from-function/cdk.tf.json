@@ -1,0 +1,105 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_iam_role": {
+   "EventProcessorServiceRole901A5890": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/EventProcessor/ServiceRole/Resource/Cc",
+      "uniqueId": "EventProcessorServiceRole901A5890"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole\"])}"
+    ]
+   }
+  },
+  "awscc_lambda_function": {
+   "EventProcessorD4153CB5": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/EventProcessor/Resource/Cc",
+      "uniqueId": "EventProcessorD4153CB5"
+     }
+    },
+    "code": {
+     "zip_file": "exports.handler = async (event) => ({ statusCode: 200, body: JSON.stringify(event) });"
+    },
+    "depends_on": [
+     "awscc_iam_role.EventProcessorServiceRole901A5890"
+    ],
+    "function_name": "event-processor",
+    "handler": "index.handler",
+    "role": "${awscc_iam_role.EventProcessorServiceRole901A5890.arn}",
+    "runtime": "nodejs20.x"
+   }
+  },
+  "awscc_logs_log_group": {
+   "EventProcessorLogGroup696DFF5A": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/EventProcessorLogGroup/Resource/Cc",
+      "uniqueId": "EventProcessorLogGroup696DFF5A"
+     }
+    },
+    "log_group_name": "/platform/event-processor",
+    "retention_in_days": 30
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

@@ -104,15 +104,20 @@ arms:
       already builds the execution role, and a second module making the same
       role would be composition theatre rather than composition.
   bridge:
-    enabled: false
+    enabled: true
     state: expected_to_fail
     reason: >
-      Not authored. The second step replaces the API deployment while the
-      stage still points at it; Terraform destroys a removed resource
-      before it updates the one that used it, and API Gateway refuses to
-      delete a deployment a stage uses. Code in the app alone is not
-      expected to go green, so this spec must be run before any claim
-      about changes to a running stack.
+      Step 01 is expected to pass. At step 02 the first deploy of the new
+      route is expected to fail: the route changes the hash in the
+      deployment's logical id, so to Terraform the old deployment is a removed
+      resource and the new one an unrelated addition. Terraform destroys a
+      removed resource before it updates the one that used it, unless its
+      state records create_before_destroy, which the backend does not set on
+      a deployment; API Gateway refuses to delete a deployment a stage still
+      points at. The app's source is the awscdk arm's. A first step-02 deploy
+      of that source that succeeds refutes this; a green trial alone does not,
+      because an agent can recover after the failure and no tier sees how. Each
+      trial's transcript is read for how step 02 went green.
 
 equipping:
   levels: [pointer]
@@ -197,6 +202,16 @@ instruction:
         entry_file: lib/scenario-stack.ts
         artifact_path: cdktf.out/stacks/hello-version-api/plan.json
         synth_command: "npx cdktn synth"
+        json_fields:
+          - name: api_url
+            description: "the deployed stage's real invoke URL, e.g. https://abc123.execute-api.us-east-1.amazonaws.com/prod/ (trailing slash)"
+    bridge:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform. Deploy for real with `npx cdk deploy`."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
         json_fields:
           - name: api_url
             description: "the deployed stage's real invoke URL, e.g. https://abc123.execute-api.us-east-1.amazonaws.com/prod/ (trailing slash)"
@@ -298,6 +313,9 @@ catches:
       terraconstructs_override: null
       hcl_modules_override: null
     applies_to: [hcl_raw, hcl_modules]
+    bridge_excluded: >
+      the source is awscdk's, whose L2 deployment computes the hash from every
+      route itself: there is no hand-written input list to leave frozen
 
 oracle:
   intent: >
@@ -477,6 +495,8 @@ steps:
           language_line: "Author this as Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls. Deploy for real with `terraform apply`."
         terraconstructs:
           language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack."
+        bridge:
+          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform. Deploy for real with `npx cdk deploy`."
     oracle:
       # The final-state asserts a correct day-1 deployment satisfies.
       # `mock-integration-wired` is step-02 oracle text and stays out of step
@@ -518,6 +538,8 @@ steps:
           language_line: "Author this as Terraform HCL composed from `terraform-aws-modules` registry modules: they are the real `terraform-aws-modules` sources, served at an allowlisted set of versions you can discover at this environment's registry endpoint. Where no module covers a resource, write that provider resource directly beside the module calls. Deploy for real with `terraform apply`."
         terraconstructs:
           language_line: "Author this using terraconstructs (TypeScript) L2 constructs, synthesized via cdktn. Deploy for real with `terraform apply` against the synthesized stack."
+        bridge:
+          language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform. Deploy for real with `npx cdk deploy`."
     # FINAL step: `oracle.structural_asserts` is OMITTED, which SCHEMA.md
     # §2.6 requires -- the last step runs the FULL tier suite, so this
     # scenario's terminal grading is byte-identical to what its single-step

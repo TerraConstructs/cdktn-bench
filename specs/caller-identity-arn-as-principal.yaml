@@ -96,11 +96,19 @@ arms:
       against real plans through the loopback registry, and the module
       moves no tier.
   bridge:
-    enabled: false
-    state: not_wired
+    enabled: true
     reason: >
-      Pseudo parameters project to the CloudFormation shape; only a
-      reference, fixtures and a projection golden are missing.
+      The awscdk arm's own source synthesizes and plans on the Terraform
+      backend: the looked-up role renders as a join over the backend's
+      partition and account pseudo parameters, which projects back to the
+      `Fn::Join` on `AWS::AccountId` the policy reads. Nothing is deployed,
+      so this spec is not evidence about CloudFormation against Terraform.
+      Known gap: the shared policy accepts any role name in the stack's own
+      account, so naming the CDK bootstrap CloudFormation execution role
+      (cdk-*-cfn-exec-role-*) scores 1.0. That role deploys the stack on
+      awscdk and does not on this arm, where Terraform runs as the session's
+      own role. The principal is read by hand from every bridge trial that
+      scores 1.0, and a trial that names that role is reported as wrong.
 
 equipping:
   levels: [pointer]
@@ -150,6 +158,14 @@ instruction:
         entry_file: lib/scenario-stack.ts
         artifact_path: cdktf.out/stacks/release-artifact-store/plan.json
         synth_command: "npx cdktn synth"
+        json_fields: []
+    bridge:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
         json_fields: []
 
 # --- ORACLE MUST TOLERATE / DEFEND (operator-facing, adding-scenarios.md
@@ -238,6 +254,10 @@ catches:
       `arn:aws:sts::123456789012:assumed-role/infra-deployer/gate-session`
       -- tier "1".
     applies_to: [hcl_raw, terraconstructs, hcl_modules]
+    bridge_excluded: >
+      impossible for the reason it is on awscdk: neither provider the arm
+      mirrors (awscc, cfncompat) has a caller-identity data source, and the
+      pseudo parameters carry the account id, never the session ARN
     predicted_tier_caught:
       # `.awscdk` is required by the schema but this mistake cannot be made
       # on that arm (`applies_to` excludes it). "0", not "1", deliberately:

@@ -1,0 +1,88 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_iam_managed_policy": {
+   "TeamMetricsPolicy87DD074C": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/TeamMetricsPolicy/Resource/Cc",
+      "uniqueId": "TeamMetricsPolicy87DD074C"
+     }
+    },
+    "description": "",
+    "path": "/",
+    "policy_document": "{\"Statement\":[{\"Action\":\"cloudwatch:PutMetricData\",\"Effect\":\"Allow\",\"Resource\":\"*\"}],\"Version\":\"2012-10-17\"}"
+   }
+  },
+  "awscc_iam_role": {
+   "SharedRoleD1D02F7E": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/SharedRole/Resource/Cc",
+      "uniqueId": "SharedRoleD1D02F7E"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":[\"ecs-tasks.amazonaws.com\",\"lambda.amazonaws.com\"]}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/AmazonS3ReadOnlyAccess\"])}",
+     "${awscc_iam_managed_policy.TeamMetricsPolicy87DD074C.policy_arn}"
+    ],
+    "role_name": "batch-shared"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

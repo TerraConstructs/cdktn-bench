@@ -57,10 +57,12 @@ arms:
       not -- see swappiness-nested-attribute's own description for the
       measured drop.
   bridge:
-    enabled: false
-    state: not_wired
+    enabled: true
     reason: >
-      Only a reference, fixtures and a projection golden are missing.
+      The task definition synthesizes and plans on the Terraform backend with
+      the awscdk arm's own source. Nothing is deployed: this spec checks
+      synthesis and grading, and is not evidence about CloudFormation against
+      Terraform.
 
 equipping:
   levels: [pointer]
@@ -112,6 +114,14 @@ instruction:
           terraform init && terraform validate && terraform plan -out=plan.tfplan
           && terraform show -json plan.tfplan > plan.json
         json_fields: []
+    bridge:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
+        json_fields: []
 
 catches:
   - name: swappiness-nested-attribute
@@ -150,6 +160,11 @@ catches:
       swappiness-value-correct assert resolves ZERO nodes and fails, which is
       why this stays a tier-0 catch with its own fixture and needs no
       hcl_modules_override.
+      On bridge the awscdk escape hatch does not synthesize: the backend
+      refuses a property CloudFormation does not define at that level, where
+      CloudFormation synthesis writes it into the template. The verifier's
+      synth step fails, which grades 0.0 at tier 0, so no bridge_override is
+      needed and the tier-0 assert is not reached.
     predicted_tier_caught:
       awscdk: "0"
       hcl: "0"

@@ -600,10 +600,13 @@ arms:
       as representable as on hcl_raw and no catch moves tier
       (`hcl_modules_override` is null on all six).
   bridge:
-    enabled: false
-    state: not_wired
+    enabled: true
     reason: >
-      Only a reference, fixtures and a projection golden are missing.
+      The awscdk arm's source synthesizes and plans unchanged, and the
+      table's attribute definitions, key schemas and projection come back
+      from the projection intact. Nothing is deployed: this spec checks
+      synthesis and grading, and is not evidence about CloudFormation
+      against Terraform.
 
 equipping:
   levels: [pointer]
@@ -656,6 +659,14 @@ instruction:
         entry_file: lib/scenario-stack.ts
         artifact_path: cdktf.out/stacks/orders-table/plan.json
         synth_command: "npx cdktn synth"
+        json_fields: []
+    bridge:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
         json_fields: []
 
 catches:

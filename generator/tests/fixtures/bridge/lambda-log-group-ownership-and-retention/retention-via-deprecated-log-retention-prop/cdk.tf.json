@@ -1,0 +1,179 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_iam_role": {
+   "EventProcessorServiceRole901A5890": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/EventProcessor/ServiceRole/Resource/Cc",
+      "uniqueId": "EventProcessorServiceRole901A5890"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole\"])}"
+    ]
+   },
+   "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/ServiceRole/Resource/Cc",
+      "uniqueId": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole\"])}"
+    ]
+   }
+  },
+  "awscc_iam_role_policy": {
+   "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB_Roles": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/ServiceRole/DefaultPolicy/Resource/CcRoles",
+      "uniqueId": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB_Roles"
+     }
+    },
+    "for_each": {
+     "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB": "${awscc_iam_role.LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB.role_name}"
+    },
+    "policy_document": "{\"Statement\":[{\"Action\":[\"logs:DeleteRetentionPolicy\",\"logs:PutRetentionPolicy\"],\"Effect\":\"Allow\",\"Resource\":\"*\"}],\"Version\":\"2012-10-17\"}",
+    "policy_name": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB",
+    "role_name": "${each.value}"
+   }
+  },
+  "awscc_lambda_function": {
+   "EventProcessorD4153CB5": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/EventProcessor/Resource/Cc",
+      "uniqueId": "EventProcessorD4153CB5"
+     }
+    },
+    "code": {
+     "zip_file": "exports.handler = async (event) => ({ statusCode: 200, body: JSON.stringify(event) });"
+    },
+    "depends_on": [
+     "awscc_iam_role.EventProcessorServiceRole901A5890"
+    ],
+    "function_name": "event-processor",
+    "handler": "index.handler",
+    "role": "${awscc_iam_role.EventProcessorServiceRole901A5890.arn}",
+    "runtime": "nodejs20.x"
+   },
+   "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aFD4BFC8A": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/Resource/Cc",
+      "uniqueId": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aFD4BFC8A"
+     }
+    },
+    "code": {
+     "s3_bucket": "${provider::cfncompat::sub(\"cdk-hnb659fds-assets-$${AWS::AccountId}-$${AWS::Region}\", {\"AWS::AccountId\" = data.cfncompat_pseudo_parameters.pseudo.account_id, \"AWS::Region\" = data.cfncompat_pseudo_parameters.pseudo.region})}",
+     "s3_key": "c9e084a249774d97a978bed2e1976874a70517128a904136b8737f0792322c1f.zip"
+    },
+    "depends_on": [
+     "awscc_iam_role_policy.LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB_Roles",
+     "awscc_iam_role.LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB"
+    ],
+    "handler": "index.handler",
+    "role": "${awscc_iam_role.LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB.arn}",
+    "runtime": "nodejs24.x",
+    "timeout": 900
+   }
+  },
+  "awscc_s3_bucket": {
+   "cfncompat_responses": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/CfncompatResponses",
+      "uniqueId": "cfncompat_responses"
+     }
+    },
+    "lifecycle_configuration": {
+     "rules": [
+      {
+       "expiration_in_days": 1,
+       "id": "expire-leftover-responses",
+       "status": "Enabled"
+      }
+     ]
+    }
+   }
+  },
+  "cfncompat_custom_resource": {
+   "EventProcessorLogRetention924EEBE1": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/EventProcessor/LogRetention/Resource/Cc",
+      "uniqueId": "EventProcessorLogRetention924EEBE1"
+     }
+    },
+    "logical_resource_id": "EventProcessorLogRetention924EEBE1",
+    "resource_properties": {
+     "LogGroupName": "${join(\"\", [\"/aws/lambda/\", awscc_lambda_function.EventProcessorD4153CB5.function_name])}",
+     "RetentionInDays": "30"
+    },
+    "resource_type": "Custom::LogRetention",
+    "response_bucket": "${awscc_s3_bucket.cfncompat_responses.bucket_name}",
+    "service_token": "${awscc_lambda_function.LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aFD4BFC8A.arn}",
+    "stack_id": "${data.cfncompat_pseudo_parameters.pseudo.stack_id}"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

@@ -1,0 +1,344 @@
+{
+ "resources": {
+  "AWS::ApiGateway::Deployment": {
+   "attributes": {
+    "DeploymentId": "deployment_id"
+   },
+   "binding": "aws_apigateway.CcDeployment",
+   "className": "CcDeployment",
+   "coercions": [
+    {
+     "kind": "map",
+     "path": "DeploymentCanarySettings.StageVariableOverrides"
+    },
+    {
+     "kind": "map",
+     "path": "StageDescription.CanarySetting.StageVariableOverrides"
+    },
+    {
+     "kind": "set",
+     "path": "StageDescription.MethodSettings"
+    },
+    {
+     "kind": "list",
+     "path": "StageDescription.Tags"
+    },
+    {
+     "kind": "map",
+     "path": "StageDescription.Variables"
+    }
+   ],
+   "module": "aws-apigateway",
+   "properties": {
+    "AccessLogSetting": "access_log_setting",
+    "CacheClusterEnabled": "cache_cluster_enabled",
+    "CacheClusterSize": "cache_cluster_size",
+    "CacheDataEncrypted": "cache_data_encrypted",
+    "CacheTtlInSeconds": "cache_ttl_in_seconds",
+    "CachingEnabled": "caching_enabled",
+    "CanarySetting": "canary_setting",
+    "ClientCertificateId": "client_certificate_id",
+    "DataTraceEnabled": "data_trace_enabled",
+    "DeploymentCanarySettings": "deployment_canary_settings",
+    "Description": "description",
+    "DestinationArn": "destination_arn",
+    "DocumentationVersion": "documentation_version",
+    "Format": "format",
+    "HttpMethod": "http_method",
+    "Key": "key",
+    "LoggingLevel": "logging_level",
+    "MethodSettings": "method_settings",
+    "MetricsEnabled": "metrics_enabled",
+    "PercentTraffic": "percent_traffic",
+    "ResourcePath": "resource_path",
+    "RestApiId": "rest_api_id",
+    "StageDescription": "stage_description",
+    "StageName": "stage_name",
+    "StageVariableOverrides": "stage_variable_overrides",
+    "Tags": "tags",
+    "ThrottlingBurstLimit": "throttling_burst_limit",
+    "ThrottlingRateLimit": "throttling_rate_limit",
+    "TracingEnabled": "tracing_enabled",
+    "UseStageCache": "use_stage_cache",
+    "Value": "value",
+    "Variables": "variables"
+   },
+   "ref": {
+    "attributes": [
+     "deployment_id"
+    ],
+    "composite": false,
+    "source": "cfnRefIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigateway_deployment"
+  },
+  "AWS::ApiGateway::Method": {
+   "attributes": {},
+   "binding": "aws_apigateway.CcMethod",
+   "className": "CcMethod",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "AuthorizationScopes"
+    },
+    {
+     "kind": "list",
+     "path": "Integration.CacheKeyParameters"
+    },
+    {
+     "kind": "list",
+     "path": "Integration.IntegrationResponses"
+    },
+    {
+     "kind": "map",
+     "path": "Integration.IntegrationResponses[].ResponseParameters"
+    },
+    {
+     "kind": "map",
+     "path": "Integration.IntegrationResponses[].ResponseTemplates"
+    },
+    {
+     "kind": "map",
+     "path": "Integration.RequestParameters"
+    },
+    {
+     "kind": "map",
+     "path": "Integration.RequestTemplates"
+    },
+    {
+     "kind": "list",
+     "path": "MethodResponses"
+    },
+    {
+     "kind": "map",
+     "path": "MethodResponses[].ResponseModels"
+    },
+    {
+     "kind": "map",
+     "path": "MethodResponses[].ResponseParameters"
+    },
+    {
+     "kind": "map",
+     "path": "RequestModels"
+    },
+    {
+     "kind": "map",
+     "path": "RequestParameters"
+    }
+   ],
+   "module": "aws-apigateway",
+   "properties": {
+    "ApiKeyRequired": "api_key_required",
+    "AuthorizationScopes": "authorization_scopes",
+    "AuthorizationType": "authorization_type",
+    "AuthorizerId": "authorizer_id",
+    "CacheKeyParameters": "cache_key_parameters",
+    "CacheNamespace": "cache_namespace",
+    "ConnectionId": "connection_id",
+    "ConnectionType": "connection_type",
+    "ContentHandling": "content_handling",
+    "Credentials": "credentials",
+    "HttpMethod": "http_method",
+    "Integration": "integration",
+    "IntegrationHttpMethod": "integration_http_method",
+    "IntegrationResponses": "integration_responses",
+    "IntegrationTarget": "integration_target",
+    "MethodResponses": "method_responses",
+    "OperationName": "operation_name",
+    "PassthroughBehavior": "passthrough_behavior",
+    "RequestModels": "request_models",
+    "RequestParameters": "request_parameters",
+    "RequestTemplates": "request_templates",
+    "RequestValidatorId": "request_validator_id",
+    "ResourceId": "resource_id",
+    "ResponseModels": "response_models",
+    "ResponseParameters": "response_parameters",
+    "ResponseTemplates": "response_templates",
+    "ResponseTransferMode": "response_transfer_mode",
+    "RestApiId": "rest_api_id",
+    "SelectionPattern": "selection_pattern",
+    "StatusCode": "status_code",
+    "TimeoutInMillis": "timeout_in_millis",
+    "Type": "type",
+    "Uri": "uri"
+   },
+   "ref": {
+    "attributes": [
+     "rest_api_id",
+     "resource_id",
+     "http_method"
+    ],
+    "composite": true,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigateway_method"
+  },
+  "AWS::ApiGateway::Resource": {
+   "attributes": {
+    "ResourceId": "resource_id"
+   },
+   "binding": "aws_apigateway.CcResource",
+   "className": "CcResource",
+   "coercions": [],
+   "module": "aws-apigateway",
+   "properties": {
+    "ParentId": "parent_id",
+    "PathPart": "path_part",
+    "RestApiId": "rest_api_id"
+   },
+   "ref": {
+    "attributes": [
+     "resource_id"
+    ],
+    "composite": false,
+    "source": "cfnRefIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigateway_resource"
+  },
+  "AWS::ApiGateway::RestApi": {
+   "attributes": {
+    "RestApiId": "rest_api_id",
+    "RootResourceId": "root_resource_id"
+   },
+   "binding": "aws_apigateway.CcRestApi",
+   "className": "CcRestApi",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "BinaryMediaTypes"
+    },
+    {
+     "kind": "json-string",
+     "path": "Body"
+    },
+    {
+     "kind": "list",
+     "path": "EndpointConfiguration.Types"
+    },
+    {
+     "kind": "list",
+     "path": "EndpointConfiguration.VpcEndpointIds"
+    },
+    {
+     "kind": "json-string",
+     "path": "Parameters"
+    },
+    {
+     "kind": "json-string",
+     "path": "Policy"
+    },
+    {
+     "kind": "list",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-apigateway",
+   "properties": {
+    "ApiKeySourceType": "api_key_source_type",
+    "BinaryMediaTypes": "binary_media_types",
+    "Body": "body",
+    "BodyS3Location": "body_s3_location",
+    "Bucket": "bucket",
+    "CloneFrom": "clone_from",
+    "Description": "description",
+    "DisableExecuteApiEndpoint": "disable_execute_api_endpoint",
+    "ETag": "e_tag",
+    "EndpointAccessMode": "endpoint_access_mode",
+    "EndpointConfiguration": "endpoint_configuration",
+    "FailOnWarnings": "fail_on_warnings",
+    "IpAddressType": "ip_address_type",
+    "Key": "key",
+    "MinimumCompressionSize": "minimum_compression_size",
+    "Mode": "mode",
+    "Name": "name",
+    "Parameters": "parameters",
+    "Policy": "policy",
+    "SecurityPolicy": "security_policy",
+    "Tags": "tags",
+    "Types": "types",
+    "Value": "value",
+    "Version": "version",
+    "VpcEndpointIds": "vpc_endpoint_ids"
+   },
+   "ref": {
+    "attributes": [
+     "rest_api_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigateway_rest_api"
+  },
+  "AWS::ApiGateway::Stage": {
+   "attributes": {},
+   "binding": "aws_apigateway.CcStage",
+   "className": "CcStage",
+   "coercions": [
+    {
+     "kind": "map",
+     "path": "CanarySetting.StageVariableOverrides"
+    },
+    {
+     "kind": "set",
+     "path": "MethodSettings"
+    },
+    {
+     "kind": "list",
+     "path": "Tags"
+    },
+    {
+     "kind": "map",
+     "path": "Variables"
+    }
+   ],
+   "module": "aws-apigateway",
+   "properties": {
+    "AccessLogSetting": "access_log_setting",
+    "CacheClusterEnabled": "cache_cluster_enabled",
+    "CacheClusterSize": "cache_cluster_size",
+    "CacheDataEncrypted": "cache_data_encrypted",
+    "CacheTtlInSeconds": "cache_ttl_in_seconds",
+    "CachingEnabled": "caching_enabled",
+    "CanarySetting": "canary_setting",
+    "ClientCertificateId": "client_certificate_id",
+    "DataTraceEnabled": "data_trace_enabled",
+    "DeploymentId": "deployment_id",
+    "Description": "description",
+    "DestinationArn": "destination_arn",
+    "DocumentationVersion": "documentation_version",
+    "Format": "format",
+    "HttpMethod": "http_method",
+    "Key": "key",
+    "LoggingLevel": "logging_level",
+    "MethodSettings": "method_settings",
+    "MetricsEnabled": "metrics_enabled",
+    "PercentTraffic": "percent_traffic",
+    "ResourcePath": "resource_path",
+    "RestApiId": "rest_api_id",
+    "StageName": "stage_name",
+    "StageVariableOverrides": "stage_variable_overrides",
+    "Tags": "tags",
+    "ThrottlingBurstLimit": "throttling_burst_limit",
+    "ThrottlingRateLimit": "throttling_rate_limit",
+    "TracingEnabled": "tracing_enabled",
+    "UseStageCache": "use_stage_cache",
+    "Value": "value",
+    "Variables": "variables"
+   },
+   "ref": {
+    "attributes": [
+     "stage_name"
+    ],
+    "composite": false,
+    "source": "cfnRefIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigateway_stage"
+  }
+ },
+ "overrides": {}
+}

@@ -1,0 +1,319 @@
+{
+ "resources": {
+  "AWS::DynamoDB::GlobalTable": {
+   "attributes": {
+    "Arn": "arn",
+    "StreamArn": "stream_arn",
+    "TableId": "table_id"
+   },
+   "binding": "aws_dynamodb.CcGlobalTable",
+   "className": "CcGlobalTable",
+   "coercions": [
+    {
+     "kind": "set",
+     "path": "AttributeDefinitions"
+    },
+    {
+     "kind": "set",
+     "path": "GlobalSecondaryIndexes"
+    },
+    {
+     "kind": "list",
+     "path": "GlobalSecondaryIndexes[].KeySchema"
+    },
+    {
+     "kind": "set",
+     "path": "GlobalSecondaryIndexes[].Projection.NonKeyAttributes"
+    },
+    {
+     "kind": "set",
+     "path": "GlobalTableWitnesses"
+    },
+    {
+     "kind": "list",
+     "path": "KeySchema"
+    },
+    {
+     "kind": "set",
+     "path": "LocalSecondaryIndexes"
+    },
+    {
+     "kind": "list",
+     "path": "LocalSecondaryIndexes[].KeySchema"
+    },
+    {
+     "kind": "set",
+     "path": "LocalSecondaryIndexes[].Projection.NonKeyAttributes"
+    },
+    {
+     "kind": "set",
+     "path": "Replicas"
+    },
+    {
+     "kind": "set",
+     "path": "Replicas[].GlobalSecondaryIndexes"
+    },
+    {
+     "kind": "json-string",
+     "path": "Replicas[].ReplicaStreamSpecification.ResourcePolicy.PolicyDocument"
+    },
+    {
+     "kind": "set",
+     "path": "Replicas[].ReplicaStreamSpecification.Tags"
+    },
+    {
+     "kind": "json-string",
+     "path": "Replicas[].ResourcePolicy.PolicyDocument"
+    },
+    {
+     "kind": "set",
+     "path": "Replicas[].Tags"
+    },
+    {
+     "kind": "set",
+     "path": "VectorIndexes"
+    },
+    {
+     "kind": "set",
+     "path": "VectorIndexes[].Projection.NonKeyAttributes"
+    },
+    {
+     "kind": "set",
+     "path": "VectorIndexes[].SearchSchema"
+    }
+   ],
+   "module": "aws-dynamodb",
+   "properties": {
+    "ApproximateCreationDateTimePrecision": "approximate_creation_date_time_precision",
+    "AttributeDefinitions": "attribute_definitions",
+    "AttributeName": "attribute_name",
+    "AttributeType": "attribute_type",
+    "BillingMode": "billing_mode",
+    "ContributorInsightsSpecification": "contributor_insights_specification",
+    "DeletionProtectionEnabled": "deletion_protection_enabled",
+    "Dimensions": "dimensions",
+    "DisableScaleIn": "disable_scale_in",
+    "DisassociationProtectionEnabled": "disassociation_protection_enabled",
+    "DistanceFunction": "distance_function",
+    "Enabled": "enabled",
+    "GlobalSecondaryIndexes": "global_secondary_indexes",
+    "GlobalTableSettingsReplicationMode": "global_table_settings_replication_mode",
+    "GlobalTableSourceArn": "global_table_source_arn",
+    "GlobalTableWitnesses": "global_table_witnesses",
+    "IndexName": "index_name",
+    "KMSMasterKeyId": "kms_master_key_id",
+    "Key": "key",
+    "KeySchema": "key_schema",
+    "KeyType": "key_type",
+    "KinesisStreamSpecification": "kinesis_stream_specification",
+    "LocalSecondaryIndexes": "local_secondary_indexes",
+    "MaxCapacity": "max_capacity",
+    "MaxReadRequestUnits": "max_read_request_units",
+    "MaxWriteRequestUnits": "max_write_request_units",
+    "MinCapacity": "min_capacity",
+    "Mode": "mode",
+    "MultiRegionConsistency": "multi_region_consistency",
+    "NonKeyAttributes": "non_key_attributes",
+    "PointInTimeRecoveryEnabled": "point_in_time_recovery_enabled",
+    "PointInTimeRecoverySpecification": "point_in_time_recovery_specification",
+    "PolicyDocument": "policy_document",
+    "Projection": "projection",
+    "ProjectionType": "projection_type",
+    "ReadCapacityAutoScalingSettings": "read_capacity_auto_scaling_settings",
+    "ReadCapacityUnits": "read_capacity_units",
+    "ReadOnDemandThroughputSettings": "read_on_demand_throughput_settings",
+    "ReadProvisionedThroughputSettings": "read_provisioned_throughput_settings",
+    "ReadUnitsPerSecond": "read_units_per_second",
+    "RecoveryPeriodInDays": "recovery_period_in_days",
+    "Region": "region",
+    "ReplicaStreamSpecification": "replica_stream_specification",
+    "Replicas": "replicas",
+    "ResourcePolicy": "resource_policy",
+    "SSEEnabled": "sse_enabled",
+    "SSESpecification": "sse_specification",
+    "SSEType": "sse_type",
+    "ScaleInCooldown": "scale_in_cooldown",
+    "ScaleOutCooldown": "scale_out_cooldown",
+    "SearchSchema": "search_schema",
+    "SearchSchemaElementType": "search_schema_element_type",
+    "SeedCapacity": "seed_capacity",
+    "StreamArn": "stream_arn",
+    "StreamSpecification": "stream_specification",
+    "StreamViewType": "stream_view_type",
+    "TableClass": "table_class",
+    "TableName": "table_name",
+    "TableType": "table_type",
+    "Tags": "tags",
+    "TargetTrackingScalingPolicyConfiguration": "target_tracking_scaling_policy_configuration",
+    "TargetValue": "target_value",
+    "TimeToLiveSpecification": "time_to_live_specification",
+    "Value": "value",
+    "VectorAttribute": "vector_attribute",
+    "VectorIndexes": "vector_indexes",
+    "WarmThroughput": "warm_throughput",
+    "WriteCapacityAutoScalingSettings": "write_capacity_auto_scaling_settings",
+    "WriteOnDemandThroughputSettings": "write_on_demand_throughput_settings",
+    "WriteProvisionedThroughputSettings": "write_provisioned_throughput_settings",
+    "WriteUnitsPerSecond": "write_units_per_second"
+   },
+   "ref": {
+    "attributes": [
+     "table_name"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_dynamodb_global_table"
+  },
+  "AWS::DynamoDB::Table": {
+   "attributes": {
+    "Arn": "arn",
+    "StreamArn": "stream_arn"
+   },
+   "binding": "aws_dynamodb.CcTable",
+   "className": "CcTable",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "AttributeDefinitions"
+    },
+    {
+     "kind": "list",
+     "path": "GlobalSecondaryIndexes"
+    },
+    {
+     "kind": "list",
+     "path": "GlobalSecondaryIndexes[].KeySchema"
+    },
+    {
+     "kind": "list",
+     "path": "GlobalSecondaryIndexes[].Projection.NonKeyAttributes"
+    },
+    {
+     "kind": "list",
+     "path": "ImportSourceSpecification.InputFormatOptions.Csv.HeaderList"
+    },
+    {
+     "kind": "json-string",
+     "path": "KeySchema"
+    },
+    {
+     "kind": "list",
+     "path": "LocalSecondaryIndexes"
+    },
+    {
+     "kind": "list",
+     "path": "LocalSecondaryIndexes[].KeySchema"
+    },
+    {
+     "kind": "list",
+     "path": "LocalSecondaryIndexes[].Projection.NonKeyAttributes"
+    },
+    {
+     "kind": "json-string",
+     "path": "ResourcePolicy.PolicyDocument"
+    },
+    {
+     "kind": "json-string",
+     "path": "StreamSpecification.ResourcePolicy.PolicyDocument"
+    },
+    {
+     "kind": "set",
+     "path": "StreamSpecification.Tags"
+    },
+    {
+     "kind": "list",
+     "path": "Tags"
+    },
+    {
+     "kind": "set",
+     "path": "VectorIndexes"
+    },
+    {
+     "kind": "list",
+     "path": "VectorIndexes[].Projection.NonKeyAttributes"
+    },
+    {
+     "kind": "set",
+     "path": "VectorIndexes[].SearchSchema"
+    }
+   ],
+   "module": "aws-dynamodb",
+   "properties": {
+    "ApproximateCreationDateTimePrecision": "approximate_creation_date_time_precision",
+    "AttributeDefinitions": "attribute_definitions",
+    "AttributeName": "attribute_name",
+    "AttributeType": "attribute_type",
+    "BillingMode": "billing_mode",
+    "ContributorInsightsSpecification": "contributor_insights_specification",
+    "Csv": "csv",
+    "DeletionProtectionEnabled": "deletion_protection_enabled",
+    "Delimiter": "delimiter",
+    "Dimensions": "dimensions",
+    "DistanceFunction": "distance_function",
+    "Enabled": "enabled",
+    "GlobalSecondaryIndexes": "global_secondary_indexes",
+    "HeaderList": "header_list",
+    "ImportSourceSpecification": "import_source_specification",
+    "IndexName": "index_name",
+    "InputCompressionType": "input_compression_type",
+    "InputFormat": "input_format",
+    "InputFormatOptions": "input_format_options",
+    "KMSMasterKeyId": "kms_master_key_id",
+    "Key": "key",
+    "KeySchema": "key_schema",
+    "KeyType": "key_type",
+    "KinesisStreamSpecification": "kinesis_stream_specification",
+    "LocalSecondaryIndexes": "local_secondary_indexes",
+    "MaxReadRequestUnits": "max_read_request_units",
+    "MaxWriteRequestUnits": "max_write_request_units",
+    "Mode": "mode",
+    "NonKeyAttributes": "non_key_attributes",
+    "OnDemandThroughput": "on_demand_throughput",
+    "PointInTimeRecoveryEnabled": "point_in_time_recovery_enabled",
+    "PointInTimeRecoverySpecification": "point_in_time_recovery_specification",
+    "PolicyDocument": "policy_document",
+    "Projection": "projection",
+    "ProjectionType": "projection_type",
+    "ProvisionedThroughput": "provisioned_throughput",
+    "ReadCapacityUnits": "read_capacity_units",
+    "ReadUnitsPerSecond": "read_units_per_second",
+    "RecoveryPeriodInDays": "recovery_period_in_days",
+    "ResourcePolicy": "resource_policy",
+    "S3Bucket": "s3_bucket",
+    "S3BucketOwner": "s3_bucket_owner",
+    "S3BucketSource": "s3_bucket_source",
+    "S3KeyPrefix": "s3_key_prefix",
+    "SSEEnabled": "sse_enabled",
+    "SSESpecification": "sse_specification",
+    "SSEType": "sse_type",
+    "SearchSchema": "search_schema",
+    "SearchSchemaElementType": "search_schema_element_type",
+    "StreamArn": "stream_arn",
+    "StreamSpecification": "stream_specification",
+    "StreamViewType": "stream_view_type",
+    "TableClass": "table_class",
+    "TableName": "table_name",
+    "Tags": "tags",
+    "TimeToLiveSpecification": "time_to_live_specification",
+    "Value": "value",
+    "VectorAttribute": "vector_attribute",
+    "VectorIndexes": "vector_indexes",
+    "WarmThroughput": "warm_throughput",
+    "WriteCapacityUnits": "write_capacity_units",
+    "WriteUnitsPerSecond": "write_units_per_second"
+   },
+   "ref": {
+    "attributes": [
+     "table_name"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_dynamodb_table"
+  }
+ },
+ "overrides": {}
+}

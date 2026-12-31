@@ -475,8 +475,10 @@ def _spec_with_deploy_prior() -> Spec:
     raw = yaml.safe_load(SPEC_PATH.read_text())
     raw = copy.deepcopy(raw)
     for arm in ARMS:
+        # The spec model refuses a bridge command that is not awscdk's.
+        label = "awscdk" if arm == "bridge" else arm
         raw["instruction"]["per_arm"][arm]["output_contract"]["deploy_command"] = (
-            f"echo deploying-{arm} && terraform apply -input=false -auto-approve"
+            f"echo deploying-{label} && terraform apply -input=false -auto-approve"
         )
     raw["steps"][1]["pre_invoke"] = {"deploy_prior": True, "timeout_sec": 2400.0}
     return Spec.model_validate(raw)

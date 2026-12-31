@@ -11,7 +11,7 @@ import pytest
 
 from gates.bridge_projection_parity import enabled_specs, fixtures
 
-SOURCE_RE = re.compile(r"<<'TS'\n(.*?)\nTS\n", re.S)
+SOURCE_RE = re.compile(r"<<'(TS|SRC)'\n(.*?)\n\1\n", re.S)
 
 # (spec, fixture) -> the text the bridge source adds to awscdk's.
 ADDITIONS = {
@@ -31,7 +31,12 @@ CASES = [
 
 
 def _source(path: Path) -> str:
-    return "\n".join(SOURCE_RE.findall(path.read_text()))
+    text = path.read_text()
+    source = "\n".join(body for _, body in SOURCE_RE.findall(text))
+    # Two empty sources are equal, so a heredoc this cannot read would compare
+    # nothing. Only a fixture that runs the reference solve.sh has no source.
+    assert source or 'solve.sh"' in text, f"no source heredoc in {path}"
+    return source
 
 
 @pytest.mark.parametrize(("spec_id", "name", "ours", "theirs"), CASES)

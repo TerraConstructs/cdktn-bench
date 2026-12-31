@@ -237,6 +237,6 @@ def test_reference_role_lookups_name_the_stub_role():
         and "cfn-exec-role" not in p.read_text()
     ]
     # An equipping-level task mirrors its bare sibling's references.
-    assert len([p for p in refs if _is_bare(p)]) == 4, refs
+    assert len([p for p in refs if _is_bare(p)]) == 5, refs
     for path in refs:
         assert f'"{aws_stub.GATE_ROLE}"' in path.read_text(), path

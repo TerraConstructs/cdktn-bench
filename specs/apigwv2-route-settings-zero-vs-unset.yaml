@@ -124,10 +124,12 @@ arms:
       lambda module's own `allowed_triggers` would make the two module calls
       reference each other.
   bridge:
-    enabled: false
-    state: not_wired
+    enabled: true
     reason: >
-      Only a reference, fixtures and a projection golden are missing.
+      The HTTP API, route, Lambda integration, permission and stage synthesize
+      and plan on the Terraform backend with the awscdk arm's own source.
+      Nothing is deployed: this spec checks synthesis and grading, and is not
+      evidence about CloudFormation against Terraform.
 
 instruction:
   shared_body: |
@@ -165,6 +167,14 @@ instruction:
         plan_command: >-
           terraform init && terraform validate && terraform plan -out=plan.tfplan
           && terraform show -json plan.tfplan > plan.json
+        json_fields: []
+    bridge:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
         json_fields: []
 
 # --- ORACLE MUST TOLERATE / DEFEND (operator-facing, adding-scenarios.md

@@ -12,6 +12,7 @@ import yaml
 from pydantic import ValidationError
 
 import gen
+from gates.bridge_projection_parity import enabled_specs
 from gates.emit_result import read_verifier_void
 from spec_model import BRIDGE_ARTIFACT_PATH, Spec, bridge_language_line, load_spec
 from verifier_harness import Box
@@ -19,7 +20,7 @@ from verifier_harness import Box
 SPECS = gen.REPO_ROOT / "specs"
 SG = "named-resource-replacement"
 S3N = "s3-notification-on-unowned-bucket"
-PILOTS = (SG, S3N, "s3-bucket-hardening-decomposition")
+ENABLED = [s.id for s in enabled_specs()]
 
 
 def raw(spec_id: str) -> dict:
@@ -99,7 +100,7 @@ def test_a_state_that_contradicts_itself_is_refused(arm: dict) -> None:
 # --- what the agent sees ------------------------------------------------------
 
 
-@pytest.mark.parametrize("spec_id", PILOTS)
+@pytest.mark.parametrize("spec_id", ENABLED)
 def test_the_workspace_differs_from_awscdks_only_in_the_backend(spec_id: str) -> None:
     spec = spec_of(spec_id)
     ours, theirs = (gen.task_dir(spec, a) / "environment/workspace" for a in ("bridge", "awscdk"))
@@ -111,7 +112,7 @@ def test_the_workspace_differs_from_awscdks_only_in_the_backend(spec_id: str) ->
     assert not (ours / "lib/example-stack.ts").exists()
 
 
-@pytest.mark.parametrize("spec_id", PILOTS)
+@pytest.mark.parametrize("spec_id", ENABLED)
 def test_the_tickets_differ_only_in_the_language_line(spec_id: str) -> None:
     spec = spec_of(spec_id)
     ours, theirs = (gen.task_dir(spec, a) for a in ("bridge", "awscdk"))
@@ -126,7 +127,7 @@ def test_the_tickets_differ_only_in_the_language_line(spec_id: str) -> None:
 # --- what the verifier runs ---------------------------------------------------
 
 
-@pytest.mark.parametrize("spec_id", PILOTS)
+@pytest.mark.parametrize("spec_id", ENABLED)
 def test_no_harness_terraform_runs_in_the_stack_directory(spec_id: str) -> None:
     """The deploy engine refuses a stack directory holding `.terraform` or a lock
     file, so a harness `init` there would break the next deploy or destroy."""
@@ -165,6 +166,19 @@ def test_a_gate_without_the_packages_skips_with_a_reason(tmp_path: Path, monkeyp
     why = gen.bridge_gate_skip(spec, "bridge")
     assert why and "bridge_tarballs.py stage" in why
     assert gen.bridge_gate_skip(spec, "awscdk") is None
+
+
+@pytest.mark.parametrize(("version", "skips"), [("1.15.8", True), ("1.17.3", False)])
+def test_a_gate_on_another_terraform_skips_instead_of_failing(
+    version: str, skips: bool, tmp_path: Path, monkeypatch
+) -> None:
+    fake = tmp_path / "terraform"
+    fake.write_text(f"#!/bin/sh\necho '{{\"terraform_version\": \"{version}\"}}'\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    why = gen.bridge_terraform_mismatch()
+    assert bool(why) is skips
+    assert not skips or (version in why and "1.17.3" in why)
 
 
 def test_the_seed_digest_of_the_other_arms_ignores_this_one() -> None:

@@ -1,0 +1,231 @@
+{
+ "resources": {
+  "AWS::ApiGatewayV2::Api": {
+   "attributes": {
+    "ApiEndpoint": "api_endpoint",
+    "ApiId": "api_id",
+    "ExecuteApiArn": "execute_api_arn"
+   },
+   "binding": "aws_apigatewayv2.CcApi",
+   "className": "CcApi",
+   "coercions": [
+    {
+     "kind": "json-string",
+     "path": "Body"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.AllowHeaders"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.AllowMethods"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.AllowOrigins"
+    },
+    {
+     "kind": "list",
+     "path": "CorsConfiguration.ExposeHeaders"
+    },
+    {
+     "kind": "map",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-apigatewayv2",
+   "properties": {
+    "AllowCredentials": "allow_credentials",
+    "AllowHeaders": "allow_headers",
+    "AllowMethods": "allow_methods",
+    "AllowOrigins": "allow_origins",
+    "ApiKeySelectionExpression": "api_key_selection_expression",
+    "BasePath": "base_path",
+    "Body": "body",
+    "BodyS3Location": "body_s3_location",
+    "Bucket": "bucket",
+    "CorsConfiguration": "cors_configuration",
+    "CredentialsArn": "credentials_arn",
+    "Description": "description",
+    "DisableExecuteApiEndpoint": "disable_execute_api_endpoint",
+    "DisableSchemaValidation": "disable_schema_validation",
+    "Etag": "etag",
+    "ExposeHeaders": "expose_headers",
+    "FailOnWarnings": "fail_on_warnings",
+    "IpAddressType": "ip_address_type",
+    "Key": "key",
+    "MaxAge": "max_age",
+    "Name": "name",
+    "ProtocolType": "protocol_type",
+    "RouteKey": "route_key",
+    "RouteSelectionExpression": "route_selection_expression",
+    "Tags": "tags",
+    "Target": "target",
+    "Version": "version"
+   },
+   "ref": {
+    "attributes": [
+     "api_id"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigatewayv2_api"
+  },
+  "AWS::ApiGatewayV2::Integration": {
+   "attributes": {
+    "IntegrationId": "integration_id"
+   },
+   "binding": "aws_apigatewayv2.CcIntegration",
+   "className": "CcIntegration",
+   "coercions": [
+    {
+     "kind": "map",
+     "path": "RequestParameters"
+    },
+    {
+     "kind": "map",
+     "path": "RequestTemplates"
+    },
+    {
+     "kind": "map",
+     "path": "ResponseParameters"
+    },
+    {
+     "kind": "list",
+     "path": "ResponseParameters{}.ResponseParameters"
+    }
+   ],
+   "module": "aws-apigatewayv2",
+   "properties": {
+    "ApiId": "api_id",
+    "ConnectionId": "connection_id",
+    "ConnectionType": "connection_type",
+    "ContentHandlingStrategy": "content_handling_strategy",
+    "CredentialsArn": "credentials_arn",
+    "Description": "description",
+    "Destination": "destination",
+    "IntegrationMethod": "integration_method",
+    "IntegrationSubtype": "integration_subtype",
+    "IntegrationType": "integration_type",
+    "IntegrationUri": "integration_uri",
+    "PassthroughBehavior": "passthrough_behavior",
+    "PayloadFormatVersion": "payload_format_version",
+    "RequestParameters": "request_parameters",
+    "RequestTemplates": "request_templates",
+    "ResponseParameters": "response_parameters",
+    "ServerNameToVerify": "server_name_to_verify",
+    "Source": "source",
+    "TemplateSelectionExpression": "template_selection_expression",
+    "TimeoutInMillis": "timeout_in_millis",
+    "TlsConfig": "tls_config"
+   },
+   "ref": {
+    "attributes": [
+     "integration_id"
+    ],
+    "composite": false,
+    "source": "cfnRefIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigatewayv2_integration"
+  },
+  "AWS::ApiGatewayV2::Route": {
+   "attributes": {
+    "RouteId": "route_id"
+   },
+   "binding": "aws_apigatewayv2.CcRoute",
+   "className": "CcRoute",
+   "coercions": [
+    {
+     "kind": "list",
+     "path": "AuthorizationScopes"
+    },
+    {
+     "kind": "json-string",
+     "path": "RequestModels"
+    },
+    {
+     "kind": "json-string",
+     "path": "RequestParameters"
+    }
+   ],
+   "module": "aws-apigatewayv2",
+   "properties": {
+    "ApiId": "api_id",
+    "ApiKeyRequired": "api_key_required",
+    "AuthorizationScopes": "authorization_scopes",
+    "AuthorizationType": "authorization_type",
+    "AuthorizerId": "authorizer_id",
+    "ModelSelectionExpression": "model_selection_expression",
+    "OperationName": "operation_name",
+    "RequestModels": "request_models",
+    "RequestParameters": "request_parameters",
+    "RouteKey": "route_key",
+    "RouteResponseSelectionExpression": "route_response_selection_expression",
+    "Target": "target"
+   },
+   "ref": {
+    "attributes": [
+     "route_id"
+    ],
+    "composite": false,
+    "source": "cfnRefIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigatewayv2_route"
+  },
+  "AWS::ApiGatewayV2::Stage": {
+   "attributes": {},
+   "binding": "aws_apigatewayv2.CcStage",
+   "className": "CcStage",
+   "coercions": [
+    {
+     "kind": "json-string",
+     "path": "RouteSettings"
+    },
+    {
+     "kind": "json-string",
+     "path": "StageVariables"
+    },
+    {
+     "kind": "json-string",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-apigatewayv2",
+   "properties": {
+    "AccessLogSettings": "access_log_settings",
+    "ApiId": "api_id",
+    "AutoDeploy": "auto_deploy",
+    "ClientCertificateId": "client_certificate_id",
+    "DataTraceEnabled": "data_trace_enabled",
+    "DefaultRouteSettings": "default_route_settings",
+    "DeploymentId": "deployment_id",
+    "Description": "description",
+    "DestinationArn": "destination_arn",
+    "DetailedMetricsEnabled": "detailed_metrics_enabled",
+    "Format": "format",
+    "LoggingLevel": "logging_level",
+    "RouteSettings": "route_settings",
+    "StageName": "stage_name",
+    "StageVariables": "stage_variables",
+    "Tags": "tags",
+    "ThrottlingBurstLimit": "throttling_burst_limit",
+    "ThrottlingRateLimit": "throttling_rate_limit"
+   },
+   "ref": {
+    "attributes": [
+     "stage_name"
+    ],
+    "composite": false,
+    "source": "cfnRefIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_apigatewayv2_stage"
+  }
+ },
+ "overrides": {}
+}

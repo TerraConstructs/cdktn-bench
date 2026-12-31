@@ -986,7 +986,8 @@ arm"). To enable it on a spec:
 
 Host gates need terraform 1.17.3, the pinned version: an older one rejects the
 `lifecycle.destroy` argument the backend emits for retained resources. A mise user
-sets `MISE_TERRAFORM_VERSION=1.17.3`, because the shims reorder `PATH`.
+sets `MISE_TERRAFORM_VERSION=1.17.3`, because the shims reorder `PATH`. With any
+other version the gates report the arm as SKIP (`gen.bridge_terraform_mismatch`).
 
 ---
 
