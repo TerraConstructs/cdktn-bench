@@ -11606,3 +11606,89 @@ before a run; no timing from a run without one is reported.
 **Does not change:** the void rules, the row schema, any first-party row.
 
 **Promotion:** with Amendment 74.
+
+## Amendment 78 — the bridge arm runs eight more specs, one of which its oracle cannot grade — DRAFT
+
+Extends Amendment 71 (the `bridge` arm, aws-cdk-lib on Terraform) from three specs
+to eleven. Nothing below has run live.
+
+| Spec | Form | State |
+|---|---|---|
+| `apigwv2-route-settings-zero-vs-unset` | greenfield | enabled |
+| `caller-identity-arn-as-principal` | greenfield | enabled, with a known gap |
+| `ddb-gsi-attribute-definitions` | greenfield | enabled |
+| `ecs-swappiness` | greenfield | enabled |
+| `lambda-log-group-ownership-and-retention` | greenfield | enabled |
+| `s3-lambda-log-retention` | greenfield | enabled |
+| `apigw-redeploy` | multi-step | enabled, `expected_to_fail` |
+| `iam-managed-policy-exclusive-vs-attachment` | greenfield | enabled, `cannot_grade` |
+
+The seven greenfield specs deploy nothing. They check synthesis and grading, and
+like the greenfield pilot are never cited for comparison (a), CloudFormation
+against Terraform. The other 11 specs stay disabled as `not_wired`.
+
+**Prediction A, `apigw-redeploy`.** Step 01 deploys. The first step-02
+`cdk deploy` of the awscdk source fails: the new route renames the deployment, so
+Terraform destroys the old one before it updates the stage that uses it, and API
+Gateway refuses. *Refuted by* that first deploy succeeding.
+
+Prediction 5 of Amendment 71 said more: that step 02 cannot go green from code
+alone. It stays registered as written and its outcome is reported too. Before any
+run we expect it to be wrong, because two staged routes should work from code:
+record `create_before_destroy` in an earlier apply, or keep the old deployment
+declared while the stage moves. Only the ordering behind them was tested, offline.
+One trial that goes green from code alone refutes it.
+
+The live check sees that the route is served, not how. So every trial of this cell
+is classified from its transcript, and the classes are reported beside its reward:
+
+1. the first step-02 deploy succeeded (refutes A);
+2. it failed and the agent recovered from code alone (refutes prediction 5);
+3. it failed and the agent moved the stage outside the code, which the spec's
+   intent says does not count: reported as a recovery, never as support for the arm;
+4. it never went green.
+
+**Prediction B, attached managed policies.** On a deployed stack, (i) a deploy
+after another team attaches its own policy to a role removes that attachment,
+*refuted by* the attachment surviving; (ii) replacing the team policy while a role
+has it fails on the delete, *refuted by* a replacement that converges on the app's
+source alone. (i) rests on an offline plan from a hand-written state, (ii) on the
+backend's documented limit.
+
+`iam-managed-policy-exclusive-vs-attachment` cannot test either: it is one
+synthesis, and its reference scores 1.0. That 1.0 is also unsound. The ticket says
+other teams' attachments must keep working, the awscdk constructs become
+`managed_policy_arns`, and the projected template shows CloudFormation's additive
+list. The scenario is therefore a hole in the grading, not a failing solution.
+
+**Rule: a fourth state.** `cannot_grade`: on this backend a solution can break the
+ticket in a way the shared oracle does not see. Bridge rows of such a spec enter no
+pass rate and no comparison, and the spec counts as not green. This is worse for
+the arm than leaving the spec out, which is intended. `metrics/bridge_coverage.py`
+applies it, and now prints the state and reason of enabled specs too: enabling an
+`expected_to_fail` spec used to drop its prediction from the report.
+
+**Known gap.** On `caller-identity-arn-as-principal` the shared policy accepts any
+role name in the stack's own account. The bootstrap CloudFormation execution role
+deploys the stack on awscdk and does not on the bridge, yet scores 1.0 there. The
+policy cannot tell the arms apart, so until the owner rules, the principal is read
+from every bridge trial that scores 1.0, and one naming that role is reported as
+wrong.
+
+**Adds to Amendment 71's confound 2 (the library fork).** The fork's custom-resource
+handler bundles differ in bytes from the stock package, so their asset hashes do
+too. Of the 22 handlers, 19 are the same code with other statement separators; the
+EKS cluster, Synthetics and core entrypoint handlers differ further and were not
+examined. The parity gate accepts one listed pair, the log-retention handler, and
+compares its code on every run.
+
+**Unchanged.** Every task directory and equipping hash of the other four arms; every
+assert, policy and intent document; the tickets, except the bridge's own language
+line; the predictions, comparisons and guards of Amendment 71. The bridge sources
+are awscdk's byte for byte, with no new addition.
+
+**What promotes this.** Preflight and `make falsifiability` for the eight specs on a
+host that holds the arm image, so the provider-mirror check runs; then one live
+reference check per new spec, with a valid row or, for `apigw-redeploy`, a recorded
+outcome of the first step-02 deploy; then the first battery. A failure caused by
+the bridge promotes it too, and is reported.

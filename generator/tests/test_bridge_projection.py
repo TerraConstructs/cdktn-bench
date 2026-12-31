@@ -26,12 +26,16 @@ import gen
 from gates.bridge_projection_parity import (
     GOLDENS,
     MAP_EXCERPT,
+    REFUSED_AT_SYNTH,
+    REFUSED_BY_THE_LIBRARY,
     TEMPLATE,
     TERRAFORM,
     differences,
     enabled_specs,
     fixtures,
+    handler_code,
     normalise,
+    paired_fixtures,
     projection_module,
 )
 from spec_model import load_spec
@@ -56,9 +60,14 @@ def pair_id(path: Path) -> str:
     return f"{path.parent.name}/{path.name}"
 
 
-def test_every_fixture_of_every_enabled_spec_has_a_pair() -> None:
-    expected = {f"{spec.id}/{name}" for spec in enabled_specs() for name in fixtures(spec)}
+def test_every_fixture_that_synthesizes_has_a_pair() -> None:
+    expected = {f"{spec.id}/{name}" for spec in enabled_specs() for name in paired_fixtures(spec)}
     assert {pair_id(p) for p in PAIRS} == expected
+
+
+def test_every_refused_fixture_exists() -> None:
+    known = {(spec.id, name) for spec in enabled_specs() for name in fixtures(spec)}
+    assert set(REFUSED_AT_SYNTH) | set(REFUSED_BY_THE_LIBRARY) <= known
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=pair_id)
@@ -66,6 +75,30 @@ def test_the_projection_equals_the_stock_template(pair: Path) -> None:
     projected = project(json.loads((pair / TERRAFORM).read_text()))
     stock = json.loads((pair / TEMPLATE).read_text())
     assert differences(normalise(projected), normalise(stock)) == []
+
+
+def test_a_changed_handler_is_not_the_same_code() -> None:
+    stock = '"use strict";var a=1,b=2;function f(){g(),h()}module.exports=f'
+    fork = '"use strict";var a=1;var b=2;function f(){g();h()}module.exports=f;0&&(module.exports={f});\n'
+    assert handler_code(fork) == handler_code(stock)
+    assert handler_code(fork.replace("b=2", "b=3")) != handler_code(stock)
+
+
+@pytest.mark.parametrize("file", [TERRAFORM, TEMPLATE])
+def test_a_new_route_renames_the_deployment_on_both_backends(file: str) -> None:
+    """`normalise` drops the hash from the deployment's logical id, so a hash that
+    stopped following the API's shape would otherwise go unseen."""
+    def deployment(fixture: str) -> str:
+        document = json.loads((GOLDENS / "apigw-redeploy" / fixture / file).read_text())
+        if file == TERRAFORM:
+            (name,) = document["resource"]["awscc_apigateway_deployment"]
+        else:
+            (name,) = [k for k, r in document["Resources"].items() if r["Type"] == "AWS::ApiGateway::Deployment"]
+        return name
+
+    first, second = deployment("01-initial-deploy"), deployment("reference")
+    assert re.fullmatch(r"RedeployApiDeployment217F5DB8[0-9a-f]{32}", first)
+    assert first[:-32] == second[:-32] and first != second
 
 
 def test_map_names_agree_without_case_and_separators() -> None:

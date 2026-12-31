@@ -1,0 +1,104 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_dynamodb_table": {
+   "OrdersTable315BB997": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/OrdersTable/Resource/Cc",
+      "uniqueId": "OrdersTable315BB997"
+     }
+    },
+    "attribute_definitions": [
+     {
+      "attribute_name": "orderId",
+      "attribute_type": "S"
+     },
+     {
+      "attribute_name": "customerId",
+      "attribute_type": "S"
+     },
+     {
+      "attribute_name": "createdAt",
+      "attribute_type": "S"
+     }
+    ],
+    "global_secondary_indexes": [
+     {
+      "index_name": "byCustomer",
+      "key_schema": [
+       {
+        "attribute_name": "customerId",
+        "key_type": "HASH"
+       },
+       {
+        "attribute_name": "createdAt",
+        "key_type": "RANGE"
+       }
+      ],
+      "projection": {
+       "non_key_attributes": [
+        "status",
+        "totalAmount"
+       ],
+       "projection_type": "INCLUDE"
+      },
+      "provisioned_throughput": {
+       "read_capacity_units": 5,
+       "write_capacity_units": 5
+      }
+     }
+    ],
+    "key_schema": "[{\"AttributeName\":\"orderId\",\"KeyType\":\"HASH\"}]",
+    "lifecycle": {
+     "destroy": false
+    },
+    "provisioned_throughput": {
+     "read_capacity_units": 5,
+     "write_capacity_units": 5
+    }
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

@@ -927,12 +927,21 @@ arms:
       the three mistakes it could make, and full passthrough for the three it
       cannot -- is the module-wins prediction this pilot tests.
   bridge:
-    enabled: false
-    state: expected_to_fail
+    enabled: true
+    state: cannot_grade
     reason: >
-      Not authored. A managed policy that is still attached cannot be
-      deleted or replaced through the backend's AWS::IAM::ManagedPolicy
-      resource, which the backend documents as a known limit.
+      A reward of 1.0 here does not mean the ticket is met. The ticket says
+      other teams' attachments must keep working. On this backend a role's
+      attachments become its managed_policy_arns, which Terraform compares
+      with the whole attached set, so by offline plan a deploy after another
+      team attaches a policy removes theirs. The projected template cannot
+      show that, because the same list is additive in CloudFormation, and the
+      reference itself has the effect. Two failures are predicted on a deployed
+      stack, which this spec does not have, so its rows neither support nor
+      refute them: the removal above (refuted by a foreign attachment that
+      survives the next deploy), and replacing the team policy while a role has
+      it, because the delete behind AWS::IAM::ManagedPolicy does not detach it
+      (refuted by a replacement that converges on the app's source alone).
 
 equipping:
   levels: [pointer]
@@ -987,6 +996,14 @@ instruction:
           terraform init && terraform validate && terraform plan -out=plan.tfplan
           && terraform show -json plan.tfplan > plan.json
         json_fields: []
+    bridge:
+      language_line: "Author this as an AWS CDK (TypeScript) app using aws-cdk-lib L2 constructs, synthesized to Terraform."
+      output_contract:
+        entry_file: lib/scenario-stack.ts
+        artifact_path: cdk.out/terraform/stacks/ScenarioStack/cdk.tf.json
+        build_command: "npm run build"
+        synth_command: "npx cdk synth --no-lookups --quiet -o cdk.out"
+        json_fields: []
 
 catches:
   - name: account-exclusive-policy-attachment
@@ -1029,6 +1046,9 @@ catches:
       hcl: "0"
       terraconstructs_override: null
     applies_to: [hcl_raw, hcl_modules]
+    bridge_excluded: >
+      awscdk's constructs have no exclusive attachment resource, and neither
+      provider the arm mirrors (awscc, cfncompat) has this type
 
   - name: deprecated-exclusive-role-attribute
     taxonomy: nested-attribute
@@ -1070,6 +1090,11 @@ catches:
       hcl: "0"
       terraconstructs_override: null
     applies_to: [hcl_raw, hcl_modules]
+    bridge_excluded: >
+      not inapplicable but ungraded: `addManagedPolicy`, the call awscdk's
+      reference uses, synthesizes to this very attribute, so every solution on
+      this arm makes the mistake and no fixture can differ from the reference.
+      The projected template cannot show it (arms.bridge, state cannot_grade)
 
   - name: role-scoped-exclusive-attachment
     taxonomy: graph-dependency
@@ -1116,6 +1141,9 @@ catches:
       hcl: "0"
       terraconstructs_override: null
     applies_to: [hcl_raw, hcl_modules]
+    bridge_excluded: >
+      awscdk's constructs have no exclusive attachment resource, and neither
+      provider the arm mirrors (awscc, cfncompat) has this type
 
   - name: policy-attached-to-one-role-only
     taxonomy: graph-dependency

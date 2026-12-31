@@ -267,18 +267,21 @@ BRIDGE_DEFAULT_REASON = (
 class BridgeArm(BaseModel):
     """`arms.bridge`: aws-cdk-lib constructs synthesized to Terraform.
 
-    A disabled block says WHICH kind of gap it is, because the three count
+    A disabled block says WHICH kind of gap it is, because they count
     differently in a report. `not_wired`: nobody has authored it, so it says
     nothing about the bridge. `cannot_express`: the toolchain refuses the
     scenario, and `evidence` names the command output that shows it.
     `expected_to_fail`: a documented limit should make a correct solution fail;
     the spec is wired and scored like any other once authored, and an enabled
-    block may carry it too. The last two count as not green wherever a bridge
-    pass rate is printed (metrics/bridge_coverage.py).
+    block may carry it too. `cannot_grade`: a solution can break the ticket on
+    this backend in a way the shared oracle does not see, so a reward of 1.0
+    proves nothing; an enabled block may carry it, and its rows are never counted.
+    The last three count as not green wherever a bridge pass rate is printed
+    (metrics/bridge_coverage.py).
     """
 
     enabled: bool = False
-    state: Literal["not_wired", "cannot_express", "expected_to_fail"] | None = None
+    state: Literal["not_wired", "cannot_express", "expected_to_fail", "cannot_grade"] | None = None
     reason: str = BRIDGE_DEFAULT_REASON
     evidence: str | None = None
 
@@ -288,10 +291,11 @@ class BridgeArm(BaseModel):
             raise ValueError("arms.bridge.reason is required in both directions (SCHEMA.md §1)")
         if not self.enabled and self.state is None:
             self.state = "not_wired"
-        if self.enabled and self.state not in (None, "expected_to_fail"):
+        if self.enabled and self.state not in (None, "expected_to_fail", "cannot_grade"):
             raise ValueError(
                 f"arms.bridge.enabled is true with state {self.state!r}: an enabled "
-                "arm is wired and expressible, so only 'expected_to_fail' may be set"
+                "arm is wired and expressible, so only 'expected_to_fail' or "
+                "'cannot_grade' may be set"
             )
         if (self.state == "cannot_express") != bool(self.evidence and self.evidence.strip()):
             raise ValueError(

@@ -1,0 +1,42 @@
+{
+ "resources": {
+  "AWS::Logs::LogGroup": {
+   "attributes": {
+    "Arn": "arn"
+   },
+   "binding": "aws_logs.CcLogGroup",
+   "className": "CcLogGroup",
+   "coercions": [
+    {
+     "kind": "json-string",
+     "path": "DataProtectionPolicy"
+    },
+    {
+     "kind": "set",
+     "path": "Tags"
+    }
+   ],
+   "module": "aws-logs",
+   "properties": {
+    "DataProtectionPolicy": "data_protection_policy",
+    "Key": "key",
+    "KmsKeyId": "kms_key_id",
+    "LogGroupClass": "log_group_class",
+    "LogGroupName": "log_group_name",
+    "RetentionInDays": "retention_in_days",
+    "Tags": "tags",
+    "Value": "value"
+   },
+   "ref": {
+    "attributes": [
+     "log_group_name"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_logs_log_group"
+  }
+ },
+ "overrides": {}
+}

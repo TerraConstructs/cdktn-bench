@@ -1,0 +1,319 @@
+{
+ "resources": {
+  "AWS::ECS::TaskDefinition": {
+   "attributes": {
+    "TaskDefinitionArn": "task_definition_arn"
+   },
+   "binding": "aws_ecs.CcTaskDefinition",
+   "className": "CcTaskDefinition",
+   "coercions": [
+    {
+     "kind": "set",
+     "path": "ContainerDefinitions"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].Command"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].CredentialSpecs"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].DependsOn"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].DnsSearchDomains"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].DnsServers"
+    },
+    {
+     "kind": "map",
+     "path": "ContainerDefinitions[].DockerLabels"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].DockerSecurityOptions"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].EntryPoint"
+    },
+    {
+     "kind": "set",
+     "path": "ContainerDefinitions[].Environment"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].EnvironmentFiles"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].ExtraHosts"
+    },
+    {
+     "kind": "map",
+     "path": "ContainerDefinitions[].FirelensConfiguration.Options"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].HealthCheck.Command"
+    },
+    {
+     "kind": "set",
+     "path": "ContainerDefinitions[].Links"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].LinuxParameters.Capabilities.Add"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].LinuxParameters.Capabilities.Drop"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].LinuxParameters.Devices"
+    },
+    {
+     "kind": "set",
+     "path": "ContainerDefinitions[].LinuxParameters.Devices[].Permissions"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].LinuxParameters.Tmpfs"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].LinuxParameters.Tmpfs[].MountOptions"
+    },
+    {
+     "kind": "map",
+     "path": "ContainerDefinitions[].LogConfiguration.Options"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].LogConfiguration.SecretOptions"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].MountPoints"
+    },
+    {
+     "kind": "set",
+     "path": "ContainerDefinitions[].PortMappings"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].ResourceRequirements"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].RestartPolicy.IgnoredExitCodes"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].Secrets"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].SystemControls"
+    },
+    {
+     "kind": "list",
+     "path": "ContainerDefinitions[].Ulimits"
+    },
+    {
+     "kind": "set",
+     "path": "ContainerDefinitions[].VolumesFrom"
+    },
+    {
+     "kind": "set",
+     "path": "InferenceAccelerators"
+    },
+    {
+     "kind": "set",
+     "path": "PlacementConstraints"
+    },
+    {
+     "kind": "set",
+     "path": "ProxyConfiguration.ProxyConfigurationProperties"
+    },
+    {
+     "kind": "set",
+     "path": "RequiresCompatibilities"
+    },
+    {
+     "kind": "list",
+     "path": "Tags"
+    },
+    {
+     "kind": "set",
+     "path": "Volumes"
+    },
+    {
+     "kind": "map",
+     "path": "Volumes[].DockerVolumeConfiguration.DriverOpts"
+    },
+    {
+     "kind": "map",
+     "path": "Volumes[].DockerVolumeConfiguration.Labels"
+    }
+   ],
+   "module": "aws-ecs",
+   "properties": {
+    "AccessPointArn": "access_point_arn",
+    "AccessPointId": "access_point_id",
+    "Add": "add",
+    "AppProtocol": "app_protocol",
+    "AttestationPolicy": "attestation_policy",
+    "AuthorizationConfig": "authorization_config",
+    "Autoprovision": "autoprovision",
+    "Capabilities": "capabilities",
+    "Command": "command",
+    "Condition": "condition",
+    "ConfiguredAtLaunch": "configured_at_launch",
+    "ContainerDefinitions": "container_definitions",
+    "ContainerName": "container_name",
+    "ContainerPath": "container_path",
+    "ContainerPort": "container_port",
+    "ContainerPortRange": "container_port_range",
+    "Cpu": "cpu",
+    "CpuArchitecture": "cpu_architecture",
+    "CredentialSpecs": "credential_specs",
+    "CredentialsParameter": "credentials_parameter",
+    "DependsOn": "depends_on",
+    "DeviceName": "device_name",
+    "DeviceType": "device_type",
+    "Devices": "devices",
+    "DisableNetworking": "disable_networking",
+    "DnsSearchDomains": "dns_search_domains",
+    "DnsServers": "dns_servers",
+    "DockerLabels": "docker_labels",
+    "DockerSecurityOptions": "docker_security_options",
+    "DockerVolumeConfiguration": "docker_volume_configuration",
+    "Domain": "domain",
+    "Driver": "driver",
+    "DriverOpts": "driver_opts",
+    "Drop": "drop",
+    "EFSVolumeConfiguration": "efs_volume_configuration",
+    "EnableFaultInjection": "enable_fault_injection",
+    "Enabled": "enabled",
+    "EntryPoint": "entry_point",
+    "Environment": "environment",
+    "EnvironmentFiles": "environment_files",
+    "EphemeralStorage": "ephemeral_storage",
+    "Essential": "essential",
+    "ExecutionRoleArn": "execution_role_arn",
+    "Expression": "expression",
+    "ExtraHosts": "extra_hosts",
+    "FSxWindowsFileServerVolumeConfiguration": "fsx_windows_file_server_volume_configuration",
+    "Family": "family",
+    "FileSystemArn": "file_system_arn",
+    "FileSystemId": "file_system_id",
+    "FilesystemId": "filesystem_id",
+    "FirelensConfiguration": "firelens_configuration",
+    "HardLimit": "hard_limit",
+    "HealthCheck": "health_check",
+    "Host": "host",
+    "HostPath": "host_path",
+    "HostPort": "host_port",
+    "Hostname": "hostname",
+    "IAM": "iam",
+    "IgnoredExitCodes": "ignored_exit_codes",
+    "Image": "image",
+    "InferenceAccelerators": "inference_accelerators",
+    "InitProcessEnabled": "init_process_enabled",
+    "Interactive": "interactive",
+    "Interval": "interval",
+    "IpAddress": "ip_address",
+    "IpcMode": "ipc_mode",
+    "IsolationMode": "isolation_mode",
+    "Key": "key",
+    "Labels": "labels",
+    "Links": "links",
+    "LinuxParameters": "linux_parameters",
+    "LogConfiguration": "log_configuration",
+    "LogDriver": "log_driver",
+    "MaxComputePercent": "max_compute_percent",
+    "MaxSwap": "max_swap",
+    "Memory": "memory",
+    "MemoryReservation": "memory_reservation",
+    "MountOptions": "mount_options",
+    "MountPoints": "mount_points",
+    "Name": "name",
+    "Namespace": "namespace",
+    "NetworkMode": "network_mode",
+    "NvidiaMps": "nvidia_mps",
+    "OperatingSystemFamily": "operating_system_family",
+    "Options": "options",
+    "Permissions": "permissions",
+    "PidMode": "pid_mode",
+    "PlacementConstraints": "placement_constraints",
+    "PortMappings": "port_mappings",
+    "Privileged": "privileged",
+    "Protocol": "protocol",
+    "ProxyConfiguration": "proxy_configuration",
+    "ProxyConfigurationProperties": "proxy_configuration_properties",
+    "PseudoTerminal": "pseudo_terminal",
+    "ReadOnly": "read_only",
+    "ReadonlyRootFilesystem": "readonly_root_filesystem",
+    "RepositoryCredentials": "repository_credentials",
+    "RequiresCompatibilities": "requires_compatibilities",
+    "ResourceRequirements": "resource_requirements",
+    "RestartAttemptPeriod": "restart_attempt_period",
+    "RestartPolicy": "restart_policy",
+    "Retries": "retries",
+    "RootDirectory": "root_directory",
+    "RuntimePlatform": "runtime_platform",
+    "S3FilesVolumeConfiguration": "s3_files_volume_configuration",
+    "Scope": "scope",
+    "SecretOptions": "secret_options",
+    "Secrets": "secrets",
+    "SharedMemorySize": "shared_memory_size",
+    "SharingStrategy": "sharing_strategy",
+    "Size": "size",
+    "SizeInGiB": "size_in_gi_b",
+    "SoftLimit": "soft_limit",
+    "SourceContainer": "source_container",
+    "SourcePath": "source_path",
+    "SourceVolume": "source_volume",
+    "StartPeriod": "start_period",
+    "StartTimeout": "start_timeout",
+    "StopTimeout": "stop_timeout",
+    "Swappiness": "swappiness",
+    "SystemControls": "system_controls",
+    "Tags": "tags",
+    "TaskRoleArn": "task_role_arn",
+    "Timeout": "timeout",
+    "Tmpfs": "tmpfs",
+    "TransitEncryption": "transit_encryption",
+    "TransitEncryptionPort": "transit_encryption_port",
+    "TrustedExecutionConfiguration": "trusted_execution_configuration",
+    "Type": "type",
+    "Ulimits": "ulimits",
+    "User": "user",
+    "Value": "value",
+    "ValueFrom": "value_from",
+    "VersionConsistency": "version_consistency",
+    "Volumes": "volumes",
+    "VolumesFrom": "volumes_from",
+    "WorkingDirectory": "working_directory"
+   },
+   "ref": {
+    "attributes": [
+     "task_definition_arn"
+    ],
+    "composite": false,
+    "source": "primaryIdentifier",
+    "status": "resolved"
+   },
+   "tfType": "awscc_ecs_task_definition"
+  }
+ },
+ "overrides": {}
+}

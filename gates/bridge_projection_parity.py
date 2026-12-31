@@ -2,14 +2,19 @@
 """Does the bridge arm's projection say what CloudFormation would have been told?
 
 The bridge arm is graded on its Terraform JSON projected back to a template
-(generator/bridge_projection_py.py). For every reference and broken fixture of
-every enabled spec this gate synthesizes the same source twice, on the bridge
+(generator/bridge_projection_py.py). For every reference, alternate reference and
+broken fixture of every enabled spec this gate synthesizes the same source twice, on the bridge
 arm and on the awscdk arm's stock toolchain, and requires:
 
 1. both documents equal the committed pair under generator/tests/fixtures/bridge;
 2. the projection equals the stock template, up to `normalise` below;
-3. the forked library without its backend emits the stock template exactly, so a
-   difference between the arms is not a difference between two aws-cdk-libs.
+3. the forked library without its backend emits the stock template exactly, but
+   for the hashes in SAME_HANDLER_ASSETS, so a difference between the arms is not
+   a difference between two aws-cdk-libs.
+
+A fixture in REFUSED_AT_SYNTH has no document to compare: 1 and 2 give way to the
+requirement that synth still refuses it with the listed text. For a fixture in
+REFUSED_BY_THE_LIBRARY every synth of 1 to 3 must refuse it with the listed text.
 
     uv run python -m gates.bridge_projection_parity [--write] [SPEC_ID ...]
 
@@ -50,6 +55,29 @@ TEMPLATE = "template.json"
 STATE_PATH = "/app/project/terraform.ScenarioStack.tfstate"
 # Order carries no meaning in these IAM policy keys, and one element may be bare.
 _IAM_SETS = {"Action", "NotAction", "Resource", "NotResource"}
+# (spec, fixture) -> what the bridge's synth must say. CloudFormation synthesizes
+# these mistakes; here the verifier's synth step fails, which grades 0.0 at tier 0.
+REFUSED_AT_SYNTH = {
+    ("ecs-swappiness", "swappiness-nested-attribute"):
+        "property ContainerDefinitions[0].Swappiness: unknown property",
+}
+# (spec, fixture) -> what the construct library's types or checks refuse before either
+# backend runs, so on both arms the build or synth step fails and grades 0.0 at tier 0.
+REFUSED_BY_THE_LIBRARY = {
+    ("ddb-gsi-attribute-definitions", "include-projection-without-non-key-attributes"):
+        "non-key attributes should be specified when using INCLUDE projection type",
+    ("s3-lambda-log-retention", "log-retention-not-a-valid-enum-value"):
+        "Type '10' is not assignable to type 'RetentionDays | undefined'",
+}
+
+# fork's asset hash -> the stock library's, for a handler both ship with the same
+# code but other statement separators. `handler_differences` compares the two
+# files whenever a fixture uses one; an unlisted pair fails the comparison.
+SAME_HANDLER_ASSETS = {
+    # custom-resource-handlers/dist/aws-logs/log-retention-handler
+    "c9e084a249774d97a978bed2e1976874a70517128a904136b8737f0792322c1f":
+        "2819175352ad1ce0dae768e83fc328fb70fb5f10b4a8ff0ccbcb791f02b0716d",
+}
 
 
 def projection_module() -> dict:
@@ -73,7 +101,9 @@ def fixtures(spec: Spec) -> dict[str, tuple[Path, Path]]:
     for step in (spec.steps or [])[:-1]:
         rel = f"steps/{step.name}/solution/solve.sh"
         out[step.name] = (ours / rel, theirs / rel)
-    for solve in sorted(ours.glob("solution/broken/*/solve.sh")):
+    for solve in sorted([
+        *ours.glob("solution/reference-alt-*/solve.sh"), *ours.glob("solution/broken/*/solve.sh"),
+    ]):
         name = solve.parent.name
         if name in (NEIGHBOUR_DESTROYED_FIXTURE, SEED_UNCHANGED_FIXTURE):
             continue
@@ -82,10 +112,58 @@ def fixtures(spec: Spec) -> dict[str, tuple[Path, Path]]:
     return out
 
 
+def paired_fixtures(spec: Spec) -> set[str]:
+    """The fixtures that synthesize on the bridge arm, so have a committed pair."""
+    refused = {**REFUSED_AT_SYNTH, **REFUSED_BY_THE_LIBRARY}
+    return {name for name in fixtures(spec) if (spec.id, name) not in refused}
+
+
+def with_stock_assets(template: dict) -> dict:
+    """The document with each SAME_HANDLER_ASSETS hash replaced by the stock one."""
+    text = json.dumps(template)
+    for ours, theirs in SAME_HANDLER_ASSETS.items():
+        text = text.replace(ours, theirs)
+    return json.loads(text)
+
+
+def handler_code(source: str) -> str:
+    """A handler bundle without what the stock package's second minification
+    changes: how declarations and statements are joined, and the export list
+    behind `0&&`, which never runs."""
+    source = re.sub(r"0&&\(module\.exports=\{[^{}]*\}\);?\s*$", "", source)
+    return re.sub(r";(?:var )?", ",", source).rstrip().rstrip(",")
+
+
+def handler_differences(forked_out: Path, stock_out: Path) -> list[str]:
+    """Each SAME_HANDLER_ASSETS pair this synth staged whose code differs."""
+    found = []
+    for ours, theirs in SAME_HANDLER_ASSETS.items():
+        fork = forked_out / f"asset.{ours}" / "index.js"
+        if not fork.is_file():
+            continue
+        stock = stock_out / f"asset.{theirs}" / "index.js"
+        if not stock.is_file() or handler_code(fork.read_text()) != handler_code(stock.read_text()):
+            found.append(f"asset {ours} is not the stock library's {theirs}")
+    return found
+
+
+def with_unhashed_deployments(template: dict) -> dict:
+    """`template` with the hash dropped from each API Gateway deployment's logical
+    id. aws-cdk-lib hashes the API's rendered properties, and a reference between
+    two resources renders differently on the two backends. That the hash moves with
+    the API is checked by test_a_new_route_renames_the_deployment_on_both_backends."""
+    text = json.dumps(template)
+    for name, resource in template["Resources"].items():
+        if resource["Type"] == "AWS::ApiGateway::Deployment":
+            text = text.replace(name, re.sub(r"[0-9a-f]{32}$", "<hash>", name))
+    return json.loads(text)
+
+
 def normalise(template: dict) -> dict:
     """The resources, without the differences that change no graded meaning:
     construct metadata, explicit defaults, set order, a property the map names
-    twice, and the string form custom resources receive scalars in."""
+    twice, the string form custom resources receive scalars in, the asset hashes
+    of SAME_HANDLER_ASSETS, and the hash in a deployment's logical id."""
 
     def walk(node, key=None, custom=False):
         if isinstance(node, dict):
@@ -102,7 +180,7 @@ def normalise(template: dict) -> dict:
         return [node] if key in _IAM_SETS else node
 
     out = {}
-    for name, resource in template["Resources"].items():
+    for name, resource in with_unhashed_deployments(with_stock_assets(template))["Resources"].items():
         custom = resource["Type"].startswith(("Custom::", "AWS::CloudFormation::CustomResource"))
         entry = {"Type": resource["Type"], "Properties": walk(resource.get("Properties", {}), None, custom)}
         for policy in ("DeletionPolicy", "UpdateReplacePolicy"):
@@ -168,6 +246,27 @@ class Workspace:
         return doc
 
 
+def library_refusal(spec: Spec, ours: Workspace, stock: Workspace, solve: Path, twin: Path, text: str) -> list[str]:
+    """What is wrong with the claim that aws-cdk-lib itself refuses this fixture."""
+    ours.write_source(solve)
+    stock.write_source(twin)
+    template = "cdk.out/ScenarioStack.template.json"
+    found = []
+    for label, workspace, artifact, app in (
+        ("bridge", ours, f"{BRIDGE_STACK_DIR}/cdk.tf.json", None),
+        ("awscdk", stock, template, None),
+        ("forked library", ours, template, awscdk_bin_app_ts(spec)),
+    ):
+        try:
+            workspace.synth(artifact, app=app)
+        except RuntimeError as exc:
+            if text not in str(exc):
+                raise
+        else:
+            found.append(f"{label}: synth no longer refuses this fixture with {text!r}")
+    return found
+
+
 def excerpt_map(source: Path, documents: list[dict]) -> dict[str, dict]:
     """The property-map entries the committed pairs use, per map file."""
     used = {t for doc in documents for t in doc.get("resource", {})}
@@ -198,24 +297,40 @@ def check_spec(spec: Spec, module: dict, write: bool) -> tuple[int, list[dict], 
         map_dir = ours.project / "node_modules/@cdktn/awscc/bridge-data"
         bridge_map = module["BridgeMap"].from_dir(map_dir)
         for name, (solve, twin) in fixtures(spec).items():
+            if text := REFUSED_BY_THE_LIBRARY.get((spec.id, name)):
+                found = library_refusal(spec, ours, stock, solve, twin, text)
+                print("\n    ".join([f"[{'FAIL' if found else 'PASS'}] {spec.id}/{name}", *found]))
+                failures += bool(found)
+                continue
             ours.write_source(solve)
-            document = ours.synth(f"{BRIDGE_STACK_DIR}/cdk.tf.json")
+            refusal, document, found = REFUSED_AT_SYNTH.get((spec.id, name)), None, []
+            try:
+                document = ours.synth(f"{BRIDGE_STACK_DIR}/cdk.tf.json")
+            except RuntimeError as exc:
+                if refusal is None or refusal not in str(exc):
+                    raise
+            if refusal and document:
+                found.append(f"synth no longer refuses this fixture with {refusal!r}")
             source = stock.write_source(twin)
             template = stock.synth("cdk.out/ScenarioStack.template.json")
             (ours.project / "lib" / "scenario-stack.ts").write_text(source)
             forked = ours.synth("cdk.out/ScenarioStack.template.json", app=awscdk_bin_app_ts(spec))
-            projected, _ = module["project"](document, bridge_map)
-            found = [f"projection: {d}" for d in differences(normalise(projected), normalise(template))]
-            found += [f"forked library: {d}" for d in differences(forked, template)]
+            found += [f"forked library: {d}" for d in differences(with_stock_assets(forked), template)]
+            found += handler_differences(ours.project / "cdk.out", stock.project / "cdk.out")
+            if document:
+                projected, _ = module["project"](document, bridge_map)
+                found += [f"projection: {d}" for d in differences(normalise(projected), normalise(template))]
+                documents.append(document)
             golden = GOLDENS / spec.id / name
-            if write:
+            if refusal:
+                pass
+            elif write:
                 dump(golden / TERRAFORM, document)
                 dump(golden / TEMPLATE, template)
             else:
                 for file, doc in ((TERRAFORM, document), (TEMPLATE, template)):
                     committed = json.loads((golden / file).read_text()) if (golden / file).is_file() else None
                     found += [f"committed {file}: {d}" for d in differences(doc, committed)]
-            documents.append(document)
             print(f"[{'FAIL' if found else 'PASS'}] {spec.id}/{name}")
             for line in found[:20]:
                 print(f"    {line}")

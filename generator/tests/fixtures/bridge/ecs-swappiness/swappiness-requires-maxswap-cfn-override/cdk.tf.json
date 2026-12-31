@@ -1,0 +1,84 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_ecs_task_definition": {
+   "TaskDef54694570": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/TaskDef/Resource/Cc",
+      "uniqueId": "TaskDef54694570"
+     }
+    },
+    "container_definitions": [
+     {
+      "essential": true,
+      "image": "public.ecr.aws/docker/library/nginx:latest",
+      "linux_parameters": {
+       "swappiness": 42
+      },
+      "memory": 256,
+      "name": "App"
+     }
+    ],
+    "family": "ScenarioStackTaskDef8ED88C62",
+    "network_mode": "bridge",
+    "requires_compatibilities": [
+     "EC2"
+    ],
+    "task_role_arn": "${awscc_iam_role.TaskDefTaskRole1EDB4A67.arn}"
+   }
+  },
+  "awscc_iam_role": {
+   "TaskDefTaskRole1EDB4A67": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/TaskDef/TaskRole/Resource/Cc",
+      "uniqueId": "TaskDefTaskRole1EDB4A67"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ecs-tasks.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

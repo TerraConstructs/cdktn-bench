@@ -1,0 +1,125 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_dynamodb_global_table": {
+   "OrdersTable315BB997": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/OrdersTable/Resource/Cc",
+      "uniqueId": "OrdersTable315BB997"
+     }
+    },
+    "attribute_definitions": [
+     {
+      "attribute_name": "orderId",
+      "attribute_type": "S"
+     },
+     {
+      "attribute_name": "customerId",
+      "attribute_type": "S"
+     },
+     {
+      "attribute_name": "createdAt",
+      "attribute_type": "S"
+     }
+    ],
+    "billing_mode": "PAY_PER_REQUEST",
+    "global_secondary_indexes": [
+     {
+      "index_name": "byCustomer",
+      "key_schema": [
+       {
+        "attribute_name": "customerId",
+        "key_type": "HASH"
+       },
+       {
+        "attribute_name": "createdAt",
+        "key_type": "RANGE"
+       }
+      ],
+      "projection": {
+       "non_key_attributes": [
+        "status",
+        "totalAmount"
+       ],
+       "projection_type": "INCLUDE"
+      }
+     }
+    ],
+    "key_schema": [
+     {
+      "attribute_name": "orderId",
+      "key_type": "HASH"
+     }
+    ],
+    "lifecycle": {
+     "destroy": false
+    },
+    "replicas": [
+     {
+      "global_secondary_indexes": [
+       {
+        "index_name": "byCustomer"
+       }
+      ],
+      "region": "${data.cfncompat_pseudo_parameters.pseudo.region}"
+     }
+    ]
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

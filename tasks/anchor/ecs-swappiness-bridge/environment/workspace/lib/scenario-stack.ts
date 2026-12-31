@@ -1,0 +1,13 @@
+import * as cdk from "aws-cdk-lib";
+import { Construct } from "constructs";
+
+/**
+ * ECS EC2 task definition: tuned container memory swappiness
+ *
+ * The stack's resources. The app entrypoint is bin/app.ts.
+ */
+export class ScenarioStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+    super(scope, id, props);
+  }
+}

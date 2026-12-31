@@ -117,6 +117,9 @@ def tier1_catch_count(spec: Spec, arm: Arm) -> int:
 _KNOWN_UNCOVERED_GAP: dict[tuple[str, str], int] = {
     ("ecs-swappiness", "awscdk"): 1,
     ("ecs-swappiness", "terraconstructs"): 1,
+    # awscdk's asserts and catches, so its gap. The rule is still falsified: the
+    # extra fixture swappiness-requires-maxswap-cfn-override is denied at tier 1.
+    ("ecs-swappiness", "bridge"): 1,
     ("sfn-jsonata", "awscdk"): 7,
     ("sfn-jsonata", "hcl_raw"): 6,
     # Same tracked gap as hcl_raw, and the same one: this arm grades the

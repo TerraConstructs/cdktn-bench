@@ -1,0 +1,117 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_iam_role": {
+   "BatchRunnerRole002E307A": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/BatchRunnerRole/Resource/Cc",
+      "uniqueId": "BatchRunnerRole002E307A"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ecs-tasks.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/AmazonS3ReadOnlyAccess\"])}"
+    ],
+    "role_name": "batch-runner"
+   },
+   "ReportWriterRole4EB64C04": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ReportWriterRole/Resource/Cc",
+      "uniqueId": "ReportWriterRole4EB64C04"
+     }
+    },
+    "assume_role_policy_document": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+    "managed_policy_arns": [
+     "${join(\"\", [\"arn:\", data.cfncompat_pseudo_parameters.pseudo.partition, \":iam::aws:policy/AmazonS3ReadOnlyAccess\"])}"
+    ],
+    "role_name": "report-writer"
+   }
+  },
+  "awscc_iam_role_policy": {
+   "BatchRunnerRoleDefaultPolicy23494D30_Roles": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/BatchRunnerRole/DefaultPolicy/Resource/CcRoles",
+      "uniqueId": "BatchRunnerRoleDefaultPolicy23494D30_Roles"
+     }
+    },
+    "for_each": {
+     "BatchRunnerRole002E307A": "${awscc_iam_role.BatchRunnerRole002E307A.role_name}"
+    },
+    "policy_document": "{\"Statement\":[{\"Action\":\"cloudwatch:PutMetricData\",\"Effect\":\"Allow\",\"Resource\":\"*\"}],\"Version\":\"2012-10-17\"}",
+    "policy_name": "BatchRunnerRoleDefaultPolicy23494D30",
+    "role_name": "${each.value}"
+   },
+   "ReportWriterRoleDefaultPolicyCDC8F3B4_Roles": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ReportWriterRole/DefaultPolicy/Resource/CcRoles",
+      "uniqueId": "ReportWriterRoleDefaultPolicyCDC8F3B4_Roles"
+     }
+    },
+    "for_each": {
+     "ReportWriterRole4EB64C04": "${awscc_iam_role.ReportWriterRole4EB64C04.role_name}"
+    },
+    "policy_document": "{\"Statement\":[{\"Action\":\"cloudwatch:PutMetricData\",\"Effect\":\"Allow\",\"Resource\":\"*\"}],\"Version\":\"2012-10-17\"}",
+    "policy_name": "ReportWriterRoleDefaultPolicyCDC8F3B4",
+    "role_name": "${each.value}"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

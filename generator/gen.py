@@ -31,6 +31,7 @@ import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import textwrap
 import tomllib
@@ -2637,12 +2638,27 @@ def bridge_gate_skip(spec: Spec, arm: Arm) -> str | None:
     if arm != "bridge":
         return None
     missing = bridge_vendor_missing(task_dir(spec, arm) / "environment")
-    if not missing:
+    if missing:
+        return (
+            f"{len(missing)} vendored package(s) not staged ({', '.join(missing)}); run "
+            "`uv run python scripts/bridge_tarballs.py stage`"
+        )
+    return bridge_terraform_mismatch()
+
+
+def bridge_terraform_mismatch() -> str | None:
+    """Why the host's terraform cannot stand in for the image's, or None. An older
+    one rejects `lifecycle.destroy`, which grades a correct solution 0.0."""
+    dockerfile = (ARMS_DIR / "bridge" / "environment" / "Dockerfile").read_text()
+    pin = re.search(r"^ARG TERRAFORM_VERSION=(\S+)$", dockerfile, re.M).group(1)
+    try:
+        out = subprocess.run(["terraform", "version", "-json"], capture_output=True, text=True, check=True)
+        found = json.loads(out.stdout)["terraform_version"]
+    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+        return f"terraform {pin} is needed on PATH: {exc}"
+    if found == pin:
         return None
-    return (
-        f"{len(missing)} vendored package(s) not staged ({', '.join(missing)}); run "
-        "`uv run python scripts/bridge_tarballs.py stage`"
-    )
+    return f"terraform is {found}, the arm pins {pin}; with mise, set MISE_TERRAFORM_VERSION={pin}"
 
 
 def bridge_projection_config() -> dict:

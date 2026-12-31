@@ -298,7 +298,7 @@ arms:
     reason: <string>
   bridge:                 # every shipped spec writes it (test_bridge_arm.py)
     enabled: <bool>
-    state: not_wired | cannot_express | expected_to_fail   # see "The bridge arm"
+    state: not_wired | cannot_express | expected_to_fail | cannot_grade   # see "The bridge arm"
     reason: <string>
     evidence: <string>    # with `cannot_express` only
 ```
@@ -363,8 +363,12 @@ awscdk's, so most of the arm is derived or checked, not authored:
 `not_wired`: nobody authored it, so it says nothing about the bridge.
 `cannot_express`: synth or validate refuses the scenario; `evidence` quotes the
 output. `expected_to_fail`: a documented limit should make a correct solution fail;
-an enabled spec may carry it too. `metrics/bridge_coverage.py` prints every state
-and reason, and counts the last two as not green.
+an enabled spec may carry it too. `cannot_grade`: on this backend a solution can
+break the ticket in a way the shared oracle does not see, so 1.0 proves nothing; an
+enabled spec may carry it. `metrics/bridge_coverage.py` prints every state and
+reason, enabled specs included. An `expected_to_fail` or `cannot_express` spec
+without a valid bridge row counts as not green; a `cannot_grade` spec always does,
+and its bridge rows enter no rate and no comparison.
 
 **Grading.** Tiers 0 and 1 are awscdk's: `cfn_jsonpath` and
 `oracles/rego-cfn/<id>/policy.rego`. `tests/bridge_projection.py` first turns the
@@ -377,7 +381,8 @@ settings with no CloudFormation counterpart, such as `lifecycle`, are recorded i
 
 The projection inverts the map the backend translated with, so one wrong name in
 that map could cancel out. `gates/bridge_projection_parity.py` compares every
-fixture with the template the stock library emits, and
+fixture with the template the stock library emits (a fixture the backend refuses to
+synthesize has none, and is listed there with the refusal it must give), and
 `generator/tests/test_bridge_projection.py` checks map names and some values
 without the map. What stays uncovered is a type or property no committed fixture
 uses.
