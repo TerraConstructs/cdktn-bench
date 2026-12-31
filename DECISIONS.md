@@ -11144,3 +11144,48 @@ it. The battery cannot separate familiarity from the two libraries' differences 
 documentation and size; it can only fail to support it.
 
 **What promotes this.** The battery finishing with rows emitted for all three arms.
+
+## Amendment 72 — resets leave the container slot, and mutating trials may take any clean account, both opt-in — DRAFT
+
+**Finding.** Battery wall time is the serial chain of its busiest account. In R0 to
+R4 (one arm, 60 trials) `anchor-1` was busy for 3.6 to 4.2 of 3.7 to 4.4 hours
+while the other mutating accounts finished after 0.9 to 2.7. A reset takes 7.2
+minutes, nearly all of it two account scans, and holds a `-n` slot throughout. A
+schedule model that reproduces the six measured walls within one minute gives, for
+180 trials on three arms at `-n 5` (median, durations resampled from battery 1
+and R0, R1, R3):
+
+| accounts | fixed shards | resets off the slot | off the slot, pool |
+| --- | ---: | ---: | ---: |
+| 5 | 7.1 h | 7.0 h | 5.7 h |
+| 10 | 6.1 h | 5.1 h | 3.3 h |
+| 15 | 5.3 h | 4.1 h | 3.0 h |
+
+Fixed shards balanced by measured task duration, instead of by a digest of the
+spec id, come within 0.1 h of the pool at 10 accounts (3.4 h) when the balance is
+computed for exactly the tasks the battery runs. The pool needs no such table and
+no regeneration, and one account that fails its reset does not void its tasks.
+
+**Change.** `CDKTN_BENCH_RESET_SLOTS=<n>` moves resets from the `-n` slots to `n`
+reset slots. `CDKTN_BENCH_ACCOUNT_POOL=<scenario>,...` lets a mutating trial run on
+any idle listed account. Both are off by default, and the default path is
+unchanged. Mechanism and limits: `docs/runner.md`, "Scheduling". `scenario` on an
+emitted row now comes from the trial's `config.json`; for every trial recorded
+before this it equals the task's shard, which is where it came from.
+
+**Why rows stay comparable.** The agent's image, prompt, credentials' role,
+budget and oracle are the same bytes. Shards differ only in name and account id,
+which already differed between the arms of one spec. A mutating trial still has its
+account to itself and still starts only after a successful reset. Trial order and
+the number of simultaneous trials change; both already varied with `-n`. What is
+new is that attempts of one mutating task can overlap in time, on different
+accounts; the seeded bucket names carry the account id, so they do not collide.
+
+**Void rules.** Unchanged in kind: a trial on an account whose reset failed is
+`AccountContaminatedError`. The scheduling queue also refuses after a reset that
+raised without setting upstream's flag, which today's path does not.
+
+**What promotes this.** One live battery segment with both variables set, in which
+every mutating trial's `config.json` account had a successful reset, or the pre-run
+verification, as its last event; no two trials overlap on an account; container
+count never exceeds `-n`; and rows emit with `scenario` naming the account used.

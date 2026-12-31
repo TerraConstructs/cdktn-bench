@@ -25,6 +25,8 @@ never vendored or copied.
   at `CdktnTrialQueue`.
 - `cdktn_bench.cli` — the `cdktn-bench` console script: aws-bench's own Typer
   commands, wired to `CdktnBenchJob`.
+- `cdktn_bench.scheduling` — opt-in: resets off the container slot, and an
+  account pool (see "Scheduling" below).
 - `cdktn_bench.fastscan_patch` — drops one closed service's lister from the
   pinned aws-bench's fast-scan (see "Fast-scan patch" below).
 
@@ -252,3 +254,52 @@ against would silently keep running the previous release's retry semantics
 after an aws-bench bump, `cdktn_bench/tests/test_queue_drift.py` diffs it
 against upstream's own normalized source, and
 `cdktn_bench/tests/test_dispatch.py` exercises the dispatch.
+
+## Scheduling
+
+Upstream runs a trial as one unit: the scenario's gate, then one `-n` slot, then
+container, then account reset, and both are released when the reset ends. A reset
+runs no container (the redeploy case below aside) and spends almost all of its
+seven minutes waiting for two account scans, so on more accounts than `-n` it
+keeps a container from starting. A task also runs only on the account its
+`scenario_id` names, so the wall time of a battery is that of its busiest account.
+
+Two environment variables change this. With both unset or empty, `CdktnBenchJob`
+installs `CdktnTrialQueue` and `cdktn_bench/scheduling.py` does nothing.
+
+| Variable | Effect |
+| --- | --- |
+| `CDKTN_BENCH_RESET_SLOTS=<n>` | A trial gives its `-n` slot back once its container is gone; its reset takes one of `n` reset slots. The account stays held until the reset ends. |
+| `CDKTN_BENCH_ACCOUNT_POOL=<scenario>,...` | A mutating trial runs on any idle account of the list instead of its task's own. Read-only trials keep their own account. |
+
+Set `n` to the number of mutating accounts. `-n` then means containers, and is
+bounded by host memory. The exception is a reset that deleted a baseline stack: it
+redeploys from a scenario container, which counts against `n` and not `-n`.
+
+**What the pool moves.** `scheduling.rebind` replaces the five fields of
+`AwsBenchTrialConfig` that name an account (`scenario`, `scenario_id`,
+`account_mapping`, `regions`, `exports`) on a copy of the trial's config, before
+the trial is built. Credentials, contamination check, reset, baseline key and
+scenario hash are all read from those fields, so upstream code needs no change.
+The values come from upstream's own `_build_trial_config`. A trial's `config.json`
+therefore names the account it ran on, and `metrics/emit_job_rows.py` takes the
+row's `scenario` from it; `result.json`'s task path still names the home shard.
+
+**What is refused at job start.** A pool naming a scenario outside the dataset,
+one a read-only trial of the job runs on, or one whose `account_tags` or `regions`
+differ from the selected tasks'. The pre-run verification covers every pool
+account. `make shards` is what keeps the shards otherwise identical.
+
+**Failed resets.** An account counts as usable only after a reset pass succeeded
+in this process. Without a pool, the next trial on it is refused with
+`AccountContaminatedError` and its own reset is the next attempt, as today; the
+queue refuses even when the reset raised before upstream could set its flag. With
+a pool, the account is set aside and other accounts take the trials. When no
+account can come back clean, set-aside ones are lent again, so the remaining
+trials void instead of waiting.
+
+**Limits.** A pooled job cannot be resumed: its trial configs name accounts the
+planned ones do not, and upstream refuses the mismatch. Run the missing tasks as
+a new job. Two jobs must not share a pool account; nothing locks across processes.
+
+Asserted by `cdktn_bench/tests/test_scheduling.py`, on a virtual clock.

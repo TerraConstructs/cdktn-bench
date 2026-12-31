@@ -166,6 +166,10 @@ class TransientResetRetryMixin:
     ``_reset_scenario_account`` is the one ``run()`` reaches.
     """
 
+    #: True once a reset pass succeeded. The reset never raises, so this is how
+    #: ``cdktn_bench.scheduling`` learns whether the account may be used again.
+    account_restored = False
+
     async def _reset_scenario_account(self) -> None:
         """aws-bench's post-trial reset, wrapped in a transient-only retry.
 
@@ -182,6 +186,7 @@ class TransientResetRetryMixin:
         for attempt in range(1, MAX_RESET_ATTEMPTS + 1):
             outcome = await self._attempt_scenario_reset(attempt)
             if outcome is None:
+                self.account_restored = True
                 return
             kind, failure = outcome
             verdict = classify(failure)
