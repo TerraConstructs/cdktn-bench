@@ -17,7 +17,8 @@ document**:
 | tree | arms | `input` at eval time | join key |
 |---|---|---|---|
 | `../rego/<id>/policy.rego` | `hcl_raw`, `terraconstructs` | `terraform show -json` plan JSON | plan **address** |
-| `rego-cfn/<id>/policy.rego` | `awscdk` | CloudFormation template JSON | **logical id** |
+| `rego-cfn/<id>/policy.rego` | `awscdk`, `bridge` | CloudFormation template JSON | **logical id** |
+| `rego-cfn/<id>/bridge.rego` (optional) | `bridge`, appended to the row above | the same | **logical id** |
 
 Those documents are structurally unrelated: `input.planned_values.root_module.
 resources[]` with `.type`/`.address`/`.values` on one side,

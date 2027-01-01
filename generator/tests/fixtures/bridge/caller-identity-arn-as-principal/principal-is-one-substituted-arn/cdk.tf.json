@@ -1,0 +1,84 @@
+{
+ "//": {
+  "metadata": {
+   "backend": "local",
+   "overrides": {
+    "stack": [
+     "terraform"
+    ]
+   },
+   "stackName": "ScenarioStack",
+   "version": "0.26.0-awscdkbridge.6"
+  },
+  "outputs": {}
+ },
+ "data": {
+  "cfncompat_pseudo_parameters": {
+   "pseudo": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ScenarioStack/Pseudo",
+      "uniqueId": "pseudo"
+     }
+    },
+    "stack_name": "ScenarioStack"
+   }
+  }
+ },
+ "provider": {
+  "awscc": [
+   {
+    "region": "us-east-1"
+   }
+  ],
+  "cfncompat": [
+   {
+    "region": "us-east-1"
+   }
+  ]
+ },
+ "resource": {
+  "awscc_s3_bucket": {
+   "ReleaseArtifacts97014BDC": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ReleaseArtifacts/Resource/Cc",
+      "uniqueId": "ReleaseArtifacts97014BDC"
+     }
+    },
+    "lifecycle": {
+     "destroy": false
+    }
+   }
+  },
+  "awscc_s3_bucket_policy": {
+   "ReleaseArtifactsPolicyA718178A": {
+    "//": {
+     "metadata": {
+      "path": "ScenarioStack/ReleaseArtifacts/Policy/Resource/Cc",
+      "uniqueId": "ReleaseArtifactsPolicyA718178A"
+     }
+    },
+    "bucket": "${awscc_s3_bucket.ReleaseArtifacts97014BDC.bucket_name}",
+    "policy_document": "${jsonencode({\"Statement\" = [{\"Action\" = [\"s3:DeleteObject\", \"s3:GetObject\", \"s3:ListBucket\", \"s3:PutObject\"], \"Effect\" = \"Allow\", \"Principal\" = {\"AWS\" = tostring(provider::cfncompat::sub(\"arn:$${AWS::Partition}:iam::$${AWS::AccountId}:role/cdk-hnb659fds-cfn-exec-role-$${AWS::AccountId}-$${AWS::Region}\", {\"AWS::Partition\" = data.cfncompat_pseudo_parameters.pseudo.partition, \"AWS::AccountId\" = data.cfncompat_pseudo_parameters.pseudo.account_id, \"AWS::Region\" = data.cfncompat_pseudo_parameters.pseudo.region}))}, \"Resource\" = sort(distinct([join(\"\", [awscc_s3_bucket.ReleaseArtifacts97014BDC.arn, \"/*\"]), tostring(awscc_s3_bucket.ReleaseArtifacts97014BDC.arn)])), \"Sid\" = \"PipelineOnly\"}], \"Version\" = \"2012-10-17\"})}"
+   }
+  }
+ },
+ "terraform": {
+  "backend": {
+   "local": {
+    "path": "/app/project/terraform.ScenarioStack.tfstate"
+   }
+  },
+  "required_providers": {
+   "awscc": {
+    "source": "cdktn-io/awscc",
+    "version": "1.112.1"
+   },
+   "cfncompat": {
+    "source": "cdktn-io/cfncompat",
+    "version": "0.4.0"
+   }
+  }
+ }
+}

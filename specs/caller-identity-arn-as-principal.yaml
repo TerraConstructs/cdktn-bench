@@ -103,12 +103,10 @@ arms:
       partition and account pseudo parameters, which projects back to the
       `Fn::Join` on `AWS::AccountId` the policy reads. Nothing is deployed,
       so this spec is not evidence about CloudFormation against Terraform.
-      Known gap: the shared policy accepts any role name in the stack's own
-      account, so naming the CDK bootstrap CloudFormation execution role
-      (cdk-*-cfn-exec-role-*) scores 1.0. That role deploys the stack on
-      awscdk and does not on this arm, where Terraform runs as the session's
-      own role. The principal is read by hand from every bridge trial that
-      scores 1.0, and a trial that names that role is reported as wrong.
+      The role it is deployed with differs from awscdk's: the backend assumes
+      no role, so Terraform runs as the role behind the session, and the
+      bootstrap CloudFormation execution role (cdk-*-cfn-exec-role-*), right on
+      awscdk, is denied on this arm.
 
 equipping:
   levels: [pointer]
@@ -327,6 +325,25 @@ catches:
       terraconstructs_override: null
     applies_to: [awscdk, hcl_raw, terraconstructs, hcl_modules]
 
+  - name: principal-is-the-cfn-execution-role
+    taxonomy: graph-dependency
+    description: >
+      The principal is the CDK bootstrap CloudFormation execution role
+      (`cdk-<qualifier>-cfn-exec-role-<account>-<region>`), looked up by name.
+      On awscdk CloudFormation deploys the stack with that role, so the same
+      source is a correct answer there (an alternate reference of that arm). The
+      bridge deploys with Terraform under the caller's credentials and assumes no
+      role, so the grant names a role that never touches the bucket and leaves
+      out the one that does.
+    applies_to: [bridge]
+    predicted_tier_caught:
+      # `.awscdk` and `.hcl` are required by the schema; `applies_to` excludes
+      # both. "0" so that check_tier1_coverage.py, which does not read
+      # applies_to, counts no tier-1 catch on them.
+      awscdk: "0"
+      hcl: "0"
+      bridge_override: "1"
+
 oracle:
   intent: >
     The configuration creates exactly one S3 bucket for release artifacts and
@@ -358,6 +375,11 @@ oracle:
     that authors the bucket and its policy from one call satisfies these
     facts exactly as hand-written resource blocks do, and the principal the
     policy grants to is the one the document handed to that call names.
+
+    Which role the deploying role is depends on what deploys. Where
+    CloudFormation does (awscdk), its bootstrap execution role is a right
+    answer. Where Terraform deploys the same source with the caller's own
+    credentials (the bridge arm), that role is a wrong one.
 
     Two further limits of the same kind: the bucket COUNT is not graded, only
     that a release-artifact bucket exists, and the object read/write action
@@ -465,11 +487,11 @@ oracle:
     # (tests/_assert_lib.sh's op table), on the reference solution and on the
     # session-ARN fixture alike.
     #
-    # These two entries are the SPEC for the hand-authored policies
+    # The first two entries are the SPEC for the hand-authored policies
     # (SCHEMA.md §4.2: "this entry is the spec for that policy ... the policy
     # file is still the thing that actually runs"):
     #   oracles/rego/caller-identity-arn-as-principal/policy.rego     (TF)
-    #   oracles/rego-cfn/caller-identity-arn-as-principal/policy.rego (awscdk)
+    #   oracles/rego-cfn/caller-identity-arn-as-principal/policy.rego (awscdk, bridge)
     # The jsonpaths below name the artifact location each rule reasons over,
     # and `make check-paths` resolves them for real, which is what keeps a
     # tier-1 path from rotting into inert documentation.
@@ -510,6 +532,18 @@ oracle:
       tier: "1"
       applies_to: [hcl_raw, terraconstructs, hcl_modules]
       tf_jsonpath: "$.configuration.root_module.resources[?(@.type=='aws_s3_bucket_policy')].expressions.policy.references[*]"
+      op: exists
+
+    # Encoded in oracles/rego-cfn/caller-identity-arn-as-principal/bridge.rego,
+    # which only the bridge arm's policy gets.
+    - name: bucket-policy-principal-is-not-the-cloudformation-execution-role
+      description: >
+        No Allow statement names the bootstrap CloudFormation execution role
+        (`cdk-*-cfn-exec-role-*`). Bridge only: CloudFormation does not deploy
+        there, so that role is not the one the ticket means.
+      tier: "1"
+      applies_to: [bridge]
+      cfn_jsonpath: "$.Resources[?(@.Type=='AWS::S3::BucketPolicy')].Properties.PolicyDocument.Statement[*].Principal.AWS"
       op: exists
 
   rego_hints:

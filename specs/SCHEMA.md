@@ -379,6 +379,17 @@ cannot read completely, or another map, VOIDS the trial (marker
 settings with no CloudFormation counterpart, such as `lifecycle`, are recorded in
 `bridge-projection.json` and not graded.
 
+A right answer on awscdk can be wrong here because CloudFormation does not deploy
+(the bootstrap CloudFormation execution role in `caller-identity-arn-as-principal`).
+State it as a tier-1 assert with `applies_to: [bridge]` and encode it in
+`oracles/rego-cfn/<id>/bridge.rego`, with `policy.rego`'s package and import. The
+generator appends its rules to the bridge task's `policy.rego`, so awscdk's task does
+not change. The rules may read the shared helpers but redefine none except `deny`, so
+the arm can only be graded more strictly than awscdk; `gen.bridge_policy_rules` refuses
+a redefinition, and a file or an assert without the other. The catch is a
+`solution/broken/<name>` fixture with awscdk's source; when that source is an awscdk
+alternate reference, `solution/<name>`, the two are compared under that name.
+
 The projection inverts the map the backend translated with, so one wrong name in
 that map could cancel out. `gates/bridge_projection_parity.py` compares every
 fixture with the template the stock library emits (a fixture the backend refuses to
@@ -3087,6 +3098,7 @@ oracles/
                                       # graded against awscdk's synthesized CFN template (§4.5).
                                       # NOT interchangeable with rego/<id>/policy.rego above: different
                                       # `input` document (CFN template vs plan JSON) — see §4.5
+        bridge.rego                  # optional: rules for the bridge arm alone (§1, "The bridge arm")
 
 specs/<scenario-id>.yaml            # the source; this file
 ```

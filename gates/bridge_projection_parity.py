@@ -93,9 +93,11 @@ def enabled_specs() -> list[Spec]:
 
 
 def fixtures(spec: Spec) -> dict[str, tuple[Path, Path]]:
-    """`{fixture: (bridge solve.sh, awscdk solve.sh)}`. A fixture that exists on
-    the bridge arm alone, and the reference, pair with the awscdk reference: both
-    describe the same resources in CloudFormation terms."""
+    """`{fixture: (bridge solve.sh, awscdk solve.sh)}`. A broken fixture pairs with
+    awscdk's of that name, or with awscdk's alternate reference of that name when
+    the same source is right there. A fixture that exists on the bridge arm alone,
+    and the reference, pair with the awscdk reference: both describe the same
+    resources in CloudFormation terms."""
     ours, theirs = task_dir(spec, "bridge"), task_dir(spec, "awscdk")
     out = {"reference": (ours / "solution/solve.sh", theirs / "solution/solve.sh")}
     for step in (spec.steps or [])[:-1]:
@@ -107,8 +109,8 @@ def fixtures(spec: Spec) -> dict[str, tuple[Path, Path]]:
         name = solve.parent.name
         if name in (NEIGHBOUR_DESTROYED_FIXTURE, SEED_UNCHANGED_FIXTURE):
             continue
-        twin = theirs / solve.relative_to(ours)
-        out[name] = (solve, twin if twin.is_file() else theirs / "solution/solve.sh")
+        twins = (theirs / solve.relative_to(ours), theirs / "solution" / name / "solve.sh")
+        out[name] = (solve, next((t for t in twins if t.is_file()), theirs / "solution/solve.sh"))
     return out
 
 
