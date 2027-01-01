@@ -11782,3 +11782,33 @@ where the source language is the same and only the backend differs?
 - Dollars are reported for both models; the comparison is on calls and tokens.
 
 **Promotion:** none; this amendment registers a run.
+
+## Amendment 81 — a bridge-only policy file, used to deny the CloudFormation execution role on one spec; and what deletes an API Gateway deployment — DRAFT
+
+**Bridge-only tier-1 rules.** A spec may carry `oracles/rego-cfn/<id>/bridge.rego`.
+The generator appends it to the bridge task's policy only; it may add `deny`
+rules and may not redefine a shared name, so the bridge can be graded more
+strictly than awscdk and never less. A file without a bridge-only tier-1 assert,
+or the reverse, is refused (`generator/tests/test_bridge_policy.py`).
+
+`caller-identity-arn-as-principal` is its first user. The shared policy accepts
+the CDK bootstrap CloudFormation execution role, which deploys on awscdk and
+does not on the bridge, where Terraform runs with the caller's credentials. The
+bridge now denies a principal matching `cdk-*-cfn-exec-role-*`; two new bridge
+fixtures score 0.0 at tier 1 and the reference scores 1.0. No other task changed
+and no equipping hash moved, this task's included, so the hash does not tell a
+bridge row graded before this change from one graded after: the commit does.
+
+Still not graded, on either arm: that the role named is the deploying one. Any
+other looked-up role in the stack's account scores 1.0.
+
+**The API Gateway observation of Amendment 79, probed.** One run in a bench
+account: `apigateway:DeleteDeployment` on a deployment a stage uses is refused;
+Cloud Control's delete of the same deployment reports success and deletes
+nothing; the stage served the old deployment for the 300 seconds polled. So the
+bridge's destroy-before-create order causes neither a failed deploy nor an
+outage on this path. It leaves the old deployment in the API while Terraform's
+state records it as gone. Not checked: a later removal by Cloud Control, and a
+deployment no stage uses.
+
+**Promotion:** with the battery of Amendment 80.
