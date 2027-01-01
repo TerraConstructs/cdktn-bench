@@ -4702,6 +4702,37 @@ _GENERATED_TESTS_FILES = (
 _RETIRED_TESTS_FILES = ("TIER05.md", "_assert_lib.sh")
 
 
+def bridge_policy_rules(spec: Spec) -> str:
+    """What `oracles/rego-cfn/<id>/bridge.rego` adds to the shared policy on the
+    bridge arm, or "" without that file (specs/SCHEMA.md, "The bridge arm").
+
+    One emitted file, because the verifier loads and splits one policy.rego. Only
+    `deny` may repeat a name of the shared policy: another body for a shared helper
+    could make the bridge accept what awscdk refuses."""
+    path = ORACLES_DIR / "rego-cfn" / spec.id / "bridge.rego"
+    declared = [
+        a.name for a in spec.oracle.structural_asserts
+        if a.tier == "1" and "bridge" in a.applies_to and "awscdk" not in a.applies_to
+    ]
+    if path.is_file() != bool(declared):
+        raise ValueError(
+            f"{spec.id}: bridge.rego and a tier-1 assert that names bridge without "
+            f"awscdk come together; file: {path.is_file()}, asserts: {declared}"
+        )
+    if not declared:
+        return ""
+    shared = (path.parent / "policy.rego").read_text()
+    header = re.search(r"^package .*\n\nimport rego\.v1\n", shared, re.M)
+    text = path.read_text()
+    if header is None or text.count(header.group(0)) != 1:
+        raise ValueError(f"{path}: package and imports must be policy.rego's")
+    notes, rules = text.split(header.group(0))
+    defined = re.compile(r"^(?:default )?(\w+)", re.M)
+    if clash := (set(defined.findall(shared)) & set(defined.findall(rules))) - {"deny"}:
+        raise ValueError(f"{path}: redefines {sorted(clash)} of the shared policy")
+    return f"\n# --- {path.relative_to(REPO_ROOT).as_posix()} ---\n{notes}{rules}"
+
+
 def write_tests_dir(spec: Spec, arm: Arm, tests_dir: Path, step: Step | None = None) -> None:
     """Write ONE oracle directory: the single-step `tests/`, or one step's.
 
@@ -4833,6 +4864,7 @@ def write_tests_dir(spec: Spec, arm: Arm, tests_dir: Path, step: Step | None = N
     #
     # Which canonical bundle this arm's tier-1 runs is decided by the arm:
     #   awscdk / bridge           -> oracles/rego-cfn/<id>/policy.rego
+    #                                (bridge: plus bridge.rego, where a spec has one)
     #   hcl_raw / terraconstructs -> oracles/rego/<id>/policy.rego
     # The two Rego bundles are deliberately SEPARATE files: awscdk's `input`
     # is a synthesized CloudFormation template and the TF arms' is `terraform
@@ -4840,6 +4872,9 @@ def write_tests_dir(spec: Spec, arm: Arm, tests_dir: Path, step: Step | None = N
     # policy body can serve without becoming two policies in a trench coat.
     subtree = "rego-cfn" if arm in CFN_SHAPED_ARMS else "rego"
     shutil.copy2(ORACLES_DIR / subtree / spec.id / "policy.rego", tests_dir / "policy.rego")
+    if arm == "bridge" and (rules := bridge_policy_rules(spec)):
+        with (tests_dir / "policy.rego").open("a") as fh:
+            fh.write(rules)
 
     # --- the SHARED tier-1 Rego library ------------------------------------
     #
