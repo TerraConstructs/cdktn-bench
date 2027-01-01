@@ -11726,3 +11726,59 @@ host has no node toolchain outside its containers, so the fixture checks have
 run only where the image is absent.
 
 **Promotion of Amendment 78:** its criterion, one live trial per new spec, is met.
+
+## Amendment 80 — pre-registration: Haiku against Sonnet on the bridge arm, ten specs, n=3 — DRAFT
+
+Registered before any trial of the battery. It changes no harness code.
+
+**Question.** Does the cheaper model lose more on the bridge arm than on awscdk,
+where the source language is the same and only the backend differs?
+
+**Design.**
+
+- Models `claude-haiku-5-5` and `claude-sonnet-5`, effort `medium`, Claude Code
+  at the CLI version the earlier rows used.
+- Arms `bridge` and `awscdk`. Ten specs: the three pilots of Amendment 71 and
+  seven of Amendment 78's eight. `iam-managed-policy-exclusive-vs-attachment` is
+  left out: its state is `cannot_grade`, so a reward on it is not evidence.
+- n=3 per model, arm and spec. Bridge: 30 trials per model, all new. awscdk:
+  the three valid rows per spec of the Haiku battery and of the pool promotion
+  run (Amendment 72) are reused on nine specs, which have the same equipping hash
+  and effort; `apigwv2-route-settings-zero-vs-unset` has none and gets three new
+  trials per model. 66 trials in all.
+- The battery runs at the commit that makes the `caller-identity-arn-as-principal`
+  oracle deny the CloudFormation execution role on the bridge arm. Bridge packages
+  are the manifest's; a bump before the run is a further amendment.
+- Two jobs, Haiku then Sonnet, over the pool of six mutating accounts, which is
+  also the promotion run of Amendment 73.
+
+**Predictions.**
+
+1. On the seven specs that deploy nothing, bridge and awscdk differ within a
+   model by less than the spread between that model's own three trials, in calls
+   and in total tokens. The source is the same library.
+2. On the three specs that deploy, the bridge takes more calls than awscdk on
+   both models.
+3. A spec one model fails on awscdk, it fails on the bridge: the traps are in
+   the library and the ticket, not the backend. `s3-lambda-log-retention` is the
+   marked case: Sonnet 0 of 3 and Haiku 3 of 3 on awscdk.
+4. The Haiku-to-Sonnet cost ratio per spec is the same on both arms within a
+   factor of 1.5. A larger gap on the bridge answers the question with yes.
+5. `apigw-redeploy`: Amendments 71 and 78 predict a failure at step two; one
+   trial contradicted both (Amendment 79). Each trial's first step-two deploy
+   is read and reported as failed or succeeded, six in all. No new prediction is
+   registered on one observation.
+
+**Reporting rules.**
+
+- Per scenario form, never pooled; greenfield, brownfield and multi-step apart.
+- No significance test at n=3; ranges and the three values are shown.
+- Reused awscdk rows ran on other days and without bridge trials beside them.
+  The new awscdk trials on `apigwv2-route-settings-zero-vs-unset` are the only
+  same-day pair; the report says so beside every arm ratio.
+- Every bridge number is printed with `metrics/bridge_coverage.py`: ten of
+  twenty-two specs, chosen because they were the ones that could be authored,
+  which favours the arm.
+- Dollars are reported for both models; the comparison is on calls and tokens.
+
+**Promotion:** none; this amendment registers a run.
